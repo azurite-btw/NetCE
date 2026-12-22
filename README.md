@@ -78,7 +78,7 @@ What to expect:
 
 ## Controls
 
-These keys work on every screen except the theme selector, and where noted:
+These keys work on every screen except the theme selector and the question whether to close NetCE, and where noted:
 
 | Key | Action |
 |---|---|
@@ -98,9 +98,16 @@ These keys work on every screen except the theme selector, and where noted:
 | `LEFT` / `RIGHT` | Also select a link, except on Bookmarks. On web pages this scrolls to the next link |
 | `ENTER` | Open the selected link, or use the selected field or button |
 | `STAT` | On pages with fields or buttons: apply your changes and read the page again, without pressing a button |
-| `CLEAR` | Stop loading, or quit |
+| `CLEAR` | Stop loading, or ask whether to close NetCE |
 
 On the Bookmarks page, `DEL` removes the selected bookmark.
+
+### Closing NetCE
+
+| Key | Action |
+|---|---|
+| `ENTER` | Close NetCE |
+| `CLEAR` | Cancel and return to the page |
 
 ### Fields on web pages
 
@@ -178,7 +185,7 @@ Home is a separate view, not a tab or an address. Opening an address from Home c
 
 ## Idle exit
 
-After about 5 minutes without a key press, NetCE shows a 30-second countdown and then quits, to save the battery. Any key cancels the countdown and does nothing else. The session is saved only if autosave is on.
+After about 5 minutes without a key press, NetCE shows a 30-second countdown and then quits without asking, to save the battery. Any key cancels the countdown and does nothing else. The session is saved only if autosave is on.
 
 ## Autosave
 
@@ -226,7 +233,7 @@ Each pass calls `input_update()`, which scans the keypad and changes `BrowserSta
 
 There are two kinds of redraw, because a full page takes 25 to 70 ms and most key presses change much less:
 
-- `needs_redraw` alone redraws the header, the open menu or theme selector, and the two rows involved when the selected link changes.
+- `needs_redraw` alone redraws the header, the open menu, theme selector or closing question, and the two rows involved when the selected link changes.
 - While you type in a field of a web page or choose from its list, `needs_redraw` also redraws that field.
 - `browser_redraw_page()` also sets `page_changed`, which redraws everything. Call it after changing anything else, or the old page stays visible.
 

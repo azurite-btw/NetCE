@@ -32,7 +32,8 @@ typedef enum {
     FOCUS_TABS,
     FOCUS_THEMES,
     FOCUS_FIELD,  /* Typing in the selected field of a web page */
-    FOCUS_OPTIONS /* Choosing in the selected list of a web page */
+    FOCUS_OPTIONS, /* Choosing in the selected list of a web page */
+    FOCUS_CLOSE   /* Asking whether to close NetCE */
 } UIFocusMode;
 
 typedef struct {

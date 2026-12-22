@@ -729,6 +729,20 @@ static void draw_theme_selector(const BrowserState *state) {
     }
 }
 
+/* Opens from the middle of the page. On Home it just covers the title and the text below it. */
+static void draw_close_question(void) {
+    const int w = 156, h = 74, center_y = VIEWPORT_Y + VIEWPORT_H / 2;
+    const int x = (SCREEN_WIDTH - w) / 2, y = center_y - h / 2;
+    dropdown_h = ease(dropdown_h, h, 2, 8);
+    dropdown_moving = dropdown_h != h;
+    const int top = center_y - dropdown_h / 2;
+    draw_card(x, top, w, dropdown_h, COL_BG_SECONDARY, COL_BORDER);
+    font_set_clip((uint8_t)(top + 2), (uint8_t)(top + dropdown_h - 2));
+    print_centered("Close NetCE?", x, w, y + 18, COL_TEXT_PRIMARY);
+    print_centered("ENTER: close", x, w, y + 36, COL_TEXT_SECONDARY);
+    print_centered("CLEAR: cancel", x, w, y + 49, COL_TEXT_SECONDARY);
+}
+
 void browser_ui_draw(BrowserState *state) {
     static bool same_page;     /* Both buffers hold the current page. */
     static uint8_t drawn_link[2]; /* The selected link in the back buffer and on screen. */
@@ -768,6 +782,7 @@ void browser_ui_draw(BrowserState *state) {
     draw_header(state);
     if (state->focus == FOCUS_MENU) draw_menu(state);
     else if (state->focus == FOCUS_THEMES) draw_theme_selector(state);
+    else if (state->focus == FOCUS_CLOSE) draw_close_question();
     else dropdown_h = dropdown_moving = 0;
     font_set_clip(0, SCREEN_HEIGHT);
 

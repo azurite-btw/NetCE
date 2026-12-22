@@ -437,6 +437,38 @@ static void test_idle_exit(void) {
     assert(!quit);
     frames(10);
     assert(quit);
+
+    press(6, kb_Clear); /* Dismisses the warning. */
+    press(6, kb_Clear);
+    frames(18740);
+    assert(s.focus == FOCUS_CLOSE && !quit && s.status_timer > 0);
+    frames(10); /* Closes by itself while asking. */
+    assert(quit);
+}
+
+static void test_close_question(void) {
+    fresh();
+    hold(6, kb_Clear, 200); /* Holding is one press: it opens the question and does not cancel it. */
+    assert(s.focus == FOCUS_CLOSE && !quit);
+    static const uint8_t other_keys[][2] = { { 1, kb_Mode }, { 1, kb_Trace }, { 3, kb_GraphVar }, { 7, kb_Down } };
+    for (int i = 0; i < 4; i++) press(other_keys[i][0], other_keys[i][1]);
+    assert(s.focus == FOCUS_CLOSE && !quit);
+    s.page_changed = false;
+    press(6, kb_Clear);
+    assert(s.focus == FOCUS_VIEWPORT && s.page_changed && !s.page_moved && !quit);
+
+    press(6, kb_Clear);
+    kb_Data[6] = kb_Clear | kb_Enter; /* Together, the safe one counts. */
+    frames(1);
+    assert(s.focus == FOCUS_VIEWPORT && !quit);
+    kb_Data[6] = 0;
+    frames(1);
+
+    press(6, kb_Clear);
+    kb_Data[6] = kb_Enter;
+    frames(1);
+    assert(quit);
+    kb_Data[6] = 0;
 }
 
 static void test_long_title(void) {
@@ -613,7 +645,10 @@ static void test_web_page_keys(void) {
     held = false;
     loading = true;
     press(6, kb_Clear); /* Stops loading instead of quitting. */
-    assert(web_stops == 1);
+    assert(web_stops == 1 && s.focus == FOCUS_VIEWPORT && !quit);
+    press(6, kb_Clear); /* Nothing to stop any more. */
+    assert(web_stops == 1 && s.focus == FOCUS_CLOSE && !quit);
+    press(6, kb_Clear);
     press(7, kb_Right);
     press(7, kb_Right);
     press(6, kb_Enter);
@@ -725,6 +760,7 @@ int main(void) {
     test_remove_bookmark_key();
     test_web_page_keys();
     test_form_keys();
+    test_close_question();
     test_idle_exit();
     test_long_title();
     puts("all tests passed");

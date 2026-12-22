@@ -400,12 +400,12 @@ static void update_tabs(BrowserState *state) {
     }
 }
 
-static bool update_page(BrowserState *state) {
-    if (state->page_type == PAGE_WEB && update_web_page(state)) return true;
+static void update_page(BrowserState *state) {
+    if (state->page_type == PAGE_WEB && update_web_page(state)) return;
     int links = browser_link_count(state);
     int selected = state->tab->selected_link;
     if (key_pressed(6, kb_Clear)) {
-        return false;
+        set_focus(state, FOCUS_CLOSE);
     } else if (key_pressed(1, kb_Yequ)) {
         browser_go_back(state);
     } else if (key_pressed(1, kb_Window)) {
@@ -437,11 +437,14 @@ static bool update_page(BrowserState *state) {
         if (key_pressed(7, kb_Left)) select_link(state, (selected ? selected : links) - 1);
         else if (key_pressed(7, kb_Right)) select_link(state, (selected + 1) % links);
     }
-    return true;
 }
 
+/* Returns false to close the program. */
 static bool handle_keys(BrowserState *state) {
-    if (state->focus == FOCUS_THEMES) {
+    if (state->focus == FOCUS_CLOSE) {
+        if (key_pressed(6, kb_Clear)) set_focus(state, FOCUS_VIEWPORT);
+        else if (key_pressed(6, kb_Enter)) return false;
+    } else if (state->focus == FOCUS_THEMES) {
         update_theme_selector(state);
     } else if (key_pressed(1, kb_Mode)) {
         if (state->menu_selected >= menu_count(state)) state->menu_selected = menu_count(state) - 1;
@@ -462,7 +465,7 @@ static bool handle_keys(BrowserState *state) {
         case FOCUS_OPTIONS: update_options(state); break;
         case FOCUS_MENU:    update_menu(state); break;
         case FOCUS_TABS:    update_tabs(state); break;
-        default:            return update_page(state);
+        default:            update_page(state);
     }
     return true;
 }
