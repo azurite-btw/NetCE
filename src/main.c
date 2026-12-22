@@ -6,7 +6,6 @@
 #include <stdbool.h>
 #include <string.h>
 #include "config.h"
-#include "themes.h"
 #include "font.h"
 #include "layout.h"
 #include "browser_state.h"
@@ -50,7 +49,6 @@ int main(void) {
     /* Text is unclipped by default: long URLs and scrolled rows would write outside the buffer. */
     gfx_SetTextConfig(gfx_text_clip);
 
-    themes_init();
     font_init();
     layout_init(layout);
     browser_state_init(state);

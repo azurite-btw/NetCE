@@ -11,6 +11,7 @@
 #define MAX_TABS         10
 #define SAVE_APPVAR_NAME "NETCESV"
 #define TEMP_APPVAR_NAME "NETCETMP"
+#define SETTINGS_APPVAR_NAME "NETCESET"
 
 typedef enum {
     PAGE_UNKNOWN = 0,
@@ -26,7 +27,8 @@ typedef enum {
     FOCUS_VIEWPORT = 0,
     FOCUS_OMNIBAR,
     FOCUS_MENU,
-    FOCUS_TABS
+    FOCUS_TABS,
+    FOCUS_THEMES
 } UIFocusMode;
 
 typedef struct {
@@ -81,6 +83,10 @@ typedef struct {
     uint8_t menu_selected;
     bool sync_enabled;
 
+    /* Theme selector: theme is on screen, saved_theme is what CLEAR returns to. */
+    uint8_t theme;
+    uint8_t saved_theme;
+
     /* Bookmarks */
     BookmarkItem bookmarks[MAX_BOOKMARKS];
     uint8_t bookmark_count;
@@ -122,5 +128,6 @@ bool browser_save_to_ram(BrowserState *state);
 bool browser_load_from_ram(BrowserState *state);
 bool browser_delete_ram_save(void);
 void browser_set_sync(BrowserState *state, bool enabled);
+void browser_save_theme(BrowserState *state); /* Kept apart from the session, so it works with autosave off. */
 
 #endif /* BROWSER_STATE_H */

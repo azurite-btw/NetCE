@@ -1,5 +1,6 @@
 #include "browser_ui.h"
 #include "config.h"
+#include "themes.h"
 #include "font.h"
 #include "logo.h"
 #include <graphx.h>
@@ -567,31 +568,26 @@ static void draw_menu_dropdown(const BrowserLayout *layout, const BrowserState *
     const int cat_h = 12;
     const int item_h = 16;
     const int separator_h = 4;
-    int count = state->home_active ? 4 : 5;
+    int count = state->home_active ? 5 : 6;
     int menu_h = 8 + (2 * cat_h) + separator_h + (count * item_h);
     ui_draw_rounded_card(menu_x, menu_y, menu_w, menu_h,
                          UI_CORNER_RADIUS, COL_BG_SECONDARY, COL_BORDER);
 
-    bool is_bm = !state->home_active && browser_is_bookmarked(state, state->url);
-    const char *labels[5];
-    if (state->home_active) {
-        labels[0] = state->sync_enabled ? "Autosave: ON" : "Autosave: OFF";
-        labels[1] = "New tab";
-        labels[2] = "Bookmarks";
-        labels[3] = "History";
-    } else {
-        labels[0] = state->sync_enabled ? "Autosave: ON" : "Autosave: OFF";
-        labels[1] = "New tab";
-        labels[2] = "Bookmarks";
-        labels[3] = is_bm ? "Remove bookmark" : "Bookmark page";
-        labels[4] = "History";
-    }
+    const char *labels[6];
+    int n = 0;
+    labels[n++] = state->sync_enabled ? "Autosave: ON" : "Autosave: OFF";
+    labels[n++] = "Theme";
+    labels[n++] = "New tab";
+    labels[n++] = "Bookmarks";
+    if (!state->home_active)
+        labels[n++] = browser_is_bookmarked(state, state->url) ? "Remove bookmark" : "Bookmark page";
+    labels[n++] = "History";
 
     int cur_y = menu_y + 4;
     for (int i = 0; i < count; i++) {
-        if (i == 0 || i == 1) {
+        if (i == 0 || i == 2) {
             if (i > 0) cur_y += separator_h;
-            const char *cat_title = (i == 0) ? "Session" : "Browser";
+            const char *cat_title = (i == 0) ? "Settings" : "Browser";
             print_color(cat_title, menu_x + 12, cur_y + 2, COL_TEXT_SECONDARY, COL_BG_SECONDARY);
             cur_y += cat_h;
         }
@@ -603,10 +599,37 @@ static void draw_menu_dropdown(const BrowserLayout *layout, const BrowserState *
     }
 }
 
+static void draw_theme_selector(const BrowserLayout *layout, const BrowserState *state) {
+    if (state->focus != FOCUS_THEMES) return;
+
+    const int w = 156;
+    const int x = SCREEN_WIDTH - UI_PADDING_X - w;
+    int y = layout->header.h + UI_PADDING_Y;
+    ui_draw_rounded_card(x, y, w, 8 + 12 + THEME_COUNT * 16, UI_CORNER_RADIUS, COL_BG_SECONDARY, COL_BORDER);
+    print_color("Theme", x + 12, y + 6, COL_TEXT_SECONDARY, COL_BG_SECONDARY);
+
+    y += 16;
+    for (int i = 0; i < THEME_COUNT; i++, y += 16) {
+        bool sel = (i == (int)state->theme);
+        draw_surface(x + 4, y, w - 8, 16, sel);
+        print_color(theme_names[i], x + 12, y + 4, COL_TEXT_PRIMARY, sel ? COL_BG_ELEVATED : COL_BG_SECONDARY);
+
+        /* Page color with a text and an accent square on it. */
+        gfx_SetColor(COL_SWATCHES + i * 3);
+        gfx_FillRectangle(x + w - 28, y + 4, 16, 8);
+        gfx_SetColor(COL_SWATCHES + i * 3 + 1);
+        gfx_FillRectangle(x + w - 25, y + 6, 4, 4);
+        gfx_SetColor(COL_SWATCHES + i * 3 + 2);
+        gfx_FillRectangle(x + w - 19, y + 6, 4, 4);
+    }
+}
+
 void browser_ui_draw(const BrowserLayout *layout, BrowserState *state) {
+    themes_apply(state->theme);
     draw_viewport(layout, state);
     draw_status_toast(layout, state);
     draw_header(layout, state);
     draw_navbar(layout, state);
     draw_menu_dropdown(layout, state);
+    draw_theme_selector(layout, state);
 }

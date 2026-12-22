@@ -19,7 +19,7 @@ The output is `bin/NETCE.8xp`. The Makefile sets the program name, icon (`icon.p
 `tests/test_state.c` checks tabs, history, bookmarks, saving and key handling on a PC, with `fileioc` and `keypadc` replaced by stubs. It needs `gcc`, not the calculator toolchain:
 
 ```bash
-mkdir -p obj && gcc -Wall -Wextra -g -fsanitize=address,undefined -Itests/stub -Isrc tests/test_state.c src/browser_state.c src/input.c -o obj/test_state && obj/test_state
+mkdir -p obj && gcc -Wall -Wextra -g -fsanitize=address,undefined -Itests/stub -Isrc tests/test_state.c src/browser_state.c src/input.c src/themes.c -lm -o obj/test_state && obj/test_state
 ```
 
 ## Install
@@ -32,7 +32,7 @@ mkdir -p obj && gcc -Wall -Wextra -g -fsanitize=address,undefined -Itests/stub -
 
 ## Controls
 
-These keys work on every screen, except where noted:
+These keys work on every screen except the theme selector, and where noted:
 
 | Key | Action |
 |---|---|
@@ -83,7 +83,17 @@ With no tabs open, `CLEAR` and `TRACE` return Home.
 
 ### Menu
 
-Use `UP` and `DOWN` to select, `ENTER` to activate and `CLEAR` to close. The items are Autosave, New tab, Bookmarks, Bookmark page/Remove bookmark (hidden on Home) and History.
+Use `UP` and `DOWN` to select, `ENTER` to activate and `CLEAR` to close. The items are Autosave, Theme, New tab, Bookmarks, Bookmark page/Remove bookmark (hidden on Home) and History.
+
+### Theme selector
+
+| Key | Action |
+|---|---|
+| `UP` / `DOWN` | Preview the previous or next theme |
+| `ENTER` | Keep the theme |
+| `CLEAR` or `MODE` | Close and return to the previous theme |
+
+The themes are Catppuccin Mocha (the default) and Latte, Everforest Dark and Light, Nord, Gruvbox Dark and Light, and Tokyo Night. The choice is saved in a small AppVar, `NETCESET`, even when autosave is off. A RAM reset erases it.
 
 ## Icons
 
@@ -134,7 +144,7 @@ Autosave is off by default. When it is on, NetCE saves tabs, tab history and boo
 | `input.c` | Keypad scanning and the actions for each focus mode |
 | `browser_ui.c` | All screen drawing, including built-in page content |
 | `layout.c` | Screen rectangles for the header, viewport and bottom bar |
-| `themes.c` | The 16-entry color palette |
+| `themes.c` | Theme names and color palettes |
 | `font.c` | The custom 8-pixel font, including the icons |
 | `logo.c` | The Home wordmark |
 | `config.h` | Screen dimensions, spacing and palette indices |
@@ -143,7 +153,7 @@ Autosave is off by default. When it is on, NetCE saves tabs, tab history and boo
 
 Each pass calls `input_update()`, which scans the keypad and changes `BrowserState`. If `needs_redraw` is set, `browser_ui_draw()` redraws the full screen to the back buffer and `gfx_SwapDraw()` shows it. The loop then waits 16 ms. Timers such as the idle exit and key repeat count passes of this loop, so they run slightly slower than 16 ms per count. Code that changes something visible must set `needs_redraw`.
 
-`FOCUS_VIEWPORT`, `FOCUS_OMNIBAR`, `FOCUS_MENU` and `FOCUS_TABS` decide which keys are active and what is drawn. Keys act once per press. Held arrow keys repeat everywhere. Characters and `DEL` repeat only in the address bar, because elsewhere `DEL` closes tabs or removes bookmarks.
+`FOCUS_VIEWPORT`, `FOCUS_OMNIBAR`, `FOCUS_MENU`, `FOCUS_TABS` and `FOCUS_THEMES` decide which keys are active and what is drawn. Keys act once per press. Held arrow keys repeat everywhere. Characters and `DEL` repeat only in the address bar, because elsewhere `DEL` closes tabs or removes bookmarks.
 
 ### Font and icons
 
@@ -152,12 +162,18 @@ All text uses the font in `font.c`: 8 bytes per character, one per row, with the
 ### Visual design
 
 - Shades separate areas: `COL_BG_CHROME` for the header and bottom bar, `COL_BG_PRIMARY` for pages, `COL_BG_SECONDARY` for rows and cards.
-- Only floating layers (the menu and messages) and the field being edited have an outline.
+- Only floating layers (the menu, theme selector and messages) and the field being edited have an outline.
 - `draw_surface()` draws every row, card and menu item, with one selection style: a raised fill and an accent bar.
 - `COL_ACCENT` marks only selected, focused or active things. The logo is the exception.
 - Text on the raised fill uses `COL_TEXT_PRIMARY`, because secondary text is too faint there.
 - Spacing follows a 4-pixel grid. List positions come from `LIST_TOP`, `ROW_H` and `ROW_PITCH` in `config.h`, which drawing and scrolling share.
 - Bottom bar buttons that would do nothing are hidden.
+
+### Themes
+
+A theme is one row of `palettes` in `themes.c`, with a color for each role in `config.h`. Drawing code uses only these roles, so changing the palette recolors the whole screen. `browser_ui_draw()` loads the palette of `state->theme` on each redraw.
+
+Colors come from the official palettes, except where one was changed because it failed the contrast test in `tests/test_state.c`. The test needs 4.5:1 for text and 3:1 for icons and markers, using colors rounded to what the screen can show.
 
 ### Active tab state
 
@@ -175,6 +191,12 @@ The address bar edits a separate buffer, `edit_url`. `url` changes only when the
 
 Changing `BrowserTab`, `BookmarkItem` or any limit in the table above changes this layout. If you do, increase `SAVE_VERSION` and handle or reject older versions in `browser_load_from_ram()`.
 
+`NETCESET` holds two bytes: a format version and the position of the theme in `theme_names`.
+
+### Add a theme
+
+Add its name and a `THEME()` row at the end of both lists in `themes.c`, increase `THEME_COUNT` in `themes.h`, then run the PC test. Adding it anywhere else changes which theme existing users have saved. The selector has room for 10 themes.
+
 ### Add a built-in page
 
 1. Add a value to `BrowserPageType` in `browser_state.h`.
@@ -185,7 +207,7 @@ Changing `BrowserTab`, `BookmarkItem` or any limit in the table above changes th
 
 ### Add a menu item
 
-Update `current_menu_count()` and `execute_menu_selection()` in `input.c`, and the count and labels in `draw_menu_dropdown()` in `browser_ui.c`. Home and page view have separate item lists, and the item order must match in both files.
+Update `current_menu_count()` and `execute_menu_selection()` in `input.c`, and the count and labels in `draw_menu_dropdown()` in `browser_ui.c`. Home leaves out the bookmark item, and the item order must match in both files.
 
 ## Known issues
 

@@ -27,7 +27,7 @@
 /* Consistent UI Corner Rounding Radius */
 #define UI_CORNER_RADIUS 3
 
-/* Custom Palette Indices (0-15 reserved for our UI themes) */
+/* Palette indices */
 enum {
     COL_BG_PRIMARY = 0, /* Page background */
     COL_BG_SECONDARY,   /* Cards, rows, fields */
@@ -38,7 +38,9 @@ enum {
     COL_ACCENT,         /* Only for selected, focused or active things */
     COL_ICON_DEFAULT,
     COL_ICON_MUTED,
-    COL_BG_CHROME       /* Header and bottom bar */
+    COL_BG_CHROME,      /* Header and bottom bar */
+    COL_COUNT,
+    COL_SWATCHES = 16   /* Page, text and accent color of each theme, for the selector */
 };
 
 #endif /* CONFIG_H */

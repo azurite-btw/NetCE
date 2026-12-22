@@ -1,5 +1,6 @@
 #include "input.h"
 #include "config.h"
+#include "themes.h"
 #include <keypadc.h>
 #include <stdio.h>
 #include <string.h>
@@ -258,26 +259,38 @@ static void handle_omnibar_typing(BrowserState *state) {
 }
 
 static uint8_t current_menu_count(const BrowserState *state) {
-    return state->home_active ? 4 : 5;
+    return state->home_active ? 5 : 6;
 }
 
 static void execute_menu_selection(BrowserState *state) {
     uint8_t idx = state->menu_selected;
-    if (state->home_active) {
-        switch (idx) {
-            case 0: browser_set_sync(state, !state->sync_enabled); state->focus = FOCUS_VIEWPORT; break;
-            case 1: browser_new_tab(state, "netce://newtab"); state->focus = FOCUS_VIEWPORT; break;
-            case 2: browser_navigate(state, "chrome://bookmarks"); state->focus = FOCUS_VIEWPORT; break;
-            case 3: browser_navigate(state, "chrome://history"); state->focus = FOCUS_VIEWPORT; break;
-        }
+    if (state->home_active && idx == 4) idx = 5; /* Home has no "Bookmark page". */
+    state->focus = FOCUS_VIEWPORT;
+    switch (idx) {
+        case 0: browser_set_sync(state, !state->sync_enabled); break;
+        case 1: state->focus = FOCUS_THEMES; break;
+        case 2: browser_new_tab(state, "netce://newtab"); state->focus = FOCUS_VIEWPORT; break;
+        case 3: browser_navigate(state, "chrome://bookmarks"); break;
+        case 4: browser_toggle_bookmark(state); break;
+        case 5: browser_navigate(state, "chrome://history"); break;
+    }
+    state->needs_redraw = true;
+}
+
+/* Handles every key, so the selector cannot be left with an unconfirmed theme. */
+static void update_theme_selector(BrowserState *state) {
+    if (key_pressed(7, kb_Up)) {
+        state->theme = (state->theme == 0) ? THEME_COUNT - 1 : state->theme - 1;
+    } else if (key_pressed(7, kb_Down)) {
+        state->theme = (state->theme + 1) % THEME_COUNT;
+    } else if (key_pressed(6, kb_Enter)) {
+        browser_save_theme(state);
+        state->focus = FOCUS_VIEWPORT;
+    } else if (key_pressed(6, kb_Clear) || key_pressed(1, kb_Mode)) {
+        state->theme = state->saved_theme;
+        state->focus = FOCUS_VIEWPORT;
     } else {
-        switch (idx) {
-            case 0: browser_set_sync(state, !state->sync_enabled); state->focus = FOCUS_VIEWPORT; break;
-            case 1: browser_new_tab(state, "netce://newtab"); state->focus = FOCUS_VIEWPORT; break;
-            case 2: browser_navigate(state, "chrome://bookmarks"); state->focus = FOCUS_VIEWPORT; break;
-            case 3: browser_toggle_bookmark(state); state->focus = FOCUS_VIEWPORT; break;
-            case 4: browser_navigate(state, "chrome://history"); state->focus = FOCUS_VIEWPORT; break;
-        }
+        return;
     }
     state->needs_redraw = true;
 }
@@ -341,6 +354,11 @@ void input_update(BrowserState *state, InputEvents *events) {
     if (update_idle_exit(state, events)) goto save_prev;
     update_key_repeat(state);
     update_clear_confirmation(state);
+
+    if (state->focus == FOCUS_THEMES) {
+        update_theme_selector(state);
+        goto save_prev;
+    }
 
     /* Keycode 22: MODE toggles the Universal 3-Dot Menu from any screen */
     if (key_pressed(1, kb_Mode)) {

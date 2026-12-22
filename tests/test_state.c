@@ -1,11 +1,15 @@
-/* PC test for browser_state.c and input.c. See "Test" in README.md for the command. */
+/* PC test for browser_state.c, input.c and themes.c. See "Test" in README.md for the command. */
 #undef NDEBUG
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <fileioc.h>
+#include <graphx.h>
 #include <keypadc.h>
 #include "browser_state.h"
+#include "config.h"
+#include "themes.h"
 #include "input.h"
 
 /* In-memory AppVars. A handle is the slot index plus one. */
@@ -14,12 +18,13 @@ typedef struct {
     size_t len, pos;
     uint8_t data[16384];
 } AppVar;
-static AppVar vars[2]; /* 0: save, 1: temporary copy */
+static AppVar vars[3]; /* 0: save, 1: temporary copy, 2: settings */
 static size_t space = sizeof(vars[0].data); /* Lower this to make writes fail. */
 static int save_count;
 
 static AppVar *find(const char *name) {
     if (strcmp(name, SAVE_APPVAR_NAME) == 0) return &vars[0];
+    if (strcmp(name, SETTINGS_APPVAR_NAME) == 0) return &vars[2];
     assert(strcmp(name, TEMP_APPVAR_NAME) == 0);
     return &vars[1];
 }
@@ -67,7 +72,7 @@ uint8_t ti_Rename(const char *old_name, const char *new_name) {
 static BrowserState s;
 
 static void fresh(void) {
-    vars[0].exists = vars[1].exists = false;
+    vars[0].exists = vars[1].exists = vars[2].exists = false;
     browser_state_init(&s);
 }
 
@@ -349,7 +354,96 @@ static void test_long_title(void) {
     assert(strcmp(s.title, "0123456789012345678901234567...") == 0);
 }
 
+static void test_theme_selector(void) {
+    fresh();
+    assert(s.theme == 0);
+    press(1, kb_Mode);
+    press(7, kb_Down);
+    press(6, kb_Enter);
+    assert(s.focus == FOCUS_THEMES);
+    press(7, kb_Up);
+    assert(s.theme == THEME_COUNT - 1);
+    press(1, kb_Trace); /* Must not leave the selector. */
+    assert(s.focus == FOCUS_THEMES);
+    press(6, kb_Clear);
+    assert(s.theme == 0 && s.focus == FOCUS_VIEWPORT && !quit && !vars[2].exists);
+
+    press(1, kb_Mode);
+    press(6, kb_Enter);
+    press(7, kb_Down);
+    press(7, kb_Down);
+    press(6, kb_Enter);
+    assert(s.theme == 2 && s.focus == FOCUS_VIEWPORT);
+    browser_delete_ram_save(); /* What quitting with autosave off does. */
+    browser_state_init(&s);
+    assert(s.theme == 2 && s.saved_theme == 2 && !s.sync_enabled);
+
+    vars[2].data[1] = THEME_COUNT; /* Unknown theme, e.g. from a newer version. */
+    browser_state_init(&s);
+    assert(s.theme == 0);
+
+    s.theme = 3;
+    space = 1;
+    browser_save_theme(&s);
+    space = sizeof(vars[0].data);
+    assert(s.theme == 3 && !vars[2].exists && strstr(s.status_msg, "Low RAM"));
+
+    /* The menu has one item less on Home; its last item is History in both. */
+    for (int home = 0; home < 2; home++) {
+        fresh();
+        if (!home) browser_navigate(&s, "about:help");
+        press(1, kb_Mode);
+        press(7, kb_Up);
+        press(6, kb_Enter);
+        assert(s.page_type == PAGE_HISTORY && s.focus == FOCUS_VIEWPORT);
+    }
+}
+
+uint16_t gfx_palette[256];
+
+static double luminance(int color) {
+    double sum = 0;
+    static const double weight[3] = { 0.0722, 0.7152, 0.2126 };
+    for (int i = 0; i < 3; i++) {
+        int bits = (gfx_palette[color] >> (5 * i)) & 31;
+        double c = i == 1 ? (bits * 2 + (gfx_palette[color] >> 15)) / 63.0 : bits / 31.0; /* Green has 6 bits. */
+        sum += weight[i] * (c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4));
+    }
+    return sum;
+}
+
+static bool check_contrast(int theme, int fg, int bg, double min) {
+    double a = luminance(fg) + 0.05, b = luminance(bg) + 0.05;
+    double ratio = a > b ? a / b : b / a;
+    if (ratio < min)
+        fprintf(stderr, "%s: color %d on %d has contrast %.2f, needs %.2f\n", theme_names[theme], fg, bg, ratio, min);
+    return ratio >= min;
+}
+
+/* 4.5 for text and 3 for icons and markers, as in WCAG AA. */
+static void test_theme_contrast(void) {
+    bool ok = true;
+    for (int t = 0; t < THEME_COUNT; t++) {
+        themes_apply((uint8_t)t);
+        static const int backgrounds[] = { COL_BG_PRIMARY, COL_BG_SECONDARY, COL_BG_CHROME, COL_BG_ELEVATED };
+        for (int i = 0; i < 4; i++) {
+            ok &= check_contrast(t, COL_TEXT_PRIMARY, backgrounds[i], 4.5);
+            ok &= check_contrast(t, COL_ACCENT, backgrounds[i], backgrounds[i] == COL_BG_CHROME ? 4.5 : 3);
+            if (i < 3) ok &= check_contrast(t, COL_TEXT_SECONDARY, backgrounds[i], 4.5);
+            if (i < 2) ok &= check_contrast(t, COL_ICON_MUTED, backgrounds[i], 3);
+        }
+        /* Neighboring areas must not blend together. */
+        ok &= check_contrast(t, COL_BG_CHROME, COL_BG_PRIMARY, 1.07);
+        ok &= check_contrast(t, COL_BG_CHROME, COL_BG_SECONDARY, 1.06);
+        ok &= check_contrast(t, COL_BG_SECONDARY, COL_BG_PRIMARY, 1.12);
+        ok &= check_contrast(t, COL_BG_SECONDARY, COL_BG_ELEVATED, 1.12);
+    }
+    assert(ok);
+}
+
 int main(void) {
+    test_theme_selector();
+    test_theme_contrast();
     test_navigation();
     test_tabs();
     test_bookmarks();

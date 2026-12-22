@@ -1,4 +1,5 @@
 #include "browser_state.h"
+#include "themes.h"
 #include <fileioc.h>
 #include <stddef.h>
 #include <string.h>
@@ -45,6 +46,8 @@ typedef char save_header_alignment_check[
      offsetof(BrowserSaveLegacyLayout, tabs) == sizeof(BrowserSaveHeader) &&
      sizeof(BrowserSaveLayout) == sizeof(BrowserSaveLegacyLayout)) ? 1 : -1
 ];
+
+#define SETTINGS_VERSION 1
 
 static void copy_str_bounded(char *dst, const char *src, size_t dst_size) {
     if (dst_size == 0) return;
@@ -163,12 +166,22 @@ static void init_default_bookmarks(BrowserState *state) {
     copy_str_bounded(state->bookmarks[2].url, "about:help", MAX_URL_LEN);
 }
 
+static void load_theme(BrowserState *state) {
+    uint8_t data[2]; /* Format version, theme */
+    uint8_t handle = ti_Open(SETTINGS_APPVAR_NAME, "r");
+    if (!handle) return;
+    if (ti_Read(data, sizeof(data), 1, handle) == 1 && data[0] == SETTINGS_VERSION && data[1] < THEME_COUNT)
+        state->theme = state->saved_theme = data[1];
+    ti_Close(handle);
+}
+
 void browser_state_init(BrowserState *state) {
     memset(state, 0, sizeof(BrowserState));
     state->focus = FOCUS_VIEWPORT;
     state->alpha_lock = true;
     state->sync_enabled = false;
     state->needs_redraw = true;
+    load_theme(state);
 
     if (browser_load_from_ram(state)) {
         state->sync_enabled = true;
@@ -652,6 +665,18 @@ bool browser_delete_ram_save(void) {
     if (!handle) return false;
     ti_Close(handle);
     return (ti_Delete(SAVE_APPVAR_NAME) != 0);
+}
+
+void browser_save_theme(BrowserState *state) {
+    const uint8_t data[2] = { SETTINGS_VERSION, state->theme };
+    state->saved_theme = state->theme;
+    uint8_t handle = ti_Open(SETTINGS_APPVAR_NAME, "w");
+    bool ok = handle && ti_Write(data, sizeof(data), 1, handle) == 1;
+    if (handle) ti_Close(handle);
+    if (!ok) {
+        ti_Delete(SETTINGS_APPVAR_NAME);
+        browser_set_status(state, "Theme not saved: Low RAM");
+    }
 }
 
 void browser_set_sync(BrowserState *state, bool enabled) {
