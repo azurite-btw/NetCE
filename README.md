@@ -25,8 +25,10 @@ mkdir -p obj && gcc -Wall -Wextra -g -fsanitize=address,undefined -Itests/stub -
 ## Install
 
 1. Send `bin/NETCE.8xp` to the calculator with TI Connect CE or a similar tool.
-2. Send the CE C libraries if they are not already installed. NetCE uses `graphx`, `keypadc` and `fileioc`.
+2. Send `lib/clibs.8xg` if the CE C libraries are not already installed. NetCE uses `graphx`, `keypadc` and `fileioc`.
 3. Run `NETCE`. OS versions that block assembly programs need a workaround such as arTIfiCE.
+
+`lib/clibs.8xg` is the unmodified [v15.0 release](https://github.com/CE-Programming/libraries/releases/tag/v15.0) from CE-Programming, matching the toolchain version used to build NetCE. Its source is in the [toolchain repository](https://github.com/CE-Programming/toolchain/tree/v15.0). The license files from both repositories are in `lib/`.
 
 ## Controls
 
