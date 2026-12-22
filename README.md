@@ -99,6 +99,10 @@ The themes are Catppuccin Mocha (the default) and Latte, Everforest Dark and Lig
 
 A filled star in the address bar means the page is bookmarked; an outlined star means it is not. On the History page, a dot marks the current page.
 
+## Long text
+
+Text that does not fit ends in `...`. While you edit an address, it scrolls instead, and the characters next to hidden text fade out.
+
 ## Built-in addresses
 
 | Address | Page |

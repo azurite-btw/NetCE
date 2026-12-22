@@ -6,7 +6,7 @@ Index into the project docs. `README.md` here is a symlink to the one in the pro
 
 - Build and install: [[README#Build]], [[README#Install]]
 - Keys: [[README#Page view]], [[README#Address bar]], [[README#Tab overview]], [[README#Menu]], [[README#Theme selector]], [[README#Icons]]
-- Behavior: [[README#Built-in addresses]], [[README#Idle exit]], [[README#Autosave]], [[README#Limits]]
+- Behavior: [[README#Long text]], [[README#Built-in addresses]], [[README#Idle exit]], [[README#Autosave]], [[README#Limits]]
 
 ## Develop
 

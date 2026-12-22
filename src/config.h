@@ -42,7 +42,9 @@ enum {
     COL_ICON_DEFAULT,
     COL_ICON_MUTED,
     COL_BG_CHROME,      /* Header and bottom bar */
-    COL_COUNT,
+    COL_COUNT,          /* The colors below are computed in themes_apply(). */
+    COL_FADE_FAR = COL_COUNT, /* Text fading into COL_BG_SECONDARY */
+    COL_FADE_NEAR,
     COL_SWATCHES = 16   /* Page, text and accent color of each theme, for the selector */
 };
 

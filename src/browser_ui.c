@@ -276,27 +276,34 @@ static void draw_header(const BrowserLayout *layout, const BrowserState *state) 
         return;
     }
 
-    /* Drop characters from the left until the cursor fits. */
+    /* Drop characters from the left until the cursor fits, with up to 3 characters after it
+     * so that the fade below never dims the one being edited. */
+    const int max_w = text_end_x - text_start_x;
     const char *text = state->edit_url;
-    int cursor_x = 0;
+    int cursor_x = 0, ahead_w = 0;
     for (int i = 0; i < state->cursor_pos; i++) cursor_x += (int)gfx_GetCharWidth(text[i]);
-    while (cursor_x > text_end_x - text_start_x) cursor_x -= (int)gfx_GetCharWidth(*text++);
+    for (int i = state->cursor_pos; text[i] && i < state->cursor_pos + 3; i++)
+        ahead_w += (int)gfx_GetCharWidth(text[i]);
+    while (cursor_x + ahead_w > max_w) cursor_x -= (int)gfx_GetCharWidth(*text++);
 
-    char visible[MAX_URL_LEN];
-    size_t n = 0;
-    int visible_w = 0;
-    while (text[n]) {
-        visible_w += (int)gfx_GetCharWidth(text[n]);
-        if (visible_w > text_end_x - text_start_x) break;
-        visible[n] = text[n];
-        n++;
+    int n = 0;
+    for (int w = 0; text[n]; n++) {
+        w += (int)gfx_GetCharWidth(text[n]);
+        if (w > max_w) break;
     }
-    visible[n] = '\0';
 
     if (state->edit_url[0] == '\0')
         print_color("Search or type URL", text_start_x, text_y, COL_TEXT_SECONDARY, omni_fill);
-    else
-        print_color(visible, text_start_x, text_y, COL_TEXT_PRIMARY, omni_fill);
+    /* The two characters next to hidden text fade out. */
+    char c[2] = { 0 };
+    for (int i = 0, x = text_start_x; i < n; i++) {
+        int edge = 2;
+        if (text != state->edit_url && i < edge) edge = i;
+        if (text[n] && n - 1 - i < edge) edge = n - 1 - i;
+        c[0] = text[i];
+        print_color(c, x, text_y, edge == 0 ? COL_FADE_FAR : edge == 1 ? COL_FADE_NEAR : COL_TEXT_PRIMARY, omni_fill);
+        x += (int)gfx_GetCharWidth(text[i]);
+    }
     gfx_SetColor(COL_ACCENT);
     gfx_VertLine(text_start_x + cursor_x - 1, layout->omni_bar.y + 3, layout->omni_bar.h - 6);
 }
