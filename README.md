@@ -173,9 +173,11 @@ The other animations never delay a key press, because each one advances a step p
 - `themes_fade()` blends the palette when the theme changes, after the intro and on exit. No drawing is needed. It takes small steps at the start of a screen refresh, because the display shows large color changes as a diagonal line.
 - `draw_dropdown()` unrolls the menu and theme selector, and glides the highlight to the selected item.
 - `draw_loading_line()` sweeps under the header when a page opens. It is only for looks: pages appear at once.
+- `draw_message()` opens a message from its center, and closes it the same way.
+- `draw_link_bar()` draws the accent bar of the selected link, which grows from its middle.
 - The address bar cursor blinks after half a second without keys. `update_omnibar()` counts `blink_time`.
 
-`browser_ui_draw()` leaves `needs_redraw` set until the menu and the loading line have finished.
+`browser_ui_draw()` leaves `needs_redraw` set until all of these except the blinking have finished. `ease()` calculates the next step of most of them.
 
 ### Font and icons
 

@@ -35,6 +35,17 @@ static void draw_surface(int x, int y, int w, int h, bool selected) {
     if (selected) fill(x + 2, y + 4, 2, h - 8, COL_ACCENT);
 }
 
+/* One animation step: half of the way plus min_step, so it slows down but always arrives. */
+static int ease(int value, int target, int min_step) {
+    int distance = target - value;
+    if (distance > 0) {
+        value += distance / 2 + min_step;
+        return value > target ? target : value;
+    }
+    value += distance / 2 - min_step;
+    return value < target ? target : value;
+}
+
 static int print(const char *text, int x, int y, uint8_t color) {
     return font_print(text, MAX_URL_LEN, x, y, color);
 }
@@ -167,9 +178,24 @@ static void draw_address(const BrowserState *state) {
     print_fit(name, x, BAR_Y + 4, end_x - x, COL_TEXT_SECONDARY);
 }
 
-static void draw_message(const BrowserState *state, int x, int w) {
-    draw_card(x, BAR_Y, w, BAR_H, COL_BG_ELEVATED, COL_BORDER);
-    print_centered(state->status_msg, x, w, BAR_Y + 4, COL_TEXT_PRIMARY);
+static int message_w; /* How far the message has opened. 0 when hidden. */
+static bool message_moving;
+
+/* Opens and closes from the center. The card covers the characters that do not fit yet. */
+static void draw_message(const BrowserState *state, int full_x, int full_w) {
+    if (state->status_timer) message_w = ease(message_w, full_w, 8);
+    else message_w = state->page_changed ? 0 : ease(message_w, 0, 8);
+    message_moving = message_w != (state->status_timer ? full_w : 0);
+    if (message_w < 24) return; /* Too narrow for text. */
+
+    const int left = full_x + (full_w - message_w) / 2;
+    draw_card(left, BAR_Y, message_w, BAR_H, COL_BG_ELEVATED, COL_BORDER);
+    int x = full_x + (full_w - text_width(state->status_msg)) / 2;
+    for (const char *c = state->status_msg; *c; c++) {
+        int w = font_width(c, 1);
+        if (x >= left + 4 && x + w <= left + message_w - 4) font_print(c, 1, x, BAR_Y + 4, COL_TEXT_PRIMARY);
+        x += w;
+    }
 }
 
 /* Sweeps along the bottom of the header, slowing down as it goes. */
@@ -192,10 +218,8 @@ static void draw_header(BrowserState *state) {
         strcpy(browser_append_number(number, state->tab_count), " open");
         print(GLYPH_TABS " Tabs", CONTENT_X, BAR_Y + 4, COL_TEXT_PRIMARY);
         print(number, SCREEN_WIDTH - CONTENT_X - text_width(number), BAR_Y + 4, COL_TEXT_SECONDARY);
-        if (state->status_timer) {
-            int w = text_width(state->status_msg) + 16;
-            draw_message(state, (SCREEN_WIDTH - w) / 2, w);
-        }
+        int w = state->status_msg ? text_width(state->status_msg) + 16 : 0;
+        draw_message(state, (SCREEN_WIDTH - w) / 2, w);
         return;
     }
 
@@ -210,9 +234,9 @@ static void draw_header(BrowserState *state) {
         fill(MENU_X + 7, BAR_Y + 3 + i * 4, 2, 2, menu_open ? COL_ACCENT : COL_ICON_DEFAULT);
 
     /* A message replaces the address for a moment, so it covers nothing else. */
-    if (state->status_timer) draw_message(state, OMNI_X, OMNI_W);
-    else if (state->focus == FOCUS_OMNIBAR) draw_edit_bar(state);
+    if (state->focus == FOCUS_OMNIBAR) draw_edit_bar(state);
     else draw_address(state);
+    draw_message(state, OMNI_X, OMNI_W);
 }
 
 static void draw_navbar(const BrowserState *state) {
@@ -250,9 +274,20 @@ static int links_top(BrowserPageType type) {
     return type == PAGE_HELP ? 128 : type == PAGE_TIPLANET || type == PAGE_CEMETECH ? 64 : LIST_TOP;
 }
 
+static int link_y(const BrowserState *state, int index) {
+    return VIEWPORT_Y + links_top(state->page_type) + index * ROW_PITCH - state->tab->scroll_y;
+}
+
+#define LINK_BAR_H (ROW_H - 8)
+static int link_bar_h = LINK_BAR_H; /* Grows from the middle when another link is selected. */
+
+static void draw_link_bar(int y) {
+    fill(CONTENT_X + 2, y + (ROW_H - link_bar_h) / 2, 2, link_bar_h, COL_ACCENT);
+}
+
 static void draw_link(const BrowserState *state, int index) {
     const BrowserTab *tab = state->tab;
-    int y = VIEWPORT_Y + links_top(state->page_type) + index * ROW_PITCH - tab->scroll_y;
+    int y = link_y(state, index);
     if (y <= VIEWPORT_Y - ROW_H || y >= NAVBAR_Y) return;
 
     bool selected = index == tab->selected_link;
@@ -270,7 +305,8 @@ static void draw_link(const BrowserState *state, int index) {
         label = browser_fixed_links(state->page_type, &count)[index].label;
     }
 
-    draw_surface(CONTENT_X, y, CONTENT_W, ROW_H, selected);
+    draw_card(CONTENT_X, y, CONTENT_W, ROW_H, color, color);
+    if (selected) draw_link_bar(y);
     print_page_icon(url, CONTENT_X + 10, y + 8, selected ? COL_ACCENT : COL_TEXT_SECONDARY);
     print_fit(label, CONTENT_X + 24, y + 4, CONTENT_W - 44, COL_TEXT_PRIMARY);
     /* Secondary text is too faint on the raised fill. */
@@ -427,10 +463,8 @@ static bool dropdown_moving;
 static void draw_dropdown(int h, int selected_y) {
     static int highlight_y;
     if (dropdown_h == 0) highlight_y = selected_y;
-    int distance = selected_y - highlight_y;
-    highlight_y += distance / 2 + (distance > 0) - (distance < 0);
-    dropdown_h += (h - dropdown_h) / 2 + 8;
-    if (dropdown_h > h) dropdown_h = h;
+    highlight_y = ease(highlight_y, selected_y, 1);
+    dropdown_h = ease(dropdown_h, h, 8);
     draw_card(DROPDOWN_X, DROPDOWN_Y, DROPDOWN_W, dropdown_h, COL_BG_SECONDARY, COL_BORDER);
     font_set_clip(DROPDOWN_Y, (uint8_t)(DROPDOWN_Y + dropdown_h - 2));
     draw_surface(DROPDOWN_X + 4, highlight_y, DROPDOWN_W - 8, DROPDOWN_ROW, true);
@@ -477,6 +511,10 @@ void browser_ui_draw(BrowserState *state) {
     static bool same_page;     /* Both buffers hold the current page. */
     static uint8_t drawn_link[2]; /* The selected link in the back buffer and on screen. */
     uint8_t selected = state->tab->selected_link;
+    if (drawn_link[1] != selected) link_bar_h = 0;
+    /* One more redraw after it is complete, for the other buffer. */
+    bool link_bar_moving = link_bar_h < LINK_BAR_H;
+    link_bar_h = ease(link_bar_h, LINK_BAR_H, 1);
 
     font_set_clip(VIEWPORT_Y, NAVBAR_Y); /* Bookmarks can be taller than the page area. */
     if (state->page_changed) {
@@ -491,6 +529,8 @@ void browser_ui_draw(BrowserState *state) {
         if (state->focus == FOCUS_VIEWPORT && drawn_link[0] != selected) {
             draw_link(state, drawn_link[0]);
             draw_link(state, selected);
+        } else if (state->focus != FOCUS_TABS && browser_link_count(state) > 0) {
+            draw_link_bar(link_y(state, selected));
         }
     }
     font_set_clip(0, SCREEN_HEIGHT);
@@ -507,7 +547,7 @@ void browser_ui_draw(BrowserState *state) {
     drawn_link[1] = selected;
     state->page_changed = false;
     /* Keep drawing until the animations end. */
-    state->needs_redraw = state->loading_w > 0 || dropdown_moving;
+    state->needs_redraw = state->loading_w > 0 || dropdown_moving || message_moving || link_bar_moving;
 }
 
 void browser_ui_draw_message(const char *message, uint8_t color) {

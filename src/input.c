@@ -13,7 +13,7 @@ static const char keymap[2][5][8] = {
 /* Key repeat timing, in input_update() calls (at least 16 ms each). */
 #define REPEAT_DELAY 24
 #define REPEAT_RATE_TEXT 1
-#define REPEAT_RATE_LIST 5 /* Slower, because lists and menus are short. */
+#define REPEAT_RATE_LIST 4 /* Slower, because lists and menus are short. */
 #define CLEAR_CONFIRM_TIME 180
 #define IDLE_EXIT 18750 /* About 5 minutes. */
 #define IDLE_WARN (IDLE_EXIT - 1875) /* About 30 seconds before that. */
