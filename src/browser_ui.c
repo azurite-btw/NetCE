@@ -248,23 +248,15 @@ static void draw_header(const BrowserLayout *layout, const BrowserState *state) 
     int text_y = layout->omni_bar.y + (layout->omni_bar.h - 8) / 2;
 
     if (state->focus == FOCUS_OMNIBAR) {
-        /* Use an even width so the 8px system-font glyph has equal side
-         * padding inside the badge rather than a one-pixel visual bias. */
-        int badge_w = 14;
-        int badge_h = layout->omni_bar.h - 4;
-        int badge_x = layout->omni_bar.x + layout->omni_bar.w - badge_w - 4;
-        int badge_y = layout->omni_bar.y + 2;
-
-        ui_draw_rounded_card(badge_x, badge_y, badge_w, badge_h,
-                             UI_CORNER_RADIUS > 1 ? UI_CORNER_RADIUS - 1 : 1,
-                             COL_BG_ELEVATED, COL_BG_ELEVATED);
-
-        const char *badge = state->alpha_lock ? "A" : "1";
-        gfx_SetTextFGColor(COL_TEXT_PRIMARY);
-        gfx_SetTextBGColor(COL_BG_ELEVATED);
-        int badge_text_w = (int)gfx_GetStringWidth(badge);
-        gfx_PrintStringXY(badge, badge_x + (badge_w - badge_text_w + 1) / 2,
-                          badge_y + (badge_h - 8) / 2);
+        /* Input mode badge, 2 px inside the address bar on three sides. */
+        const int badge_w = 14;
+        const int badge_h = layout->omni_bar.h - 4;
+        const int badge_x = layout->omni_bar.x + layout->omni_bar.w - badge_w - 2;
+        const int badge_y = layout->omni_bar.y + 2;
+        ui_draw_rounded_card(badge_x, badge_y, badge_w, badge_h, 1, COL_BG_ELEVATED, COL_BG_ELEVATED);
+        print_color(state->alpha_lock ? GLYPH_LETTERS : GLYPH_DIGITS,
+                    badge_x + (badge_w - 6) / 2, badge_y + (badge_h - 8) / 2,
+                    COL_TEXT_PRIMARY, COL_BG_ELEVATED);
 
         text_end_x = badge_x - 4;
     }

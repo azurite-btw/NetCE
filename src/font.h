@@ -2,6 +2,8 @@
 #define FONT_H
 
 /* Icons are characters of the font, so they can be used inside strings. */
+#define GLYPH_LETTERS      "\x05"
+#define GLYPH_DIGITS       "\x06"
 #define GLYPH_BACK         "\x10"
 #define GLYPH_RELOAD       "\x11"
 #define GLYPH_HOME         "\x12"
