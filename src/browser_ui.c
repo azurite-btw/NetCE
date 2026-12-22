@@ -157,11 +157,10 @@ static void draw_edit_bar(BrowserState *state) {
     gfx_VertLine(text_x + font_width(text, state->cursor_pos - first) - 1, BAR_Y + 3, BAR_H - 6);
 }
 
-static void draw_address(const BrowserState *state) {
+static void draw_address(const BrowserState *state, int x, int w) {
     const char *url = state->tab->url;
-    int x = OMNI_X + 8;
-    int end_x = OMNI_X + OMNI_W - 6;
-    draw_card(OMNI_X, BAR_Y, OMNI_W, BAR_H, COL_BG_SECONDARY, COL_BG_SECONDARY);
+    int end_x = x + w - 6;
+    draw_card(x, BAR_Y, w, BAR_H, COL_BG_SECONDARY, COL_BG_SECONDARY);
 
     if (!state->home_active) {
         bool saved = browser_is_bookmarked(state, url);
@@ -174,28 +173,58 @@ static void draw_address(const BrowserState *state) {
     if (state->home_active) name = "Home";
     else if (state->page_type == PAGE_HELP) name = "Help";
     else if (state->page_type >= PAGE_NEW_TAB && state->page_type <= PAGE_HISTORY) name = state->tab->title;
-    x = print("NetCE://", x, BAR_Y + 4, COL_TEXT_SECONDARY);
+    x = print("NetCE://", x + 8, BAR_Y + 4, COL_TEXT_SECONDARY);
     print_fit(name, x, BAR_Y + 4, end_x - x, COL_TEXT_SECONDARY);
 }
 
-static int message_w; /* How far the message has opened. 0 when hidden. */
 static bool message_moving;
 
-/* Opens and closes from the center. The card covers the characters that do not fit yet. */
-static void draw_message(const BrowserState *state, int full_x, int full_w) {
-    if (state->status_timer) message_w = ease(message_w, full_w, 8);
-    else message_w = state->page_changed ? 0 : ease(message_w, 0, 8);
-    message_moving = message_w != (state->status_timer ? full_w : 0);
-    if (message_w < 24) return; /* Too narrow for text. */
+static int message_full_w(const BrowserState *state) {
+    return state->status_msg ? text_width(state->status_msg) + 16 : 0;
+}
 
-    const int left = full_x + (full_w - message_w) / 2;
-    draw_card(left, BAR_Y, message_w, BAR_H, COL_BG_ELEVATED, COL_BORDER);
-    int x = full_x + (full_w - text_width(state->status_msg)) / 2;
+/* Leaves out the characters that do not fit. */
+static void draw_message(const BrowserState *state, int x, int w) {
+    draw_card(x, BAR_Y, w, BAR_H, COL_BG_ELEVATED, COL_BORDER);
+    int text_x = x + (w - text_width(state->status_msg)) / 2;
     for (const char *c = state->status_msg; *c; c++) {
-        int w = font_width(c, 1);
-        if (x >= left + 4 && x + w <= left + message_w - 4) font_print(c, 1, x, BAR_Y + 4, COL_TEXT_PRIMARY);
-        x += w;
+        int char_w = font_width(c, 1);
+        if (text_x >= x + 4 && text_x + char_w <= x + w - 4) font_print(c, 1, text_x, BAR_Y + 4, COL_TEXT_PRIMARY);
+        text_x += char_w;
     }
+}
+
+/* The address bar shrinks to the size of the message, turns into it, and grows back. */
+static void draw_address_or_message(const BrowserState *state) {
+    static int bar_w = OMNI_W;
+    static bool is_message;
+    bool show_message = state->status_timer > 0;
+    if (state->focus == FOCUS_OMNIBAR || (state->page_changed && !show_message)) {
+        is_message = show_message;
+        bar_w = OMNI_W;
+    } else if (is_message == show_message) {
+        bar_w = ease(bar_w, OMNI_W, 16);
+    } else {
+        int small_w = message_full_w(state);
+        if (small_w < 100) small_w = 100; /* Room for the start of the address. */
+        bar_w = ease(bar_w, small_w, 16);
+        if (bar_w == small_w) is_message = show_message;
+    }
+    message_moving = bar_w != OMNI_W;
+
+    int x = OMNI_X + (OMNI_W - bar_w) / 2;
+    if (is_message) draw_message(state, x, bar_w);
+    else if (state->focus == FOCUS_OMNIBAR) draw_edit_bar(state);
+    else draw_address(state, x, bar_w);
+}
+
+/* The tab overview has no address bar, so there the message opens from its center. */
+static void draw_tabs_message(const BrowserState *state) {
+    static int w;
+    int full_w = state->status_timer ? message_full_w(state) : 0;
+    w = state->page_changed && !full_w ? 0 : ease(w, full_w, 8);
+    message_moving = w != full_w;
+    if (w >= 24) draw_message(state, (SCREEN_WIDTH - w) / 2, w);
 }
 
 /* Sweeps along the bottom of the header, slowing down as it goes. */
@@ -218,8 +247,7 @@ static void draw_header(BrowserState *state) {
         strcpy(browser_append_number(number, state->tab_count), " open");
         print(GLYPH_TABS " Tabs", CONTENT_X, BAR_Y + 4, COL_TEXT_PRIMARY);
         print(number, SCREEN_WIDTH - CONTENT_X - text_width(number), BAR_Y + 4, COL_TEXT_SECONDARY);
-        int w = state->status_msg ? text_width(state->status_msg) + 16 : 0;
-        draw_message(state, (SCREEN_WIDTH - w) / 2, w);
+        draw_tabs_message(state);
         return;
     }
 
@@ -234,9 +262,7 @@ static void draw_header(BrowserState *state) {
         fill(MENU_X + 7, BAR_Y + 3 + i * 4, 2, 2, menu_open ? COL_ACCENT : COL_ICON_DEFAULT);
 
     /* A message replaces the address for a moment, so it covers nothing else. */
-    if (state->focus == FOCUS_OMNIBAR) draw_edit_bar(state);
-    else draw_address(state);
-    draw_message(state, OMNI_X, OMNI_W);
+    draw_address_or_message(state);
 }
 
 static void draw_navbar(const BrowserState *state) {
