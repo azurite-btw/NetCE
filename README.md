@@ -50,19 +50,24 @@ For a Linux computer, install `pyusb`, plug in the calculator and run the bridge
 python3 lwip/tools/lwip-acm-bridge.py
 ```
 
-In a second terminal, start the HTTPS helper. It needs only Python, and it keeps running when the bridge stops:
+In a second terminal, start the web helper. It needs only Python and, to run the scripts of pages, Google Chrome or Chromium. It keeps running when the bridge stops:
 
 ```bash
-python3 tools/https_helper.py
+python3 tools/web_helper.py
 ```
 
 Then start NetCE and open an address. An address without `http://` or `https://` uses `http://`, and most sites redirect that to `https://`.
 
-NetCE asks the helper for every `https://` page. The computer then does the encryption and checks the certificate, which takes a second instead of about 45. The computer can see these pages, and they cross the USB cable unencrypted. The helper answers only the calculator. NetCE uses it only on the bridge's network, where the gateway is `10.84.0.1`. If it isn't running, the calculator makes the secure connection itself.
+NetCE asks the helper for every page. The helper loads it in an invisible Chrome, waits for its scripts, and sends back only the visible text and links. It prints how long each page took to load and to send. Good to know:
+
+- Chrome starts with an empty profile, which is deleted when the helper stops. It never sees your own logins.
+- Some sites refuse automated browsers, such as chatgpt.com and cemetech.net in December 2026. The helper then loads the page itself, without scripts. `--no-chrome` does this for every page.
+- The computer checks certificates and can see the pages. They cross the USB cable unencrypted.
+- The helper answers only the calculator. NetCE uses it only on the bridge's network, where the gateway is `10.84.0.1`. If it isn't running, the calculator loads pages itself.
 
 What to expect:
 
-- Pages show text, headings, lists and links. There are no images, colors, tables, forms or scripts. Characters outside ASCII become the closest match, or `?`.
+- Pages show text, headings, lists and links. There are no images, colors, tables or forms. Characters outside ASCII become the closest match, or `?`.
 - Long pages are cut off after about 10 KB of text or 160 links. NetCE then stops the download.
 - Without the helper, `https://` sites need TLS 1.3 and must wait about 45 seconds for the calculator. In December 2026, sites such as chatgpt.com, tiplanet.org and example.com hung up after 15 seconds, which shows as `(16:3534)`. The calculator's clock must be right, because certificates have dates.
 - Without the helper, some valid `https://` sites are refused as "not trusted". lwIP-CE 4.0.4 accepts a site only if the issuer of the last certificate it sends is in `lwIPCERT`. Sites that also send a cross-signed root fail if the older root behind it is missing, as on tiplanet.org and example.com in December 2026.
@@ -232,7 +237,12 @@ The other animations never delay a key press, because each one advances a step p
 
 Data goes from the socket through `http_take()`, which leaves only the body, and `html_take()`, which calls `page.c` for each character and tag. None of them needs more than the current piece of data, so the page's HTML is never stored. `page.c` wraps lines as text arrives. Each stored line is a style byte, the text and a zero. `LINK_START` and `LINK_END` mark links in the text. Link addresses are stored as written in the page, from the end of the same buffer, and `browser_link_url()` resolves them.
 
-For `https://` addresses, `start()` first connects to `tools/https_helper.py` and sends it the full address, as to a proxy. `step()` connects directly instead if the helper refuses, does not answer within 5 seconds, or the gateway is not the bridge. The helper removes scripts, styles, drawings and comments, passes redirects on to NetCE, and explains its own errors as a page with status 502. `python3 tests/test_helper.py` tests it.
+`start()` first connects to `tools/web_helper.py` and sends it the full address, as to a proxy. `step()` connects directly instead if the helper refuses, does not answer within 5 seconds, or the gateway is not the bridge. In the helper, `Pages` decides who loads the page:
+
+- `chrome.py` controls Chrome through a pipe, with one tab per page. It waits for the page to load and its text to stop changing, for 15 seconds at most. Then `page.js` turns what is visible into HTML with only the tags that `html.c` knows. If the address changed, NetCE first gets a redirect to the new one, and the loaded page is kept for its next request.
+- `fetch()` loads the page without scripts if Chrome is missing, fails or gets an answer in `REFUSED`. It removes scripts, styles, drawings and comments. Its own errors are pages with status 502.
+
+`python3 tests/test_helper.py` tests all of this.
 
 Memory is tight. lwIP-CE takes its memory from the program's heap and needs at least 24 KB for TLS. The heap is what remains after NetCE's own variables. With 29 KB the calculator ran out of memory during a handshake, so the two largest variables are marked `IN_PROGRAM` and the heap is about 50 KB. NetCE needs about 67 KB of free RAM to run because of this. Check `___heap_low` and `___heap_high` in `bin/NETCE.map` after adding large variables. `BSSHEAP_LOW` in the Makefile keeps NetCE out of the memory that lwIP-CE reserves, and `LIBLOAD_OPTIONAL` lets NetCE start without lwIP-CE.
 

@@ -1,37 +1,110 @@
-"""Checks tools/https_helper.py without the internet."""
+"""Checks tools/web_helper.py without the internet. Also checks chrome.py if Chrome is installed."""
 import http.client
 import sys
 import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "tools"))
-import https_helper as helper
+import chrome
+import web_helper as helper
 
 assert helper.visible(b"a<SCRIPT x>if (1) '<!--'</script >b<style></style><!-->c<!-- <p> -->d<svg><title>t</title></svg>e") == b"abcde"
 assert helper.visible(b"<scripted>a</scripted><script>open") == b"<scripted>a</scripted><script>open"
+assert helper.same_page("https://A.com", "https://a.com/") and helper.same_page("https://a.com/%C3%A9", "https://a.com/\u00e9")
+assert not helper.same_page("http://a.com/", "https://a.com/") and not helper.same_page("https://a.com/?a", "https://a.com/?b")
 
 
 def ask(server, url):
-    connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+    connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=30)
     connection.request("GET", url)
     answer = connection.getresponse()
-    return answer.status, answer.getheader("Location"), answer.read()
+    result = answer.status, answer.getheader("Location"), answer.read()
+    connection.close()
+    return result
 
 
-def start(client):
-    server = helper.Server(("127.0.0.1", 0), client)
+def start(client, pages):
+    server = helper.Server(("127.0.0.1", 0), client, pages)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
 
-server = start("127.0.0.1")
-status, _, body = ask(server, "http://a.com/")
-assert status == 502 and b"only loads https" in body
-helper.fetch = lambda url, agent: (301, {"Location": url + "x\r\n y"}, b"moved")
-assert ask(server, "https://a.com/?q=1") == (301, "https://a.com/?q=1x y", b"moved")
+class FakeChrome:
+    loads = 0
+
+    def load(self, url):
+        FakeChrome.loads += 1
+        if "refused" in url:
+            return url, 403, "text/html", "no robots"
+        if "broken" in url:
+            raise chrome.PageError("x")
+        if "crash" in url:
+            raise chrome.ChromeError("test")
+        if "pdf" in url:
+            return url, 200, "application/pdf", ""
+        return url.replace("old", "new"), 200, "text/html", "page"
+
+    def close(self):
+        pass
+
+
+pages = helper.Pages(None)
+server = start("127.0.0.1", pages)
+helper.fetch = lambda url, agent: (301, {"Location": url + "x\r\n y"}, b"plain")
+PLAIN = 301, "https://a.com/x y", b"plain"
+assert ask(server, "file:///etc/passwd")[0] == 400
+assert ask(server, "https://a.com/") == PLAIN
+pages.browser = FakeChrome()
+assert ask(server, "https://a.com/old") == (302, "https://a.com/new", b"")
+assert ask(server, "https://a.com/new") == (200, None, b"page") and FakeChrome.loads == 1
+assert ask(server, "https://a.com/new") == (200, None, b"page") and FakeChrome.loads == 2
+assert ask(server, "https://a.com/pdf") == (200, None, b"")
+for name in ("refused", "broken", "crash"):
+    assert ask(server, "https://a.com/" + name)[2] == b"plain"
+assert pages.browser is None  # It is started again for the next page.
 try:
-    ask(start("127.0.0.2"), "https://a.com/")
+    ask(start("127.0.0.2", pages), "https://a.com/")
     sys.exit("a stranger was served")
 except (http.client.RemoteDisconnected, ConnectionResetError):
     pass
-print("all helper tests passed")
+
+SITE = b"""<!DOCTYPE html><title>A &amp; B</title><style>.no{display:none}.row{display:flex}</style>
+<h1 class=x>Big</h1><p>One <b>two</b>
+three<p class=no>hidden</p><div class=row><span>left</span><div>right</div></div>
+<a href="/x?a=1&amp;b=2" onclick=y>link &lt;</a><pre>a
+ b</pre><ul><li>item</ul><p style="visibility:hidden">hidden</p>
+<script>alert(1); setTimeout(() => document.body.append("late"), 300)</script>"""
+EXPECTED = ("<title>A &amp; B</title><div><H1>Big</H1><P>One two three</P><div> left  right </div> "
+            "<a href=\"/x?a=1&amp;b=2\">link &lt;</a><PRE>a\n b</PRE><UL><li>item</li></UL> late</div>")
+
+
+class Site(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/old":
+            self.send_response(301)
+            self.send_header("Location", "/")
+        else:
+            self.send_response(404 if self.path == "/missing" else 200)
+            self.send_header("Content-Type", "text/html")
+        self.end_headers()
+        self.wfile.write(SITE)
+
+    def log_message(self, *args):
+        pass
+
+
+if program := chrome.find():
+    site = HTTPServer(("127.0.0.1", 0), Site)
+    threading.Thread(target=site.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{site.server_port}/"
+    browser = chrome.Chrome(program)
+    try:
+        address, status, kind, html = browser.load(base + "old")
+        assert (address, status, kind) == (base, 200, "text/html"), (address, status, kind)
+        assert html == EXPECTED, html
+        assert browser.load(base + "missing")[1] == 404
+    finally:
+        browser.close()
+    assert browser.process.returncode is not None and not Path(browser.profile.name).exists()
+print("all helper tests passed" + ("" if program else ", without Chrome"))

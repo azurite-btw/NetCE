@@ -14,7 +14,7 @@
 #define STALL_TIMEOUT 30000
 #define MAX_REDIRECTS 5
 
-/* tools/https_helper.py, on the computer that runs the USB bridge. */
+/* tools/web_helper.py, on the computer that runs the USB bridge. */
 #define HELPER_HOST "10.84.0.1"
 #define HELPER_PORT 8084
 #define HELPER_TIMEOUT 5000
@@ -28,7 +28,7 @@ static uint8_t redirects;
 static const char *error;
 static struct lwip_socket *connection;
 static uint32_t helper_deadline;
-static bool through_helper; /* The connection goes to the helper, which loads the https:// page. */
+static bool through_helper; /* The connection goes to the helper, which loads the page. */
 static uint32_t last_progress;
 static char address[MAX_URL_LEN]; /* Of the page in memory. */
 static HttpResponse http;
@@ -175,7 +175,7 @@ static void start(BrowserState *state) {
             return;
         }
     }
-    through_helper = url.secure;
+    through_helper = true;
     set_progress(state, 90);
     open_connection(state, &url);
 }

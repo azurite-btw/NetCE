@@ -323,20 +323,20 @@ static void test_helper(void) {
     sites[3].start = "- 10.84.0.1 GET https://www.a.com/start HTTP/1.1\r\nHost: www.a.com\r\n";
     sites[3].answer = "HTTP/1.0 200 OK\r\nContent-Type: text/html\r\nContent-Length: 6\r\n\r\nHelped";
     helper_runs = true;
-    browser_navigate(&state, "a.com"); /* Not secure, so it is loaded directly. It redirects to https. */
+    browser_navigate(&state, "https://www.a.com/start");
     run(100);
-    assert(connections == direct + 1 && strcmp(page_text(), "Helped|") == 0);
+    assert(connections == direct && strcmp(page_text(), "Helped|") == 0);
     assert(strcmp(state.tab->url, "https://www.a.com/start") == 0);
 
     on_bridge = false; /* Whoever has the address there gets no request. */
     web_reload(&state);
     run(100);
-    assert(connections == direct + 2 && strcmp(page_text(), "Hello [next]|") == 0);
+    assert(connections == direct + 1 && strcmp(page_text(), "Hello [next]|") == 0);
     on_bridge = true;
     helper_hangs = true;
     web_reload(&state);
     run(2000);
-    assert(connections == direct + 3 && strcmp(page_text(), "Hello [next]|") == 0);
+    assert(connections == direct + 2 && strcmp(page_text(), "Hello [next]|") == 0);
     helper_runs = helper_hangs = false;
     assert(helper_tries > 3);
 }
