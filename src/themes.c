@@ -24,7 +24,7 @@ void themes_init(void) {
 
     /* Icons */
     dark_palette[COL_ICON_DEFAULT]    = gfx_RGBTo1555(205, 214, 244); // Standard icons
-    dark_palette[COL_ICON_MUTED]      = gfx_RGBTo1555(166, 173, 200); // Secondary / Inactive icons
+    dark_palette[COL_ICON_MUTED]      = gfx_RGBTo1555(108, 112, 134); // Secondary / Inactive icons
 
     gfx_SetPalette(dark_palette, sizeof(dark_palette), 0);
 }

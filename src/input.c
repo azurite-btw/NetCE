@@ -45,16 +45,16 @@ static const KeyMapEntry alpha_keymap[] = {
     {4, kb_2,        'z'},
     {5, kb_3,        '?'},
     {6, kb_Add,      ' '},
-    /* Row 10: 0 (102) -> _, . (103) -> :, (-) (104) -> - */
+    /* Row 10: 0 (102) -> _, . (103) -> ., (-) (104) -> - */
     {3, kb_0,        '_'},
-    {4, kb_DecPnt,   ':'},
+    {4, kb_DecPnt,   '.'},
     {5, kb_Chs,      '-'},
 };
 
 static const KeyMapEntry digit_keymap[] = {
-    /* Row 10: 0 (102), . (103), (-) (104) */
+    /* Row 10: 0 (102), . (103) -> :, (-) (104) */
     {3, kb_0,        '0'},
-    {4, kb_DecPnt,   '.'},
+    {4, kb_DecPnt,   ':'},
     {5, kb_Chs,      '-'},
     /* Row 9: 1 (92), 2 (93), 3 (94), + (95) */
     {3, kb_1,        '1'},
@@ -80,10 +80,66 @@ static const KeyMapEntry digit_keymap[] = {
     {6, kb_Power,    '^'},
 };
 
+/* Key repeat timing, in input_update() calls (at least 16 ms each). */
+#define REPEAT_DELAY 24
+#define REPEAT_RATE  3
+#define CLEAR_CONFIRM_TIME 180
+
 static uint8_t prev_data[8];
+static uint8_t hold_time;
+static bool repeating;
+static bool clear_armed; /* The next WINDOW press closes all tabs. */
 
 static bool key_pressed(uint8_t group, uint8_t mask) {
     return ((kb_Data[group] & mask) != 0) && ((prev_data[group] & mask) == 0);
+}
+
+/* Held arrows repeat everywhere. DEL repeats only while editing text, because
+ * elsewhere it closes tabs and removes bookmarks. */
+static void update_key_repeat(const BrowserState *state) {
+    uint8_t arrows = kb_Data[7] & prev_data[7];
+    uint8_t del = (state->focus == FOCUS_OMNIBAR) ? (kb_Data[1] & prev_data[1] & kb_Del) : 0;
+
+    repeating = false;
+    if (!arrows && !del) {
+        hold_time = 0;
+        return;
+    }
+    if (++hold_time < REPEAT_DELAY) return;
+
+    /* Forget the held keys so key_pressed() reports them again. */
+    hold_time = REPEAT_DELAY - REPEAT_RATE;
+    prev_data[7] &= (uint8_t)~arrows;
+    prev_data[1] &= (uint8_t)~del;
+    repeating = true;
+}
+
+/* Any other key cancels a pending "close all tabs". */
+static void update_clear_confirmation(BrowserState *state) {
+    if (!clear_armed) return;
+    bool other_key = false;
+    for (int i = 1; i <= 7; i++) {
+        uint8_t fresh = kb_Data[i] & (uint8_t)~prev_data[i];
+        if (i == 1) fresh &= (uint8_t)~kb_Window;
+        if (fresh) other_key = true;
+    }
+    if (other_key) {
+        state->status_timer = 0;
+        state->needs_redraw = true;
+    }
+    if (state->status_timer == 0) clear_armed = false;
+}
+
+static void show_selected_bookmark(BrowserState *state) {
+    int row_top = 28 + ((int)state->selected_link * 28);
+    int target_scroll = state->scroll_y;
+    if (row_top < target_scroll) target_scroll = row_top;
+    if (row_top + 24 > target_scroll + VIEWPORT_H - 4)
+        target_scroll = row_top + 24 - (VIEWPORT_H - 4);
+    if (target_scroll < 0) target_scroll = 0;
+    if (target_scroll > state->max_scroll_y) target_scroll = state->max_scroll_y;
+    if (target_scroll != state->scroll_y)
+        browser_scroll_by(state, target_scroll - state->scroll_y);
 }
 
 static void focus_omnibar(BrowserState *state) {
@@ -233,6 +289,9 @@ void input_update(BrowserState *state, InputEvents *events) {
         }
     }
 
+    update_key_repeat(state);
+    update_clear_confirmation(state);
+
     /* Keycode 22: MODE toggles the Universal 3-Dot Menu from any screen */
     if (key_pressed(1, kb_Mode)) {
         if (state->focus == FOCUS_MENU) {
@@ -357,9 +416,16 @@ void input_update(BrowserState *state, InputEvents *events) {
             leave_tabs_overview(state);
             goto save_prev;
         }
-        /* F2 clears every open tab; F3 returns to the separate Home view. */
+        /* F2 twice clears every open tab; F3 returns to the separate Home view. */
         if (key_pressed(1, kb_Window)) {
-            browser_clear_tabs(state);
+            if (clear_armed || state->tab_count == 0) {
+                clear_armed = false;
+                browser_clear_tabs(state);
+            } else {
+                browser_set_status(state, "Press again to close all tabs");
+                state->status_timer = CLEAR_CONFIRM_TIME;
+                clear_armed = true;
+            }
             goto save_prev;
         }
         if (key_pressed(1, kb_Zoom)) {
@@ -460,15 +526,7 @@ void input_update(BrowserState *state, InputEvents *events) {
                 state->selected_link++;
 
             /* Keep the selected bookmark visible while moving vertically. */
-            int row_top = 28 + ((int)state->selected_link * 28);
-            int target_scroll = state->scroll_y;
-            if (row_top < target_scroll) target_scroll = row_top;
-            if (row_top + 24 > target_scroll + VIEWPORT_H - 4)
-                target_scroll = row_top + 24 - (VIEWPORT_H - 4);
-            if (target_scroll < 0) target_scroll = 0;
-            if (target_scroll > state->max_scroll_y) target_scroll = state->max_scroll_y;
-            if (target_scroll != state->scroll_y)
-                browser_scroll_by(state, target_scroll - state->scroll_y);
+            show_selected_bookmark(state);
             state->needs_redraw = true;
             goto save_prev;
         }
@@ -477,13 +535,21 @@ void input_update(BrowserState *state, InputEvents *events) {
             if (target) browser_navigate(state, target);
             goto save_prev;
         }
+        /* Keycode 23: DEL removes the selected bookmark */
+        if (key_pressed(1, kb_Del)) {
+            browser_remove_bookmark(state, state->selected_link);
+            /* The list is one row shorter; scroll before it is next drawn. */
+            state->max_scroll_y = state->max_scroll_y > 28 ? state->max_scroll_y - 28 : 0;
+            show_selected_bookmark(state);
+            goto save_prev;
+        }
     }
 
     /* Keycode 25: UP scrolls up, or focuses Omni Bar when at the top */
     if (key_pressed(7, kb_Up)) {
         if (state->scroll_y > 0) {
             clamp_and_scroll_viewport(state, -24);
-        } else {
+        } else if (!repeating) { /* Holding UP stops at the top. */
             focus_omnibar(state);
         }
         goto save_prev;

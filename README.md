@@ -16,10 +16,10 @@ The output is `bin/NETCE.8xp`. The Makefile sets the program name, icon (`icon.p
 
 ## Test
 
-`tests/test_state.c` checks tabs, history, bookmarks and saving on a PC, with `fileioc` replaced by an in-memory stub. It needs `gcc`, not the calculator toolchain:
+`tests/test_state.c` checks tabs, history, bookmarks, saving and key handling on a PC, with `fileioc` and `keypadc` replaced by stubs. It needs `gcc`, not the calculator toolchain:
 
 ```bash
-mkdir -p obj && gcc -Wall -Wextra -g -fsanitize=address,undefined -Itests/stub -Isrc tests/test_state.c src/browser_state.c -o obj/test_state && obj/test_state
+mkdir -p obj && gcc -Wall -Wextra -g -fsanitize=address,undefined -Itests/stub -Isrc tests/test_state.c src/browser_state.c src/input.c -o obj/test_state && obj/test_state
 ```
 
 ## Install
@@ -51,7 +51,7 @@ These keys work on every screen, except where noted:
 | `ENTER` | Open the selected link |
 | `CLEAR` | Quit |
 
-On the Bookmarks page, `UP` and `DOWN` select a bookmark instead of scrolling. While that list has entries, use `X,T,θ,n` to open the address bar.
+On the Bookmarks page, `UP` and `DOWN` select a bookmark instead of scrolling, and `DEL` removes the selected one. While that list has entries, use `X,T,θ,n` to open the address bar.
 
 ### Address bar
 
@@ -64,7 +64,7 @@ On the Bookmarks page, `UP` and `DOWN` select a bookmark instead of scrolling. W
 | `CLEAR` | Erase the text. If it is already empty, cancel |
 | `DOWN` | Cancel |
 
-Letter mode follows the letters printed on the keypad, in lowercase. It also types `?` (`3`), space (`+`), `_` (`0`), `:` (`.`) and `-` (`(-)`). Use digit mode for `.` and `/`. Addresses are limited to 127 characters.
+Letter mode follows the letters printed on the keypad, in lowercase. It also types `?` (`3`), space (`+`), `_` (`0`), `.` and `-` (`(-)`). Use digit mode for `:` (`.`) and `/`. Addresses are limited to 127 characters.
 
 ### Tab overview
 
@@ -74,7 +74,7 @@ Letter mode follows the letters printed on the keypad, in lowercase. It also typ
 | `ENTER`, `CLEAR` or `TRACE` | Go to the selected tab |
 | `Y=` or `DEL` | Close the selected tab |
 | `GRAPH` or `+` | New tab |
-| `WINDOW` | Close **all** tabs, without confirmation |
+| `WINDOW` twice | Close **all** tabs. Any other key, or waiting a few seconds, cancels |
 | `ZOOM` | Home |
 
 With no tabs open, `CLEAR` and `TRACE` return Home.
@@ -132,7 +132,7 @@ Autosave is off by default. When it is on, NetCE saves tabs, tab history and boo
 
 Each pass calls `input_update()`, which scans the keypad and changes `BrowserState`. If `needs_redraw` is set, `browser_ui_draw()` redraws the full screen to the back buffer and `gfx_SwapDraw()` shows it. The loop then waits 16 ms. Code that changes something visible must set `needs_redraw`.
 
-`FOCUS_VIEWPORT`, `FOCUS_OMNIBAR`, `FOCUS_MENU` and `FOCUS_TABS` decide which keys are active and what is drawn. Keys act once per press and do not repeat when held.
+`FOCUS_VIEWPORT`, `FOCUS_OMNIBAR`, `FOCUS_MENU` and `FOCUS_TABS` decide which keys are active and what is drawn. Keys act once per press. Held arrow keys repeat, and so does `DEL` in the address bar only, because elsewhere it closes tabs or removes bookmarks.
 
 ### Active tab state
 

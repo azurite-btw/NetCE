@@ -640,15 +640,23 @@ static void draw_viewport(const BrowserLayout *layout, BrowserState *state) {
         gfx_HorizLine(content_x, y + 12, content_w);
 
         gfx_SetTextFGColor(COL_TEXT_PRIMARY);
-        gfx_PrintStringXY("[LINK]: Toggle Omni Bar URL", content_x, y + 20);
-        gfx_PrintStringXY("[MODE]: Toggle Universal 3-Dot Menu", content_x, y + 32);
-        gfx_PrintStringXY("[F1..F5]: Back, Reload/Clear, Home, Tabs, Fwd", content_x, y + 44);
-        gfx_PrintStringXY("[LEFT/RIGHT]: Select Page Links", content_x, y + 56);
-        gfx_PrintStringXY("[UP/DOWN]: Scroll / Select Bookmarks", content_x, y + 68);
+        static const char *const help_lines[] = {
+            "[LINK]: Address Bar   [MODE]: Menu",
+            "[F1..F5]: Back, Reload, Home, Tabs, Fwd",
+            "[LEFT/RIGHT]: Select Page Links",
+            "[UP/DOWN]: Scroll / Select Bookmarks",
+            "[ALPHA]: Letters or Digits/Symbols",
+            "[CLEAR]: Erase Text, Close or Quit",
+            "[DEL]: Delete Text, Bookmark or Tab",
+            "In Tabs: [F1] Close, [F2] Close All,",
+            "[F5] New, [ENTER] Open"
+        };
+        for (int i = 0; i < (int)(sizeof(help_lines) / sizeof(help_lines[0])); i++)
+            gfx_PrintStringXY(help_lines[i], content_x, y + 19 + i * 11);
 
-        draw_link_pill(content_x, y + 86, content_w, "Try Sample Page: TI-Planet", "https://tiplanet.org", state->selected_link == 0);
-        draw_link_pill(content_x, y + 114, content_w, "Try Sample Page: Cemetech", "https://cemetech.net", state->selected_link == 1);
-        content_h = 150;
+        draw_link_pill(content_x, y + 122, content_w, "Try Sample Page: TI-Planet", "https://tiplanet.org", state->selected_link == 0);
+        draw_link_pill(content_x, y + 150, content_w, "Try Sample Page: Cemetech", "https://cemetech.net", state->selected_link == 1);
+        content_h = 184;
     } else {
         gfx_SetTextFGColor(COL_TEXT_PRIMARY);
         gfx_SetTextBGColor(COL_BG_PRIMARY);

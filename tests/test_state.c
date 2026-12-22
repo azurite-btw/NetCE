@@ -1,10 +1,12 @@
-/* PC test for browser_state.c. See "Test" in README.md for the command. */
+/* PC test for browser_state.c and input.c. See "Test" in README.md for the command. */
 #undef NDEBUG
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 #include <fileioc.h>
+#include <keypadc.h>
 #include "browser_state.h"
+#include "input.h"
 
 /* In-memory AppVars. A handle is the slot index plus one. */
 typedef struct {
@@ -185,11 +187,97 @@ static void test_save(void) {
     assert(!s.sync_enabled && s.tab_count == 0);
 }
 
+uint8_t kb_Data[8];
+void kb_Scan(void) {}
+
+static void frames(int n) {
+    InputEvents events;
+    while (n--) input_update(&s, &events);
+}
+static void hold(uint8_t group, uint8_t mask, int n) {
+    kb_Data[group] |= mask;
+    frames(n);
+    kb_Data[group] &= (uint8_t)~mask;
+    frames(1);
+}
+static void press(uint8_t group, uint8_t mask) { hold(group, mask, 1); }
+
+static void test_typing(void) {
+    fresh();
+    press(7, kb_Up);
+    press(2, kb_Math);
+    press(4, kb_DecPnt);
+    press(3, kb_Apps);
+    assert(strcmp(s.edit_url, "a.b") == 0 && s.url[0] == '\0');
+    press(2, kb_Alpha);
+    press(4, kb_DecPnt);
+    press(6, kb_Div);
+    assert(strcmp(s.edit_url, "a.b:/") == 0);
+
+    hold(3, kb_1, 100); /* Letters and digits must not repeat. */
+    assert(strcmp(s.edit_url, "a.b:/1") == 0);
+    hold(1, kb_Del, 20); /* A normal press deletes once. */
+    assert(strcmp(s.edit_url, "a.b:/") == 0);
+    hold(1, kb_Del, 100);
+    assert(s.edit_url[0] == '\0');
+}
+
+static void test_scroll_repeat(void) {
+    fresh();
+    browser_navigate(&s, "page");
+    s.max_scroll_y = 240;
+    hold(7, kb_Down, 100);
+    assert(s.scroll_y == 240);
+    hold(7, kb_Up, 100); /* Stops at the top instead of opening the address bar. */
+    assert(s.scroll_y == 0 && s.focus == FOCUS_VIEWPORT);
+    press(7, kb_Up);
+    assert(s.focus == FOCUS_OMNIBAR);
+}
+
+static void test_close_all_confirmation(void) {
+    fresh();
+    for (int i = 0; i < 5; i++) browser_new_tab(&s, "page");
+    press(1, kb_Trace);
+    hold(1, kb_Window, 100); /* Holding is one press. */
+    assert(s.tab_count == 5);
+    press(7, kb_Left); /* Another key cancels. */
+    press(1, kb_Window);
+    assert(s.tab_count == 5);
+    frames(200); /* So does waiting. */
+    press(1, kb_Window);
+    assert(s.tab_count == 5);
+    press(1, kb_Window);
+    assert(s.tab_count == 0 && s.focus == FOCUS_TABS);
+
+    browser_new_tab(&s, "a");
+    browser_new_tab(&s, "b");
+    hold(1, kb_Del, 100); /* DEL must not repeat here. */
+    assert(s.tab_count == 1);
+}
+
+static void test_remove_bookmark_key(void) {
+    fresh();
+    browser_navigate(&s, "chrome://bookmarks");
+    press(7, kb_Down);
+    press(7, kb_Down);
+    hold(1, kb_Del, 100);
+    assert(s.bookmark_count == 2 && s.selected_link == 1);
+    assert(strcmp(s.bookmarks[1].title, "Cemetech") == 0);
+    press(1, kb_Del);
+    press(1, kb_Del);
+    press(1, kb_Del);
+    assert(s.bookmark_count == 0 && s.selected_link == 0);
+}
+
 int main(void) {
     test_navigation();
     test_tabs();
     test_bookmarks();
     test_save();
-    puts("all state tests passed");
+    test_typing();
+    test_scroll_repeat();
+    test_close_all_confirmation();
+    test_remove_bookmark_key();
+    puts("all tests passed");
     return 0;
 }

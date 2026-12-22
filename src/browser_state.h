@@ -108,6 +108,7 @@ void browser_set_status(BrowserState *state, const char *msg);
 
 bool browser_is_bookmarked(const BrowserState *state, const char *url);
 bool browser_toggle_bookmark(BrowserState *state);
+void browser_remove_bookmark(BrowserState *state, uint8_t index);
 
 void browser_scroll_by(BrowserState *state, int delta_y);
 int browser_get_page_link_count(const BrowserState *state);

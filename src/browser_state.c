@@ -413,15 +413,23 @@ bool browser_is_bookmarked(const BrowserState *state, const char *url) {
     return false;
 }
 
+void browser_remove_bookmark(BrowserState *state, uint8_t index) {
+    if (index >= state->bookmark_count) return;
+    for (uint8_t i = index; i + 1 < state->bookmark_count; i++) {
+        state->bookmarks[i] = state->bookmarks[i + 1];
+    }
+    state->bookmark_count--;
+    if (state->page_type == PAGE_BOOKMARKS && state->selected_link > 0 &&
+        state->selected_link >= state->bookmark_count)
+        state->selected_link = state->bookmark_count ? state->bookmark_count - 1 : 0;
+    browser_set_status(state, "Bookmark removed");
+    autosave(state);
+}
+
 bool browser_toggle_bookmark(BrowserState *state) {
     for (uint8_t i = 0; i < state->bookmark_count; i++) {
         if (strcmp(state->bookmarks[i].url, state->url) == 0) {
-            for (uint8_t j = i; j + 1 < state->bookmark_count; j++) {
-                state->bookmarks[j] = state->bookmarks[j + 1];
-            }
-            state->bookmark_count--;
-            state->needs_redraw = true;
-            autosave(state);
+            browser_remove_bookmark(state, i);
             return false;
         }
     }
@@ -432,7 +440,7 @@ bool browser_toggle_bookmark(BrowserState *state) {
     uint8_t idx = state->bookmark_count++;
     copy_str_bounded(state->bookmarks[idx].title, state->title, MAX_TITLE_LEN);
     copy_str_bounded(state->bookmarks[idx].url, state->url, MAX_URL_LEN);
-    state->needs_redraw = true;
+    browser_set_status(state, "Bookmark added");
     autosave(state);
     return true;
 }
