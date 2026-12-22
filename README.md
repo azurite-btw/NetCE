@@ -223,11 +223,13 @@ Autosave is off by default. When it is on, NetCE saves tabs, tab history and boo
 
 Each pass calls `input_update()`, which scans the keypad and changes `BrowserState`. If `needs_redraw` is set, `browser_ui_draw()` draws to the back buffer and `gfx_SwapDraw()` shows it. The loop then waits 16 ms, or spends that time in `web_update()` while a page loads. Timers such as the idle exit and key repeat count passes of this loop, so they run slightly slower than 16 ms per count.
 
-There are two kinds of redraw, because a full page takes about 35 ms and most key presses change much less:
+There are two kinds of redraw, because a full page takes 25 to 70 ms and most key presses change much less:
 
 - `needs_redraw` alone redraws the header, the open menu or theme selector, and the two rows involved when the selected link changes.
 - While you type in a field of a web page or choose from its list, `needs_redraw` also redraws that field.
 - `browser_redraw_page()` also sets `page_changed`, which redraws everything. Call it after changing anything else, or the old page stays visible.
+
+After only scrolling or selecting a link, call `browser_move_page()` instead. On a web page it copies what stays visible from the screen and draws only the rest, which takes about half as long for a screen full of text.
 
 The values of `UIFocusMode` decide which keys are active and what is drawn. Keys act once per press. Held arrow keys repeat everywhere. Characters and `DEL` repeat only while typing, because elsewhere `DEL` closes tabs or removes bookmarks. Lists repeat more slowly than text (`REPEAT_RATE_LIST`).
 
@@ -263,7 +265,7 @@ Fields and buttons are entries in the same list as the links. Instead of an addr
 
 A restored web page is not loaded: `browser_state_init()` calls `web_hold()`, and the page asks first. Without a network, a load fails after 10 seconds, or after 20 if the cable's link is up but no address arrives.
 
-Memory is tight. lwIP-CE takes its memory from the program's heap and needs at least 24 KB for TLS. The heap is what remains after NetCE's own variables. With 29 KB the calculator ran out of memory during a handshake, so the largest variables are marked `IN_PROGRAM` and the heap is about 50 KB. NetCE needs about 75 KB of free RAM to run because of this. Check `___heap_low` and `___heap_high` in `bin/NETCE.map` after adding large variables. `BSSHEAP_LOW` in the Makefile keeps NetCE out of the memory that lwIP-CE reserves, and `LIBLOAD_OPTIONAL` lets NetCE start without lwIP-CE.
+Memory is tight. lwIP-CE takes its memory from the program's heap and needs at least 24 KB for TLS. The heap is what remains after NetCE's own variables. With 29 KB the calculator ran out of memory during a handshake, so the largest variables are marked `IN_PROGRAM` and the heap is about 50 KB. NetCE needs about 77 KB of free RAM to run because of this. Check `___heap_low` and `___heap_high` in `bin/NETCE.map` after adding large variables. `BSSHEAP_LOW` in the Makefile keeps NetCE out of the memory that lwIP-CE reserves, and `LIBLOAD_OPTIONAL` lets NetCE start without lwIP-CE.
 
 ### Font and icons
 

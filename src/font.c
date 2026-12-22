@@ -155,7 +155,7 @@ void font_set_clip(uint8_t top, uint8_t bottom) {
 int font_print(const char *text, int count, int x, int y, uint8_t color) {
     int first = y < clip_top ? clip_top - y : 0;
     int height = (y + 8 > clip_bottom ? clip_bottom - y : 8) - first;
-    if (height <= 0) return x;
+    if (height <= 0) return x + font_width(text, count); /* The line under a link can still be visible. */
     uint8_t *start = &gfx_vbuffer[y + first][x];
     uint8_t *dst = start;
     for (; count-- > 0 && *text; text++) {

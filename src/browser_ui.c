@@ -496,7 +496,62 @@ static int draw_web_line(BrowserState *state, const char *line, int link, int y)
     return in_link ? link + 1 : link;
 }
 
-static void draw_web_page(BrowserState *state) {
+/* Draws the part of the page between two rows of the screen. clear is for rows that are not empty yet. */
+static void draw_web_rows(BrowserState *state, int top, int bottom, bool clear) {
+    if (top < VIEWPORT_Y) top = VIEWPORT_Y;
+    if (bottom > NAVBAR_Y) bottom = NAVBAR_Y;
+    if (top >= bottom) return;
+    font_set_clip((uint8_t)top, (uint8_t)bottom);
+    if (clear) fill(0, top, SCREEN_WIDTH, bottom - top, COL_BG_PRIMARY);
+    const int page_y = VIEWPORT_Y + 8 - state->tab->scroll_y;
+    const int lines = page_lines();
+    int line = top > page_y ? (top - page_y) / PAGE_LINE_H : 0;
+    if (line > 0) line--; /* A field in it reaches into the next line. */
+    int link = 0;
+    while (link < page_links() && page_link_line(link) < line) link++;
+    const char *text = page_line(line);
+    /* Buttons start two rows above their line. */
+    for (int y = page_y + line * PAGE_LINE_H; line < lines && y < bottom + 2; line++, y += PAGE_LINE_H) {
+        link = draw_web_line(state, text, link, y);
+        text += strlen(text) + 1;
+    }
+    for (int i = 0; i < images_count(); i++)
+        images_draw(i, CONTENT_X, page_y + images_line(i) * PAGE_LINE_H, top, bottom);
+    font_set_clip(VIEWPORT_Y, NAVBAR_Y);
+}
+
+static void draw_web_link(BrowserState *state, int link) {
+    if (link >= page_links()) return;
+    char type = page_field_type(link);
+    int line = page_link_line(link), end = line + (type == FIELD_TEXT || type == FIELD_SELECT ? 2 : 1);
+    for (const char *text = page_line(end); end < page_lines() && (*text & LINE_IN_LINK); end++) text += strlen(text) + 1;
+    int y = VIEWPORT_Y + 8 - state->tab->scroll_y; /* Buttons start two rows above their line. */
+    draw_web_rows(state, y + line * PAGE_LINE_H - 2, y + end * PAGE_LINE_H, true);
+}
+
+static int drawn_scroll_y; /* Of the web page on screen. */
+
+/* Copies what stays visible from the screen, because drawing it again takes several times as long. */
+static void move_web_page(BrowserState *state, int old_link) {
+    int up = state->tab->scroll_y - drawn_scroll_y;
+    int kept = VIEWPORT_H - (up < 0 ? -up : up);
+    if (kept <= 0) {
+        draw_web_rows(state, VIEWPORT_Y, NAVBAR_Y, true);
+        return;
+    }
+    int from = VIEWPORT_Y + (up > 0 ? up : 0), to = VIEWPORT_Y + (up < 0 ? -up : 0);
+    gfx_CopyRectangle(gfx_screen, gfx_buffer, 0, (uint8_t)from, 0, (uint8_t)to, SCREEN_WIDTH, (uint8_t)kept);
+    if (up > 0) draw_web_rows(state, NAVBAR_Y - up, NAVBAR_Y, true);
+    else draw_web_rows(state, VIEWPORT_Y, VIEWPORT_Y - up, true);
+    if (old_link != state->tab->selected_link) {
+        draw_web_link(state, old_link);
+        draw_web_link(state, state->tab->selected_link);
+    }
+    fill(SCREEN_WIDTH - 5, VIEWPORT_Y, 3, VIEWPORT_H, COL_BG_PRIMARY); /* The scroll bar moved too. */
+}
+
+/* old_link is the selected link on screen, or -1 to draw everything. */
+static void draw_web_page(BrowserState *state, int old_link) {
     BrowserTab *tab = state->tab;
     const int lines = page_lines();
     int overflow = 8 + lines * PAGE_LINE_H + 4 - VIEWPORT_H;
@@ -519,26 +574,13 @@ static void draw_web_page(BrowserState *state) {
         if (error) print("WINDOW: try again", CONTENT_X, VIEWPORT_Y + 56, COL_TEXT_SECONDARY);
         return;
     }
-    int line = (tab->scroll_y - 8) / PAGE_LINE_H;
-    if (line < 0) line = 0;
-    int link = 0;
-    while (link < page_links() && page_link_line(link) < line) link++;
-    const char *text = page_line(line);
-    for (int y = VIEWPORT_Y + 8 + line * PAGE_LINE_H - tab->scroll_y; line < lines && y < NAVBAR_Y; line++) {
-        link = draw_web_line(state, text, link, y);
-        text += strlen(text) + 1;
-        y += PAGE_LINE_H;
-    }
-    for (int i = 0; i < images_count(); i++)
-        images_draw(i, CONTENT_X, VIEWPORT_Y + 8 + images_line(i) * PAGE_LINE_H - tab->scroll_y, VIEWPORT_Y, NAVBAR_Y);
+    if (old_link < 0) draw_web_rows(state, VIEWPORT_Y, NAVBAR_Y, false);
+    else move_web_page(state, old_link);
+    drawn_scroll_y = tab->scroll_y;
     draw_scrollbar(4, VIEWPORT_H, VIEWPORT_H + state->max_scroll_y, tab->scroll_y);
 }
 
 static void draw_page(BrowserState *state) {
-    if (state->page_type == PAGE_WEB) {
-        draw_web_page(state);
-        return;
-    }
     BrowserTab *tab = state->tab;
     int links = browser_link_count(state);
     int overflow = links_top(state->page_type) + links * ROW_PITCH + 4 - VIEWPORT_H;
@@ -692,8 +734,12 @@ void browser_ui_draw(BrowserState *state) {
 
     font_set_clip(VIEWPORT_Y, NAVBAR_Y); /* Bookmarks can be taller than the page area. */
     if (state->page_changed) {
-        gfx_FillScreen(COL_BG_PRIMARY); /* Faster than filling only the page area. */
-        if (state->focus == FOCUS_TABS) draw_tabs(state);
+        bool is_web = state->page_type == PAGE_WEB && state->focus != FOCUS_TABS;
+        /* While a page loads, its last line can still grow. */
+        bool moved = is_web && state->page_moved && page_lines() > 0 && !web_loading();
+        if (!moved) gfx_FillScreen(COL_BG_PRIMARY); /* Faster than filling only the page area. */
+        if (is_web) draw_web_page(state, moved ? drawn_link[1] : -1);
+        else if (state->focus == FOCUS_TABS) draw_tabs(state);
         else draw_page(state);
     } else {
         if (!same_page) {

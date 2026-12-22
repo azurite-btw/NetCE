@@ -14,6 +14,7 @@ static uint8_t state;
 static bool plain, in_title, closing;
 static char quote;            /* Of the attribute value. 0 if it has none. */
 static char tag[13], attr[8]; /* Longer names are cut off, and match nothing. */
+static enum { OTHER, HREF, ALT, WIDTH, HEIGHT } value; /* What the attribute value is for. */
 static char entity[10];
 IN_PROGRAM static char href[1024]; /* Before "&amp;" is decoded. Or the parts of a field, as in page.h. */
 static bool in_field; /* The tag is a field or button of tools/page.js. */
@@ -184,6 +185,8 @@ static void end_tag(void) {
     if (strcmp(tag, "a") == 0) {
         page_link_end();
         if (!closing && href_len) open_link();
+    } else if (strcmp(tag, "div") == 0) { /* Early, because it is the most common one after links. */
+        page_break(false);
     } else if (strcmp(tag, "title") == 0) {
         in_title = !closing && title_len == 0;
     } else if (strcmp(tag, "img") == 0) {
@@ -217,7 +220,7 @@ static void end_tag(void) {
         else page_bullet();
     } else if (is_one_of(" p dl table hr form figure ")) {
         page_break(true);
-    } else if (is_one_of(" div tr dt section article header footer nav main aside address center figcaption body ")) {
+    } else if (is_one_of(" tr dt section article header footer nav main aside address center figcaption body ")) {
         page_break(false);
     }
 }
@@ -237,13 +240,13 @@ static void take_digit(int *number, char c) {
 static void take_value(char c) {
     if (in_field) {
         if (part) put_byte((uint8_t)c);
-    } else if (strcmp(attr, "href") == 0) {
+    } else if (value == HREF) {
         if (href_len < sizeof(href)) href[href_len++] = c;
-    } else if (strcmp(attr, "alt") == 0) {
+    } else if (value == ALT) {
         if (alt_len < sizeof(alt) - 1) alt[alt_len++] = c;
-    } else if (strcmp(attr, "w") == 0) {
+    } else if (value == WIDTH) {
         take_digit(&image_w, c);
-    } else if (strcmp(attr, "h") == 0) {
+    } else if (value == HEIGHT) {
         take_digit(&image_h, c);
     }
 }
@@ -314,6 +317,8 @@ static void take(char c) {
             if (c == '>') end_tag();
             else if (c == '=') {
                 attr[attr_len] = '\0';
+                value = strcmp(attr, "href") == 0 ? HREF : strcmp(attr, "alt") == 0 ? ALT :
+                        strcmp(attr, "w") == 0 ? WIDTH : strcmp(attr, "h") == 0 ? HEIGHT : OTHER;
                 state = VALUE_START;
             } else if (is_space(c)) state = ATTR_START;
             else if (attr_len < sizeof(attr) - 1) attr[attr_len++] = lower(c);
@@ -361,7 +366,21 @@ static void take(char c) {
 }
 
 void html_take(const char *data, size_t len) {
-    while (len--) take(*data++);
+    while (len) {
+        if (state == VALUE && value == HREF && quote && !in_field) { /* All of it at once: links are half of many pages. */
+            const char *end = memchr(data, quote, len);
+            size_t n = end ? (size_t)(end - data) : len, room = sizeof(href) - href_len;
+            memcpy(href + href_len, data, n < room ? n : room);
+            href_len = (uint16_t)(href_len + (n < room ? n : room));
+            data += n;
+            len -= n;
+            if (!end) return;
+        }
+        char c = *data++;
+        len--;
+        if (state == TEXT && c > ' ' && c < 127 && c != '<' && c != '&' && !plain && !in_title && !code_left) page_put(c);
+        else take(c);
+    }
 }
 
 void html_end(void) {

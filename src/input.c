@@ -126,7 +126,7 @@ static void scroll_to(BrowserState *state, int y) {
     if (y < 0) y = 0;
     if (y == state->tab->scroll_y) return;
     state->tab->scroll_y = (int16_t)y;
-    browser_redraw_page(state);
+    browser_move_page(state);
 }
 
 /* Assumes the Bookmarks/History row layout. Other link pages fit on one screen. */
@@ -163,7 +163,7 @@ static void move_on_web_page(BrowserState *state, int dir) {
     }
     if (link >= 0 && link < links && web_link_visible(state, link)) {
         state->tab->selected_link = (uint8_t)link;
-        browser_redraw_page(state);
+        browser_move_page(state);
     } else {
         scroll_to(state, state->tab->scroll_y + dir * 3 * PAGE_LINE_H);
     }
@@ -173,7 +173,7 @@ static void move_on_web_page(BrowserState *state, int dir) {
 static void jump_to_web_link(BrowserState *state, int link) {
     state->tab->selected_link = (uint8_t)link;
     if (!web_link_visible(state, link)) scroll_to(state, web_link_y(link) - VIEWPORT_H / 3);
-    browser_redraw_page(state);
+    browser_move_page(state);
 }
 
 static void use_web_link(BrowserState *state, int link) {

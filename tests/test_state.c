@@ -576,8 +576,13 @@ static void test_web_page_keys(void) {
 
     press(7, kb_Down);
     assert(s.tab->selected_link == 1 && s.tab->scroll_y == 0);
+    assert(s.page_changed && !s.page_moved); /* The new page is not drawn yet. */
+    s.page_changed = false;
     press(7, kb_Down);
     assert(s.tab->selected_link == 1 && s.tab->scroll_y == 33); /* No more links on screen. */
+    assert(s.page_changed && s.page_moved);
+    browser_redraw_page(&s);
+    assert(!s.page_moved);
     press(6, kb_Enter); /* The selected link is not visible any more. */
     assert(strcmp(s.tab->url, "https://a.com/") == 0);
     int presses = 0;

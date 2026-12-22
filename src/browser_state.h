@@ -60,6 +60,7 @@ typedef struct {
     UIFocusMode focus;
     bool needs_redraw; /* The header, the open menu or the selected link changed. */
     bool page_changed; /* Anything else changed too. Set with browser_redraw_page(). */
+    bool page_moved;   /* With page_changed: only by scrolling or selecting a link. Set with browser_move_page(). */
 
     BrowserTab *tab; /* What is on screen: the active tab, or the empty home_tab. */
     BrowserPageType page_type;
@@ -103,6 +104,7 @@ char *browser_append_number(char *out, int n);             /* 0 to 99. Returns t
 
 void browser_state_init(BrowserState *state);
 void browser_redraw_page(BrowserState *state);
+void browser_move_page(BrowserState *state); /* The same after only scrolling or selecting a link. Faster on web pages. */
 void browser_set_title(BrowserTab *tab, const char *title);
 void browser_set_status(BrowserState *state, const char *msg);
 

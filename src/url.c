@@ -56,7 +56,12 @@ static void put(Output *out, char c) {
 }
 
 static void put_text(Output *out, const char *text, size_t len) {
-    while (len-- && *text) put(out, *text++);
+    for (; len-- && *text; text++) {
+        char c = *text;
+        /* Lowercase letters, digits, "-", "." and "/", without the slow check of put(). */
+        if (((c >= 'a' && c <= 'z') || (c >= '-' && c <= '9')) && out->pos != out->end) *out->pos++ = c;
+        else put(out, c);
+    }
 }
 
 bool url_resolve(char *out, const char *base, const char *link) {

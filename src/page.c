@@ -130,6 +130,17 @@ static void before_text(void) {
 
 void page_put(char c) {
     if (full) return;
+    if ((uint8_t)c > ' ' && (uint8_t)c < 127 && line_w > 0 && !space && !bold && !in_button) { /* Most characters, so it is short. */
+        int w = line_w + font_char_width(c, false);
+        if (w <= max_line_w()) {
+            text[pos++] = c;
+            text[pos] = '\0';
+            line_w = w;
+            link_has_text = true;
+            check_full();
+            return;
+        }
+    }
     if (pre && c == '\n') {
         new_line();
     } else if (c == ' ' || c == '\n' || c == '\t' || c == '\r') {

@@ -63,6 +63,13 @@ char *browser_append_number(char *out, int n) {
 
 void browser_redraw_page(BrowserState *state) {
     state->needs_redraw = state->page_changed = true;
+    state->page_moved = false;
+}
+
+void browser_move_page(BrowserState *state) {
+    bool only_moved = !state->page_changed || state->page_moved;
+    browser_redraw_page(state);
+    state->page_moved = only_moved;
 }
 
 void browser_set_status(BrowserState *state, const char *msg) {
