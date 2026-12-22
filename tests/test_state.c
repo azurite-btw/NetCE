@@ -293,6 +293,38 @@ static void test_link_selection(void) {
     assert(s.bookmark_count == 2 && s.selected_link == 1);
 }
 
+/* Greyed-out buttons must not show a message or change anything. */
+static void test_disabled_buttons(void) {
+    static const uint8_t keys[] = { kb_Yequ, kb_Window, kb_Zoom, kb_Graph };
+    fresh();
+    for (int i = 0; i < 4; i++) press(1, keys[i]);
+    assert(s.home_active && s.tab_count == 0 && s.status_timer == 0);
+
+    press(1, kb_Trace);
+    press(1, kb_Yequ);
+    press(1, kb_Window);
+    press(1, kb_Window);
+    assert(s.focus == FOCUS_TABS && s.status_timer == 0);
+
+    for (int i = 0; i < MAX_TABS + 1; i++) press(1, kb_Graph);
+    assert(s.tab_count == MAX_TABS && s.status_timer == 0);
+}
+
+static void test_scroll_to_link(void) {
+    fresh();
+    browser_navigate(&s, "chrome://bookmarks");
+    s.bookmark_count = MAX_BOOKMARKS;
+    s.max_scroll_y = 112;
+    for (int i = 1; i < MAX_BOOKMARKS; i++) press(7, kb_Down);
+    assert(s.scroll_y == 108); /* 4 px below the last row. */
+    for (int i = 1; i < 6; i++) press(7, kb_Up);
+    assert(s.selected_link == 4 && s.scroll_y == 108);
+    press(7, kb_Up);
+    assert(s.scroll_y == 24 + 3 * 28 - 4); /* 4 px above the row. */
+    for (int i = 0; i < 3; i++) press(7, kb_Up);
+    assert(s.selected_link == 0 && s.scroll_y == 0); /* The heading is visible. */
+}
+
 static void test_close_all_confirmation(void) {
     fresh();
     for (int i = 0; i < 5; i++) browser_new_tab(&s, "page");
@@ -455,6 +487,8 @@ int main(void) {
     test_typing();
     test_scroll_repeat();
     test_link_selection();
+    test_disabled_buttons();
+    test_scroll_to_link();
     test_close_all_confirmation();
     test_remove_bookmark_key();
     test_idle_exit();

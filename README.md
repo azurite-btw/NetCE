@@ -167,7 +167,8 @@ All text uses the font in `font.c`: 8 bytes per character, one per row, with the
 - `COL_ACCENT` marks only selected, focused or active things. The logo is the exception.
 - Text on the raised fill uses `COL_TEXT_PRIMARY`, because secondary text is too faint there.
 - Spacing follows a 4-pixel grid. List positions come from `LIST_TOP`, `ROW_H` and `ROW_PITCH` in `config.h`, which drawing and scrolling share.
-- Bottom bar buttons that would do nothing are greyed out with `COL_BORDER`.
+- Bottom bar buttons that would do nothing are greyed out with `COL_BORDER`, and pressing them shows no message.
+- Messages appear below the header, or inside it in the tab overview so they do not cover the cards.
 
 ### Themes
 

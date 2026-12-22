@@ -185,7 +185,8 @@ static void update_clear_confirmation(BrowserState *state) {
 static void show_selected_link(BrowserState *state) {
     int row_top = LIST_TOP + (int)state->selected_link * ROW_PITCH;
     int target_scroll = state->scroll_y;
-    if (row_top < target_scroll) target_scroll = row_top;
+    if (row_top - 4 < target_scroll) target_scroll = row_top - 4;
+    if (state->selected_link == 0) target_scroll = 0; /* Show the heading too. */
     if (row_top + ROW_H > target_scroll + VIEWPORT_H - 4)
         target_scroll = row_top + ROW_H - (VIEWPORT_H - 4);
     if (target_scroll < 0) target_scroll = 0;
@@ -486,7 +487,8 @@ void input_update(BrowserState *state, InputEvents *events) {
         }
         /* F2 twice clears every open tab; F3 returns to the separate Home view. */
         if (key_pressed(1, kb_Window)) {
-            if (clear_armed || state->tab_count == 0) {
+            if (state->tab_count == 0) goto save_prev; /* Greyed out. */
+            if (clear_armed) {
                 clear_armed = false;
                 browser_clear_tabs(state);
             } else {
@@ -534,7 +536,7 @@ void input_update(BrowserState *state, InputEvents *events) {
         }
         /* Keycode 15 (GRAPH / F5) or Keycode 95 (+): Add new tab and stay in overview */
         if (key_pressed(1, kb_Graph) || key_pressed(6, kb_Add)) {
-            browser_new_tab(state, "netce://newtab");
+            if (state->tab_count < MAX_TABS) browser_new_tab(state, "netce://newtab");
             ensure_tab_visible(state);
             goto save_prev;
         }
@@ -573,8 +575,7 @@ void input_update(BrowserState *state, InputEvents *events) {
 
     /* Keycode 13 (ZOOM / F3): Home */
     if (key_pressed(1, kb_Zoom)) {
-        browser_go_home(state);
-        state->needs_redraw = true;
+        if (!state->home_active) browser_go_home(state);
         goto save_prev;
     }
 

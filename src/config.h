@@ -24,6 +24,9 @@
 #define ROW_PITCH      28
 #define LIST_TOP       24
 
+/* Menu and theme selector */
+#define DROPDOWN_W     156
+
 /* Consistent UI Corner Rounding Radius */
 #define UI_CORNER_RADIUS 3
 

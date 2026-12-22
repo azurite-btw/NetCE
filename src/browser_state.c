@@ -82,7 +82,7 @@ void browser_title_from_url(char *title, const char *url) {
         case PAGE_HISTORY:   name = "History"; break;
         case PAGE_TIPLANET:  name = "TI-Planet"; break;
         case PAGE_CEMETECH:  name = "Cemetech"; break;
-        case PAGE_HELP:      name = "NETCE Help"; break;
+        case PAGE_HELP:      name = "NetCE Help"; break;
         default:
             name = strstr(url, "://");
             name = name ? name + 3 : url;
@@ -162,7 +162,7 @@ static void init_default_bookmarks(BrowserState *state) {
     copy_str_bounded(state->bookmarks[0].url, "https://tiplanet.org", MAX_URL_LEN);
     copy_str_bounded(state->bookmarks[1].title, "Cemetech", MAX_TITLE_LEN);
     copy_str_bounded(state->bookmarks[1].url, "https://cemetech.net", MAX_URL_LEN);
-    copy_str_bounded(state->bookmarks[2].title, "NETCE Help", MAX_TITLE_LEN);
+    copy_str_bounded(state->bookmarks[2].title, "NetCE Help", MAX_TITLE_LEN);
     copy_str_bounded(state->bookmarks[2].url, "about:help", MAX_URL_LEN);
 }
 
@@ -368,10 +368,7 @@ void browser_go_home(BrowserState *state) {
 }
 
 void browser_refresh(BrowserState *state) {
-    if (state->home_active) {
-        browser_set_status(state, "Home");
-        return;
-    }
+    if (state->home_active) return;
     update_title_from_url(state);
     browser_sync_active_tab(state);
     browser_set_status(state, "Reloaded");
