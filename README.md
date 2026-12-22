@@ -50,17 +50,25 @@ For a Linux computer, install `pyusb`, plug in the calculator and run the bridge
 python3 lwip/tools/lwip-acm-bridge.py
 ```
 
+In a second terminal, start the HTTPS helper. It needs only Python, and it keeps running when the bridge stops:
+
+```bash
+python3 tools/https_helper.py
+```
+
 Then start NetCE and open an address. An address without `http://` or `https://` uses `http://`, and most sites redirect that to `https://`.
+
+NetCE asks the helper for every `https://` page. The computer then does the encryption and checks the certificate, which takes a second instead of about 45. The computer can see these pages, and they cross the USB cable unencrypted. The helper answers only the calculator. NetCE uses it only on the bridge's network, where the gateway is `10.84.0.1`. If it isn't running, the calculator makes the secure connection itself.
 
 What to expect:
 
 - Pages show text, headings, lists and links. There are no images, colors, tables, forms or scripts. Characters outside ASCII become the closest match, or `?`.
 - Long pages are cut off after about 10 KB of text or 160 links. NetCE then stops the download.
-- `https://` sites need TLS 1.3. The calculator's clock must be right, because certificates have dates.
-- Some valid `https://` sites are refused as "not trusted". lwIP-CE 4.0.4 accepts a site only if the issuer of the last certificate it sends is in `lwIPCERT`. Sites that also send a cross-signed root fail if the older root behind it is missing, as on tiplanet.org and example.com in December 2026.
+- Without the helper, `https://` sites need TLS 1.3 and must wait about 45 seconds for the calculator. In December 2026, sites such as chatgpt.com, tiplanet.org and example.com hung up after 15 seconds, which shows as `(16:3534)`. The calculator's clock must be right, because certificates have dates.
+- Without the helper, some valid `https://` sites are refused as "not trusted". lwIP-CE 4.0.4 accepts a site only if the issuer of the last certificate it sends is in `lwIPCERT`. Sites that also send a cross-signed root fail if the older root behind it is missing, as on tiplanet.org and example.com in December 2026.
 - The code after a secure connection error, as in `(2:1461)`, is the file number from lwIP-CE's `logging.h` and the line in that file.
 - Only one page is kept in memory, so switching between tabs loads the page again.
-- The program does not react to keys during parts of a secure connection's setup.
+- Without the helper, the program does not react to keys during parts of a secure connection's setup.
 
 ## Controls
 
@@ -223,6 +231,8 @@ The other animations never delay a key press, because each one advances a step p
 `show_page()` gives web addresses the type `PAGE_WEB` if lwIP-CE is installed, and calls `web_show()`. The connection starts in the next `web_update()`, after the change is drawn. From then on, `web_update()` runs once per pass of the main loop and never waits, except for lwIP-CE's own calculations.
 
 Data goes from the socket through `http_take()`, which leaves only the body, and `html_take()`, which calls `page.c` for each character and tag. None of them needs more than the current piece of data, so the page's HTML is never stored. `page.c` wraps lines as text arrives. Each stored line is a style byte, the text and a zero. `LINK_START` and `LINK_END` mark links in the text. Link addresses are stored as written in the page, from the end of the same buffer, and `browser_link_url()` resolves them.
+
+For `https://` addresses, `start()` first connects to `tools/https_helper.py` and sends it the full address, as to a proxy. `step()` connects directly instead if the helper refuses, does not answer within 5 seconds, or the gateway is not the bridge. The helper removes scripts, styles, drawings and comments, passes redirects on to NetCE, and explains its own errors as a page with status 502. `python3 tests/test_helper.py` tests it.
 
 Memory is tight. lwIP-CE takes its memory from the program's heap and needs at least 24 KB for TLS. The heap is what remains after NetCE's own variables. With 29 KB the calculator ran out of memory during a handshake, so the two largest variables are marked `IN_PROGRAM` and the heap is about 50 KB. NetCE needs about 67 KB of free RAM to run because of this. Check `___heap_low` and `___heap_high` in `bin/NETCE.map` after adding large variables. `BSSHEAP_LOW` in the Makefile keeps NetCE out of the memory that lwIP-CE reserves, and `LIBLOAD_OPTIONAL` lets NetCE start without lwIP-CE.
 

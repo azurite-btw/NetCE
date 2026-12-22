@@ -38,13 +38,22 @@ static struct lwip_traceback_entry trace[8];
 static uint8_t trace_count;
 static lwip_error_t socket_error = LWIP_ERR_DNS;
 const struct lwip_traceback_entry *lwip_get_traceback(uint8_t *count) { *count = trace_count; return trace; }
+static bool on_bridge = true, helper_runs, helper_hangs;
+static int helper_tries;
 bool lwip_start(void) { return true; }
 char *lwip_get_start_errstring(void) { return "?"; }
 bool lwip_network_up(void) { return true; }
 void lwip_stop(void) { assert(!socket_open); stops++; }
 void lwip_service_events(void) { now += 5; }
 uint32_t lwip_now_ms(void) { return now; }
-bool lwip_default_netif_info(lwip_netif_info_t *info) { info->link_up = link_up; return true; }
+bool lwip_default_netif_info(lwip_netif_info_t *info) {
+    static const uint8_t bridge[4] = { 10, 84, 0, 1 };
+    info->link_up = link_up;
+    info->has_ipv4_gateway = true;
+    memcpy(info->ipv4_gateway, bridge, 4);
+    if (!on_bridge) info->ipv4_gateway[3] = 2;
+    return true;
+}
 struct lwip_socket *lwip_socket_create(lwip_socket_type_t type, lwip_socket_bind_descriptor_t bind, const void *a, uint32_t t) {
     (void)bind; (void)a; (void)t;
     assert(!socket_open);
@@ -55,8 +64,14 @@ struct lwip_socket *lwip_socket_create(lwip_socket_type_t type, lwip_socket_bind
 }
 lwip_error_t lwip_socket_destroy(struct lwip_socket *s) { assert(socket_open && s); socket_open = false; return LWIP_OK; }
 lwip_error_t lwip_socket_connect(struct lwip_socket *s, const char *host, uint16_t port) {
-    assert(port == (s->secure ? 443 : 80) || port == 8080);
     strcpy(s->host, host);
+    if (port == 8084) {
+        assert(!s->secure && strcmp(host, "10.84.0.1") == 0);
+        helper_tries++;
+        s->status = helper_hangs ? LWIP_STATUS_CONNECTING : helper_runs ? LWIP_STATUS_CONNECTED : LWIP_STATUS_RESET;
+        return LWIP_OK;
+    }
+    assert(port == (s->secure ? 443 : 80) || port == 8080);
     connections++;
     s->status = !link_up ? LWIP_STATUS_WAITING_SERVICES : strcmp(host, "missing.com") ? LWIP_STATUS_CONNECTED : LWIP_STATUS_ERROR;
     return LWIP_OK;
@@ -303,6 +318,29 @@ static void test_load(void) {
     assert(!socket_open && !web_loading());
 }
 
+static void test_helper(void) {
+    int direct = connections;
+    sites[3].start = "- 10.84.0.1 GET https://www.a.com/start HTTP/1.1\r\nHost: www.a.com\r\n";
+    sites[3].answer = "HTTP/1.0 200 OK\r\nContent-Type: text/html\r\nContent-Length: 6\r\n\r\nHelped";
+    helper_runs = true;
+    browser_navigate(&state, "a.com"); /* Not secure, so it is loaded directly. It redirects to https. */
+    run(100);
+    assert(connections == direct + 1 && strcmp(page_text(), "Helped|") == 0);
+    assert(strcmp(state.tab->url, "https://www.a.com/start") == 0);
+
+    on_bridge = false; /* Whoever has the address there gets no request. */
+    web_reload(&state);
+    run(100);
+    assert(connections == direct + 2 && strcmp(page_text(), "Hello [next]|") == 0);
+    on_bridge = true;
+    helper_hangs = true;
+    web_reload(&state);
+    run(2000);
+    assert(connections == direct + 3 && strcmp(page_text(), "Hello [next]|") == 0);
+    helper_runs = helper_hangs = false;
+    assert(helper_tries > 3);
+}
+
 static void check_error(const char *url, const char *error) {
     browser_navigate(&state, url);
     run(6000);
@@ -399,6 +437,7 @@ int main(void) {
     test_html_details();
     test_wrapping();
     test_load();
+    test_helper();
     test_errors();
     test_not_installed();
     puts("all web tests passed");

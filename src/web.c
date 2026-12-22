@@ -14,6 +14,11 @@
 #define STALL_TIMEOUT 30000
 #define MAX_REDIRECTS 5
 
+/* tools/https_helper.py, on the computer that runs the USB bridge. */
+#define HELPER_HOST "10.84.0.1"
+#define HELPER_PORT 8084
+#define HELPER_TIMEOUT 5000
+
 typedef enum { WEB_IDLE, WEB_WAITING, WEB_CONNECTING, WEB_RECEIVING, WEB_DONE, WEB_FAILED } WebState;
 
 static WebState web_state;
@@ -22,6 +27,8 @@ static bool drawn_early; /* The first screen of text was drawn before the end ar
 static uint8_t redirects;
 static const char *error;
 static struct lwip_socket *connection;
+static uint32_t helper_deadline;
+static bool through_helper; /* The connection goes to the helper, which loads the https:// page. */
 static uint32_t last_progress;
 static char address[MAX_URL_LEN]; /* Of the page in memory. */
 static HttpResponse http;
@@ -118,6 +125,28 @@ static void set_address(BrowserState *state, const char *url) {
     strcpy(tab->history[tab->history_index], url);
 }
 
+static void open_connection(BrowserState *state, const Url *url) {
+    disconnect();
+    connection = lwip_socket_create(url->secure && !through_helper ? LWIP_SOCKET_ALTCP_TLS : LWIP_SOCKET_ALTCP,
+                                    LWIP_NETIF_EXT, NULL, CONNECT_TIMEOUT);
+    if (!connection || lwip_socket_connect(connection, through_helper ? HELPER_HOST : url->host,
+                                           through_helper ? HELPER_PORT : url->port) != LWIP_OK) {
+        fail(state, "Could not start the connection");
+        return;
+    }
+    http_init(&http);
+    last_progress = lwip_now_ms();
+    helper_deadline = last_progress + HELPER_TIMEOUT;
+    web_state = WEB_CONNECTING;
+}
+
+/* On other networks, the helper's address could belong to a stranger. */
+static bool helper_may_exist(void) {
+    static const uint8_t address[4] = { 10, 84, 0, 1 };
+    lwip_netif_info_t info;
+    return lwip_default_netif_info(&info) && info.has_ipv4_gateway && memcmp(info.ipv4_gateway, address, 4) == 0;
+}
+
 static void start(BrowserState *state) {
     static char full[MAX_URL_LEN + 8];
     Url url;
@@ -146,24 +175,17 @@ static void start(BrowserState *state) {
             return;
         }
     }
-    connection = lwip_socket_create(url.secure ? LWIP_SOCKET_ALTCP_TLS : LWIP_SOCKET_ALTCP, LWIP_NETIF_EXT, NULL,
-                                    CONNECT_TIMEOUT);
-    if (!connection || lwip_socket_connect(connection, url.host, url.port) != LWIP_OK) {
-        fail(state, "Could not start the connection");
-        return;
-    }
-    http_init(&http);
-    last_progress = lwip_now_ms();
-    web_state = WEB_CONNECTING;
+    through_helper = url.secure;
     set_progress(state, 90);
+    open_connection(state, &url);
 }
 
 static bool send_request(void) {
     static char request[MAX_URL_LEN + MAX_HOST_LEN + 160];
     Url url;
     if (!url_split(&url, address)) return false;
-    strcpy(request, url.path[0] == '/' ? "GET " : "GET /");
-    strcat(request, url.path);
+    strcpy(request, through_helper || url.path[0] == '/' ? "GET " : "GET /");
+    strcat(request, through_helper ? address : url.path);
     strcat(request, " HTTP/1.1\r\nHost: ");
     const char *host = strstr(address, "://") + 3;
     strncat(request, host, (size_t)(url.path - host)); /* With the port, if there is one. */
@@ -280,6 +302,16 @@ static void receive(BrowserState *state, bool ended) {
 static void step(BrowserState *state) {
     lwip_status_t status = lwip_socket_status(connection);
     bool ended = status >= LWIP_STATUS_CLOSED;
+    if (web_state == WEB_CONNECTING && through_helper) {
+        if (status == LWIP_STATUS_WAITING_SERVICES) {
+            helper_deadline = lwip_now_ms() + HELPER_TIMEOUT;
+        } else if (ended || !helper_may_exist() || (int32_t)(lwip_now_ms() - helper_deadline) > 0) {
+            Url url;
+            through_helper = false;
+            if (url_split(&url, address)) open_connection(state, &url);
+            return;
+        }
+    }
     if (web_state == WEB_RECEIVING) {
         receive(state, ended);
     } else if (ended) {

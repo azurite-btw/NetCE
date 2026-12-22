@@ -9,7 +9,7 @@ typedef enum { LWIP_SOCKET_TCP, LWIP_SOCKET_UDP, LWIP_SOCKET_ALTCP, LWIP_SOCKET_
 typedef enum { LWIP_NETIF_ANY, LWIP_NETIF_LOOP, LWIP_NETIF_EXT } lwip_socket_bind_descriptor_t;
 typedef enum { LWIP_STATUS_INIT, LWIP_STATUS_WAITING_SERVICES, LWIP_STATUS_RESOLVING, LWIP_STATUS_CONNECTING,
     LWIP_STATUS_CONNECTED, LWIP_STATUS_CLOSING, LWIP_STATUS_CLOSED, LWIP_STATUS_RESET, LWIP_STATUS_ERROR } lwip_status_t;
-typedef struct { bool has_netif, up, link_up; } lwip_netif_info_t;
+typedef struct { bool has_netif, up, link_up, has_ipv4_gateway; uint8_t ipv4_gateway[4]; } lwip_netif_info_t;
 enum { LWIP_EV_INFO, LWIP_EV_DEBUG, LWIP_EV_WARN, LWIP_EV_ERROR };
 enum { LWIP_DBG_MOD_LWIP = 1, LWIP_DBG_MOD_TLS = 4 };
 enum { LWIP_FILE_TLS = 1, LWIP_FILE_HANDSHAKE };

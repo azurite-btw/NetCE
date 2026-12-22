@@ -5,3 +5,4 @@ bin/*.obj
 Obsidian/*/.obsidian/workspace*.json
 Obsidian/*/.trash/
 /lwip/
+__pycache__/
