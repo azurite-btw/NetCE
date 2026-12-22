@@ -8,9 +8,8 @@
 /* The pixels are in the heap, which lwIP-CE shares. It needs most of it only for secure connections, and pages
  * with images come through the helper. Only images near the screen are loaded. */
 #define NEAR 400      /* The largest distance_of() at which an image is loaded: up to a screen ahead. */
-#define FIRST_COLOR 48
 #define COLORS 16
-#define SLOTS 13      /* Loaded images. Each needs 16 palette entries. */
+#define SLOTS (IMAGES_COLORS / COLORS) /* Loaded images */
 
 enum { NOT_LOADED = SLOTS, FAILED };
 static struct { uint16_t line, w; uint8_t h, slot; } images[MAX_IMAGES];
@@ -166,7 +165,7 @@ void images_stop(bool failed) {
 static const uint8_t *take_part(uint8_t *pixels, const uint8_t *data, size_t len) {
     const int size = size_of(arriving);
     if (color_bytes < COLORS * 2) {
-        uint8_t *colors = (uint8_t *)&gfx_palette[FIRST_COLOR + images[arriving].slot * COLORS];
+        uint8_t *colors = (uint8_t *)&gfx_palette[IMAGES_FIRST_COLOR + images[arriving].slot * COLORS];
         colors[color_bytes++] = *data++;
     } else if (literals) {
         int n = literals < len ? literals : (int)len;
@@ -216,18 +215,11 @@ void images_draw(int image, int x, int y, int top, int bottom) {
     int rows = (y + h > bottom ? bottom - y : h) - first;
     const uint8_t *pixels = slots[images[image].slot];
     image_draw(&gfx_vbuffer[y + first][x], pixels + first * (w / 2), (uint8_t)(w / 2),
-               (uint8_t)rows, (uint8_t)(FIRST_COLOR + images[image].slot * COLORS), SCREEN_WIDTH - w);
+               (uint8_t)rows, (uint8_t)(IMAGES_FIRST_COLOR + images[image].slot * COLORS), SCREEN_WIDTH - w);
 }
 
-void images_fade(uint16_t color) {
+int images_colors(void) {
     int end = SLOTS;
     while (end && !slots[end - 1]) end--;
-    for (int i = FIRST_COLOR; i < FIRST_COLOR + end * COLORS; i++) {
-        uint16_t from = gfx_palette[i], to = color & 0x8000; /* The lowest green bit. */
-        for (int shift = 0; shift <= 10; shift += 5) {
-            int a = from >> shift & 31, b = color >> shift & 31;
-            to |= (uint16_t)((a + (b - a + (b > a ? 3 : -3)) / 4) << shift);
-        }
-        gfx_palette[i] = to;
-    }
+    return end * COLORS;
 }

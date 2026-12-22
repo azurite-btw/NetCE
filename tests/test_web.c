@@ -671,8 +671,7 @@ static void test_images(void) {
     images_draw(0, 10, 17, 20, 21);
     assert(!gfx_vbuffer[21][10] && boxes == 0);
 
-    for (int i = 0; i < 16; i++) images_fade(0x9234);
-    for (int i = 48; i < 80; i++) assert(gfx_palette[i] == 0x9234);
+    assert(images_colors() == (is_loaded(1) ? 32 : 16));
 
     /* Bad data: too long, and a repeat from before the start. A failed image is not wanted again. */
     images_clear();
@@ -858,7 +857,11 @@ static void test_forms(void) {
     web_submit(&state, 1);
     assert(!web_loading() && strstr(state.status_msg, "Too much text"));
     helper_runs = false;
+    web_reload(&state);
+    web_stop(&state);
+    assert(web_error());
     web_quit();
+    assert(web_error() && !web_loading()); /* The page keeps its look while NetCE closes. */
     stops = 1;
 }
 

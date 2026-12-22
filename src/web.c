@@ -557,6 +557,5 @@ void web_quit(void) {
     if (!network_up) return;
     disconnect();
     lwip_stop();
-    network_up = false;
-    web_state = WEB_IDLE;
+    network_up = false; /* web_state stays, because the page is still shown while it fades. */
 }

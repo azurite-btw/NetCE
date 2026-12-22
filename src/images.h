@@ -10,6 +10,8 @@
 #define MAX_IMAGES 40
 #define MAX_IMAGE_W 280
 #define MAX_IMAGE_H 120
+#define IMAGES_FIRST_COLOR 48 /* In the palette, 16 for each loaded image */
+#define IMAGES_COLORS 208
 #define IMAGES_ROOM 24000 /* Bytes for all loaded images. lwIP-CE leaves about 36 KB, and needs some for connections. */
 
 void images_clear(void);
@@ -26,6 +28,6 @@ bool images_begin(int image);        /* Before the data. Returns false if there 
 int images_take(const uint8_t *data, size_t len); /* Returns 1 if the image is complete, or -1 for bad data. */
 void images_stop(bool failed);       /* Forgets an incomplete image. A failed one is not wanted again. */
 void images_draw(int image, int x, int y, int top, int bottom); /* A box if it is not loaded. */
-void images_fade(uint16_t color);    /* One step towards a color, which it reaches. */
+int images_colors(void);             /* Palette entries in use, from the first one on. */
 
 #endif

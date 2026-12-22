@@ -731,9 +731,10 @@ static void draw_theme_selector(const BrowserState *state) {
 
 /* Opens from the middle of the page, and folds up the same way. On Home it just covers the title and the text below
  * it. Returns true if there is another step. */
-static bool draw_close_question(UIFocusMode focus) {
+static bool draw_close_question(const BrowserState *state) {
+    const UIFocusMode focus = state->focus;
     static int shown_h; /* 0 when closed. */
-    const int w = 156, h = 74, center_y = VIEWPORT_Y + VIEWPORT_H / 2;
+    const int w = 172, h = 74, center_y = VIEWPORT_Y + VIEWPORT_H / 2;
     const int x = (SCREEN_WIDTH - w) / 2, y = center_y - h / 2;
     if (focus == FOCUS_CLOSE) shown_h = ease(shown_h, h, 2, 8);
     else shown_h -= h - shown_h + 8; /* The opposite: slow first, then faster. */
@@ -744,9 +745,13 @@ static bool draw_close_question(UIFocusMode focus) {
     const int top = center_y - shown_h / 2;
     draw_card(x, top, w, shown_h, COL_BG_SECONDARY, COL_BORDER);
     font_set_clip((uint8_t)(top + 2), (uint8_t)(top + shown_h - 2));
-    print_centered("Close NetCE?", x, w, y + 18, COL_TEXT_PRIMARY);
-    print_centered("ENTER: close", x, w, y + 36, COL_TEXT_SECONDARY);
-    print_centered("CLEAR: cancel", x, w, y + 49, COL_TEXT_SECONDARY);
+    static const char title[] = "Close NetCE?";
+    font_print_bold(title, MAX_TITLE_LEN, x + (w - part_width(title, sizeof(title) - 1, true) + 1) / 2, y + 11, COL_TEXT_PRIMARY);
+    print_centered(state->sync_enabled ? "Your tabs will be saved" : "Your tabs will not be saved", x, w, y + 26, COL_TEXT_SECONDARY);
+    draw_card(x + 8, y + 44, 76, 22, COL_BG_SECONDARY, COL_BORDER);
+    print_centered("CLEAR: stay", x + 8, 76, y + 51, COL_TEXT_PRIMARY);
+    draw_surface(x + 88, y + 44, 76, 22, true); /* Selected, as what ENTER does always is. */
+    print_centered("ENTER: close", x + 89, 76, y + 51, COL_TEXT_PRIMARY);
     return focus != FOCUS_CLOSE || shown_h != h;
 }
 
@@ -790,7 +795,7 @@ void browser_ui_draw(BrowserState *state) {
     if (state->focus == FOCUS_MENU) draw_menu(state);
     else if (state->focus == FOCUS_THEMES) draw_theme_selector(state);
     else dropdown_h = dropdown_moving = 0;
-    bool question_moving = draw_close_question(state->focus);
+    bool question_moving = draw_close_question(state);
     font_set_clip(0, SCREEN_HEIGHT);
 
     same_page = !state->page_changed;

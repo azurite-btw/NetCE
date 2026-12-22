@@ -29,6 +29,14 @@ int main(void) {
         if (!web_update(&state) && !waited) delay(16);
     } while (input_update(&state));
 
+    /* The question whether to close folds up before the work below, which takes a moment. */
+    state.focus = FOCUS_VIEWPORT;
+    do {
+        browser_redraw_page(&state);
+        browser_ui_draw(&state);
+        gfx_SwapDraw();
+    } while (state.page_changed);
+
     web_quit();
     const char *message = "NetCE is closing...";
     if (!state.sync_enabled) browser_delete_save();

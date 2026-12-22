@@ -13,6 +13,9 @@ extern const char *const theme_names[THEME_COUNT];
 /* Loads the theme's colors, and the swatches of all themes, into the palette. */
 void themes_apply(uint8_t theme);
 
+/* Mixes two colors, with a weight of 0 to THEMES_FADE_STEPS for the first one. */
+uint16_t themes_mix(uint16_t a, uint16_t b, int weight);
+
 /* A color of the theme, mixed with its page color. A weight of 0 gives the page color. */
 uint16_t themes_blend(uint8_t theme, uint8_t color, int weight);
 

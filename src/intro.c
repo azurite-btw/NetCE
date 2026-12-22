@@ -54,19 +54,25 @@ static void put_rows(int y, const uint8_t *from, int count) {
 static bool slide_page(uint8_t theme, bool opening) {
     const uint8_t *page = gfx_vbuffer[0];
     bool finished = true;
+    const int picture_colors = images_colors();
+    uint16_t *const pictures = &gfx_palette[IMAGES_FIRST_COLOR];
+    uint16_t from[IMAGES_COLORS], next[IMAGES_COLORS];
+    memcpy(from, pictures, sizeof(from));
     gfx_SetDrawScreen();
     for (int time = 1; time <= FADE_TIME && finished; time++) {
         uint16_t colors[COL_COUNT];
         int hidden = opening ? FADE_TIME - time : time;
         for (int i = 0; i < COL_COUNT; i++)
             colors[i] = themes_blend(theme, (uint8_t)i, (FADE_TIME - hidden) / 2);
+        for (int i = 0; i < picture_colors; i++)
+            next[i] = themes_mix(from[i], colors[COL_BG_PRIMARY], (FADE_TIME - hidden) / 2);
         /* The bars slow down on their way in and speed up on their way out. */
         int header_h = HEADER_HEIGHT - HEADER_HEIGHT * hidden * hidden / (FADE_TIME * FADE_TIME);
         int navbar_h = NAVBAR_HEIGHT - NAVBAR_HEIGHT * hidden * hidden / (FADE_TIME * FADE_TIME);
 
         finished = next_refresh();
         gfx_SetPalette(colors, sizeof(colors), 0);
-        images_fade(colors[COL_BG_PRIMARY]);
+        memcpy(pictures, next, (size_t)picture_colors * 2);
         put_rows(0, page + (HEADER_HEIGHT - header_h) * SCREEN_WIDTH, header_h);
         put_rows(header_h, NULL, HEADER_HEIGHT - header_h);
         put_rows(NAVBAR_Y, NULL, NAVBAR_HEIGHT - navbar_h);
@@ -167,11 +173,6 @@ void outro_play(BrowserState *state, const char *message) {
     state->focus = FOCUS_VIEWPORT;
     state->status_timer = 0;
     state->loading_w = 0;
-    do { /* The question whether to close folds up first. */
-        browser_redraw_page(state);
-        browser_ui_draw(state);
-        gfx_SwapDraw();
-    } while (state->page_changed);
     set_title(theme, THEMES_FADE_STEPS);
     draw_page(state);
     gfx_SwapDraw();
