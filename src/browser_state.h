@@ -90,6 +90,9 @@ typedef struct {
     uint8_t status_timer;
 } BrowserState;
 
+BrowserPageType browser_page_type(const char *url);
+void browser_title_from_url(char *title, const char *url); /* title holds MAX_TITLE_LEN bytes */
+
 void browser_state_init(BrowserState *state);
 void browser_sync_active_tab(BrowserState *state);
 bool browser_new_tab(BrowserState *state, const char *url);

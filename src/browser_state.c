@@ -56,56 +56,41 @@ static void copy_str_bounded(char *dst, const char *src, size_t dst_size) {
     dst[dst_size - 1] = '\0';
 }
 
+BrowserPageType browser_page_type(const char *url) {
+    if (url[0] == '\0' || strcmp(url, "home://start") == 0 || strcmp(url, "netce://newtab") == 0)
+        return PAGE_NEW_TAB;
+    if (strcmp(url, "chrome://bookmarks") == 0) return PAGE_BOOKMARKS;
+    if (strcmp(url, "chrome://history") == 0) return PAGE_HISTORY;
+    if (strstr(url, "tiplanet.org")) return PAGE_TIPLANET;
+    if (strstr(url, "cemetech.net")) return PAGE_CEMETECH;
+    if (strstr(url, "about:help") || strcmp(url, "help") == 0) return PAGE_HELP;
+    return PAGE_UNKNOWN;
+}
+
 static void refresh_page_type(BrowserState *state) {
-    if (state->url[0] == '\0' ||
-        strcmp(state->url, "home://start") == 0 ||
-        strcmp(state->url, "netce://newtab") == 0) {
-        state->page_type = PAGE_NEW_TAB;
-    } else if (strcmp(state->url, "chrome://bookmarks") == 0) {
-        state->page_type = PAGE_BOOKMARKS;
-    } else if (strcmp(state->url, "chrome://history") == 0) {
-        state->page_type = PAGE_HISTORY;
-    } else if (strstr(state->url, "tiplanet.org") != NULL) {
-        state->page_type = PAGE_TIPLANET;
-    } else if (strstr(state->url, "cemetech.net") != NULL) {
-        state->page_type = PAGE_CEMETECH;
-    } else if (strstr(state->url, "about:help") != NULL ||
-               strcmp(state->url, "help") == 0) {
-        state->page_type = PAGE_HELP;
-    } else {
-        state->page_type = PAGE_UNKNOWN;
+    state->page_type = browser_page_type(state->url);
+}
+
+void browser_title_from_url(char *title, const char *url) {
+    const char *name;
+    switch (browser_page_type(url)) {
+        case PAGE_NEW_TAB:   name = "New Tab"; break;
+        case PAGE_BOOKMARKS: name = "Bookmarks"; break;
+        case PAGE_HISTORY:   name = "History"; break;
+        case PAGE_TIPLANET:  name = "TI-Planet"; break;
+        case PAGE_CEMETECH:  name = "Cemetech"; break;
+        case PAGE_HELP:      name = "NETCE Help"; break;
+        default:
+            name = strstr(url, "://");
+            name = name ? name + 3 : url;
+            break;
     }
+    copy_str_bounded(title, name, MAX_TITLE_LEN);
+    if (strlen(name) >= MAX_TITLE_LEN) strcpy(title + MAX_TITLE_LEN - 4, "...");
 }
 
 static void update_title_from_url(BrowserState *state) {
-    switch (state->page_type) {
-        case PAGE_NEW_TAB:
-            copy_str_bounded(state->title, "New Tab", MAX_TITLE_LEN);
-            break;
-        case PAGE_BOOKMARKS:
-            copy_str_bounded(state->title, "Bookmarks", MAX_TITLE_LEN);
-            break;
-        case PAGE_HISTORY:
-            copy_str_bounded(state->title, "History", MAX_TITLE_LEN);
-            break;
-        case PAGE_TIPLANET:
-            copy_str_bounded(state->title, "TI-Planet", MAX_TITLE_LEN);
-            break;
-        case PAGE_CEMETECH:
-            copy_str_bounded(state->title, "Cemetech", MAX_TITLE_LEN);
-            break;
-        case PAGE_HELP:
-            copy_str_bounded(state->title, "NETCE Help", MAX_TITLE_LEN);
-            break;
-        default: {
-            const char *p = state->url;
-            const char *scheme = strstr(p, "://");
-            if (scheme) p = scheme + 3;
-            copy_str_bounded(state->title, p, MAX_TITLE_LEN);
-            if (strlen(p) >= MAX_TITLE_LEN) strcpy(state->title + MAX_TITLE_LEN - 4, "...");
-            break;
-        }
-    }
+    browser_title_from_url(state->title, state->url);
 }
 
 void browser_sync_active_tab(BrowserState *state) {

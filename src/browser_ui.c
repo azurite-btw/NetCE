@@ -1,5 +1,6 @@
 #include "browser_ui.h"
 #include "config.h"
+#include "font.h"
 #include "logo.h"
 #include <graphx.h>
 #include <stdio.h>
@@ -80,116 +81,19 @@ void ui_draw_rounded_card(int x, int y, int w, int h, int radius, uint8_t fill_c
     draw_rounded_box_internal(x, y, w, h, radius, fill_col, border_col, true);
 }
 
-static const uint8_t mini_font_glyphs[][6] = {
-    {0x0,0x0,0x0,0x0,0x0,0x0},
-    {0x4,0x4,0x4,0x4,0x0,0x4},
-    {0xA,0xA,0x0,0x0,0x0,0x0},
-    {0xA,0xF,0xA,0xF,0xA,0x0},
-    {0x4,0xF,0xC,0x6,0xF,0x4},
-    {0x9,0x2,0x4,0x4,0x9,0x0},
-    {0x4,0xA,0x4,0xA,0x5,0x0},
-    {0x4,0x4,0x0,0x0,0x0,0x0},
-    {0x2,0x4,0x4,0x4,0x2,0x0},
-    {0x4,0x2,0x2,0x2,0x4,0x0},
-    {0x0,0xA,0x4,0xA,0x0,0x0},
-    {0x0,0x4,0xE,0x4,0x0,0x0},
-    {0x0,0x0,0x0,0x0,0x4,0x8},
-    {0x0,0x0,0xE,0x0,0x0,0x0},
-    {0x0,0x0,0x0,0x0,0x4,0x0},
-    {0x1,0x2,0x4,0x4,0x8,0x0},
-    {0x6,0x9,0x9,0x9,0x6,0x0},
-    {0x4,0xC,0x4,0x4,0xE,0x0},
-    {0xE,0x1,0x6,0x8,0xF,0x0},
-    {0xE,0x1,0x6,0x1,0xE,0x0},
-    {0x9,0x9,0xF,0x1,0x1,0x0},
-    {0xF,0x8,0xE,0x1,0xE,0x0},
-    {0x6,0x8,0xE,0x9,0x6,0x0},
-    {0xF,0x1,0x2,0x4,0x4,0x0},
-    {0x6,0x9,0x6,0x9,0x6,0x0},
-    {0x6,0x9,0x7,0x1,0x6,0x0},
-    {0x0,0x4,0x0,0x4,0x0,0x0},
-    {0x0,0x4,0x0,0x4,0x8,0x0},
-    {0x2,0x4,0x8,0x4,0x2,0x0},
-    {0x0,0xE,0x0,0xE,0x0,0x0},
-    {0x8,0x4,0x2,0x4,0x8,0x0},
-    {0x6,0x9,0x2,0x0,0x2,0x0},
-    {0x6,0x9,0xB,0x8,0x6,0x0},
-    {0x6,0x9,0xF,0x9,0x9,0x0},
-    {0xE,0x9,0xE,0x9,0xE,0x0},
-    {0x7,0x8,0x8,0x8,0x7,0x0},
-    {0xE,0x9,0x9,0x9,0xE,0x0},
-    {0xF,0x8,0xE,0x8,0xF,0x0},
-    {0xF,0x8,0xE,0x8,0x8,0x0},
-    {0x7,0x8,0xB,0x9,0x7,0x0},
-    {0x9,0x9,0xF,0x9,0x9,0x0},
-    {0xE,0x4,0x4,0x4,0xE,0x0},
-    {0x7,0x2,0x2,0xA,0x4,0x0},
-    {0x9,0xA,0xC,0xA,0x9,0x0},
-    {0x8,0x8,0x8,0x8,0xF,0x0},
-    {0x9,0xF,0xF,0x9,0x9,0x0},
-    {0x9,0xD,0xB,0x9,0x9,0x0},
-    {0x6,0x9,0x9,0x9,0x6,0x0},
-    {0xE,0x9,0xE,0x8,0x8,0x0},
-    {0x6,0x9,0x9,0xB,0x7,0x0},
-    {0xE,0x9,0xE,0xA,0x9,0x0},
-    {0x7,0x8,0x6,0x1,0xE,0x0},
-    {0xE,0x4,0x4,0x4,0x4,0x0},
-    {0x9,0x9,0x9,0x9,0x6,0x0},
-    {0x9,0x9,0x9,0x6,0x6,0x0},
-    {0x9,0x9,0xF,0xF,0x9,0x0},
-    {0x9,0x9,0x6,0x9,0x9,0x0},
-    {0x9,0x9,0x6,0x4,0x4,0x0},
-    {0xF,0x2,0x4,0x8,0xF,0x0},
-    {0x6,0x4,0x4,0x4,0x6,0x0},
-    {0x8,0x4,0x2,0x2,0x1,0x0},
-    {0x6,0x2,0x2,0x2,0x6,0x0},
-    {0x4,0xA,0x0,0x0,0x0,0x0},
-    {0x0,0x0,0x0,0x0,0xF,0x0},
-    {0x4,0x2,0x0,0x0,0x0,0x0},
-    {0x0,0x7,0x9,0x9,0x7,0x0},
-    {0x8,0xE,0x9,0x9,0xE,0x0},
-    {0x0,0x7,0x8,0x8,0x7,0x0},
-    {0x1,0x7,0x9,0x9,0x7,0x0},
-    {0x0,0x6,0xF,0x8,0x7,0x0},
-    {0x3,0x4,0xE,0x4,0x4,0x0},
-    {0x0,0x7,0x9,0x7,0x1,0x6},
-    {0x8,0xE,0x9,0x9,0x9,0x0},
-    {0x4,0x0,0x4,0x4,0x4,0x0},
-    {0x2,0x0,0x2,0x2,0xA,0x4},
-    {0x8,0x9,0xE,0xA,0x9,0x0},
-    {0xC,0x4,0x4,0x4,0xE,0x0},
-    {0x0,0xF,0xF,0x9,0x9,0x0},
-    {0x0,0xE,0x9,0x9,0x9,0x0},
-    {0x0,0x6,0x9,0x9,0x6,0x0},
-    {0x0,0xE,0x9,0xE,0x8,0x8},
-    {0x0,0x7,0x9,0x7,0x1,0x1},
-    {0x0,0xB,0xC,0x8,0x8,0x0},
-    {0x0,0x7,0xC,0x3,0xE,0x0},
-    {0x4,0xE,0x4,0x4,0x3,0x0},
-    {0x0,0x9,0x9,0x9,0x7,0x0},
-    {0x0,0x9,0x9,0x6,0x6,0x0},
-    {0x0,0x9,0x9,0xF,0xF,0x0},
-    {0x0,0x9,0x6,0x6,0x9,0x0},
-    {0x0,0x9,0x9,0x7,0x1,0x6},
-    {0x0,0xF,0x2,0x4,0xF,0x0},
-};
+static void print_color(const char *text, int x, int y, uint8_t fg, uint8_t bg) {
+    gfx_SetTextFGColor(fg);
+    gfx_SetTextBGColor(bg);
+    gfx_PrintStringXY(text, x, y);
+}
 
-static void draw_mini_text(const char *str, int x, int y, uint8_t color) {
-    gfx_SetColor(color);
-    int cx = x;
-    while (*str) {
-        unsigned char ch = (unsigned char)(*str++);
-        if (ch >= 32 && ch <= 122) {
-            const uint8_t *g = mini_font_glyphs[ch - 32];
-            for (int r = 0; r < 6; r++) {
-                uint8_t bits = g[r];
-                if (bits & 0x8) gfx_SetPixel(cx,     y + r);
-                if (bits & 0x4) gfx_SetPixel(cx + 1, y + r);
-                if (bits & 0x2) gfx_SetPixel(cx + 2, y + r);
-                if (bits & 0x1) gfx_SetPixel(cx + 3, y + r);
-            }
-        }
-        cx += 5;
+static const char *page_glyph(const char *url) {
+    switch (browser_page_type(url)) {
+        case PAGE_NEW_TAB:   return GLYPH_PAGE;
+        case PAGE_BOOKMARKS: return GLYPH_STAR_FILLED;
+        case PAGE_HISTORY:   return GLYPH_CLOCK;
+        case PAGE_HELP:      return GLYPH_HELP;
+        default:             return GLYPH_GLOBE;
     }
 }
 
@@ -211,17 +115,20 @@ static void print_fit(const char *text, int x, int y, int max_w) {
     gfx_PrintStringXY(text, x, y);
 }
 
-/* A full-length URL wraps to at most 5 lines, which fits the card. */
+/* Wraps the URL. The card has room for 6 lines; a full-length URL needs about that many. */
 static void draw_tab_card_url(const char *url, int x, int y, int w) {
-    char line[33];
-    size_t max_chars = (size_t)w / 5;
-    if (max_chars > sizeof(line) - 1) max_chars = sizeof(line) - 1;
-    for (; *url; y += 9) {
-        size_t n = strlen(url);
-        if (n > max_chars) n = max_chars;
-        memcpy(line, url, n);
+    char line[48];
+    for (int row = 0; row < 6 && *url; row++, y += 9) {
+        size_t n = 0;
+        int line_w = 0;
+        while (url[n] && n < sizeof(line) - 1) {
+            line_w += (int)gfx_GetCharWidth(url[n]);
+            if (line_w > w) break;
+            line[n] = url[n];
+            n++;
+        }
         line[n] = '\0';
-        draw_mini_text(line, x, y, COL_TEXT_SECONDARY);
+        print_color(line, x, y, COL_TEXT_SECONDARY, COL_BG_PRIMARY);
         url += n;
     }
 }
@@ -272,13 +179,11 @@ static void draw_header(const BrowserLayout *layout, const BrowserState *state) 
     /* The overview keeps the header as a compact, intentional status bar. */
     if (state->focus == FOCUS_TABS) {
         char count_buf[16];
-        snprintf(count_buf, sizeof(count_buf), "%u OPEN", (unsigned)state->tab_count);
-        draw_mini_text("TABS", 8, layout->header.y + (layout->header.h - 6) / 2,
-                       COL_TEXT_PRIMARY);
-        int count_w = (int)strlen(count_buf) * 5;
-        draw_mini_text(count_buf, SCREEN_WIDTH - count_w - 9,
-                       layout->header.y + (layout->header.h - 6) / 2,
-                       COL_TEXT_SECONDARY);
+        snprintf(count_buf, sizeof(count_buf), "%u open", (unsigned)state->tab_count);
+        int text_y = layout->header.y + (layout->header.h - 8) / 2;
+        print_color(GLYPH_TABS " Tabs", 8, text_y, COL_TEXT_PRIMARY, COL_BG_PRIMARY);
+        print_color(count_buf, SCREEN_WIDTH - (int)gfx_GetStringWidth(count_buf) - 8, text_y,
+                    COL_TEXT_SECONDARY, COL_BG_PRIMARY);
         return;
     }
 
@@ -288,18 +193,17 @@ static void draw_header(const BrowserLayout *layout, const BrowserState *state) 
 
     char tab_num_str[4];
     if (state->home_active) {
-        strcpy(tab_num_str, "H");
+        strcpy(tab_num_str, GLYPH_HOME);
     } else {
         int active_num = state->tab_count == 0 ? 0 : (int)state->active_tab + 1;
         if (active_num > MAX_TABS) active_num = MAX_TABS;
         snprintf(tab_num_str, sizeof(tab_num_str), "%d", active_num);
     }
-    int num_len = (int)strlen(tab_num_str);
-    int num_px_w = (num_len * 5) - 1;
-    draw_mini_text(tab_num_str,
-                   layout->tab_badge.x + (layout->tab_badge.w - num_px_w) / 2,
-                   layout->tab_badge.y + (layout->tab_badge.h - 5) / 2,
-                   COL_TEXT_PRIMARY);
+    int num_w = (int)gfx_GetStringWidth(tab_num_str) - 1;
+    print_color(tab_num_str,
+                layout->tab_badge.x + (layout->tab_badge.w - num_w) / 2,
+                layout->tab_badge.y + (layout->tab_badge.h - 7) / 2,
+                COL_TEXT_PRIMARY, COL_BG_SECONDARY);
 
     bool menu_focused = (state->focus == FOCUS_MENU);
     uint8_t menu_fill = menu_focused ? COL_BG_ELEVATED : COL_BG_SECONDARY;
@@ -347,58 +251,44 @@ static void draw_header(const BrowserLayout *layout, const BrowserState *state) 
         text_end_x = badge_x - 4;
     }
 
-    int max_text_w = text_end_x - text_start_x;
-    int max_chars = max_text_w / 8;
-    if (max_chars < 1) max_chars = 1;
-
-    char location_buf[MAX_URL_LEN + 16];
-    const char *display_text = state->edit_url;
-    if (state->focus != FOCUS_OMNIBAR) {
-        format_location(state, location_buf, sizeof(location_buf));
-        display_text = location_buf;
-    }
-
-    int len = (int)strlen(display_text);
-    int start_idx = 0;
-    if (state->focus == FOCUS_OMNIBAR && state->cursor_pos > max_chars - 1) {
-        start_idx = state->cursor_pos - (max_chars - 1);
-    }
-
-    char visible_buf[48];
-    int copy_len = len - start_idx;
-    if (copy_len > max_chars) copy_len = max_chars;
-    if (copy_len >= (int)sizeof(visible_buf)) copy_len = (int)sizeof(visible_buf) - 1;
-    if (copy_len < 0) copy_len = 0;
-
-    memcpy(visible_buf, display_text + start_idx, copy_len);
-    visible_buf[copy_len] = '\0';
-
-    gfx_SetTextFGColor(state->focus == FOCUS_OMNIBAR ? COL_TEXT_PRIMARY : COL_TEXT_SECONDARY);
     gfx_SetTextBGColor(omni_fill);
-
-    if (len == 0 && state->focus == FOCUS_OMNIBAR) {
-        gfx_SetTextFGColor(COL_TEXT_SECONDARY);
-        gfx_PrintStringXY("Search or type URL", text_start_x, text_y);
-    } else if (state->focus != FOCUS_OMNIBAR) {
-        print_fit(display_text, text_start_x, text_y, max_text_w);
-    } else {
-        gfx_PrintStringXY(visible_buf, text_start_x, text_y);
-    }
-
-    if (state->focus == FOCUS_OMNIBAR) {
-        char prefix[48];
-        int rel_cursor = state->cursor_pos - start_idx;
-        if (rel_cursor < 0) rel_cursor = 0;
-        if (rel_cursor > copy_len) rel_cursor = copy_len;
-        memcpy(prefix, visible_buf, rel_cursor);
-        prefix[rel_cursor] = '\0';
-
-        int cursor_x = text_start_x + gfx_GetStringWidth(prefix);
-        if (cursor_x <= text_end_x) {
-            gfx_SetColor(COL_ACCENT);
-            gfx_VertLine(cursor_x, layout->omni_bar.y + 3, layout->omni_bar.h - 6);
+    if (!omni_focused) {
+        if (!state->home_active) {
+            bool saved = browser_is_bookmarked(state, state->url);
+            text_end_x -= 10;
+            print_color(saved ? GLYPH_STAR_FILLED : GLYPH_STAR, text_end_x + 3, text_y,
+                        saved ? COL_ACCENT : COL_ICON_MUTED, omni_fill);
         }
+        char location_buf[MAX_URL_LEN + 16];
+        format_location(state, location_buf, sizeof(location_buf));
+        gfx_SetTextFGColor(COL_TEXT_SECONDARY);
+        print_fit(location_buf, text_start_x, text_y, text_end_x - text_start_x);
+        return;
     }
+
+    /* Drop characters from the left until the cursor fits. */
+    const char *text = state->edit_url;
+    int cursor_x = 0;
+    for (int i = 0; i < state->cursor_pos; i++) cursor_x += (int)gfx_GetCharWidth(text[i]);
+    while (cursor_x > text_end_x - text_start_x) cursor_x -= (int)gfx_GetCharWidth(*text++);
+
+    char visible[MAX_URL_LEN];
+    size_t n = 0;
+    int visible_w = 0;
+    while (text[n]) {
+        visible_w += (int)gfx_GetCharWidth(text[n]);
+        if (visible_w > text_end_x - text_start_x) break;
+        visible[n] = text[n];
+        n++;
+    }
+    visible[n] = '\0';
+
+    if (state->edit_url[0] == '\0')
+        print_color("Search or type URL", text_start_x, text_y, COL_TEXT_SECONDARY, omni_fill);
+    else
+        print_color(visible, text_start_x, text_y, COL_TEXT_PRIMARY, omni_fill);
+    gfx_SetColor(COL_ACCENT);
+    gfx_VertLine(text_start_x + cursor_x - (cursor_x > 0), layout->omni_bar.y + 3, layout->omni_bar.h - 6);
 }
 
 static void draw_navbar(const BrowserLayout *layout, const BrowserState *state) {
@@ -410,17 +300,16 @@ static void draw_navbar(const BrowserLayout *layout, const BrowserState *state) 
     gfx_SetColor(COL_BORDER);
     gfx_HorizLine(0, layout->navbar.y, SCREEN_WIDTH);
 
-    char tabs_label[12];
-    snprintf(tabs_label, sizeof(tabs_label), "Tabs (%u)", (unsigned)state->tab_count);
+    char tabs_label[14];
+    snprintf(tabs_label, sizeof(tabs_label), GLYPH_TABS " Tabs (%u)", (unsigned)state->tab_count);
 
     const char *slot_labels[5] = {
-        in_tabs ? "Close" : "Back",
-        "Reload",
-        "Home",
+        in_tabs ? GLYPH_CLOSE " Close" : GLYPH_BACK " Back",
+        in_tabs ? GLYPH_TRASH " Clear" : GLYPH_RELOAD " Reload",
+        GLYPH_HOME " Home",
         tabs_label,
-        in_tabs ? "New" : "Forward"
+        in_tabs ? GLYPH_PLUS " New" : "Forward " GLYPH_FORWARD
     };
-    if (in_tabs) slot_labels[1] = "Clear";
 
     /* Clear is active in overview; Home is muted only while already home. */
     uint8_t slot_colors[5] = {
@@ -433,11 +322,11 @@ static void draw_navbar(const BrowserLayout *layout, const BrowserState *state) 
     };
 
     for (int i = 0; i < 5; i++) {
-        int label_w = (int)strlen(slot_labels[i]) * 5 - 1;
+        int label_w = (int)gfx_GetStringWidth(slot_labels[i]) - 1;
         int label_x = layout->nav_slots[i].x +
                       (layout->nav_slots[i].w - label_w) / 2;
-        int label_y = layout->navbar.y + (layout->navbar.h - 6) / 2;
-        draw_mini_text(slot_labels[i], label_x, label_y, slot_colors[i]);
+        int label_y = layout->navbar.y + (layout->navbar.h - 7) / 2 + 1;
+        print_color(slot_labels[i], label_x, label_y, slot_colors[i], COL_BG_PRIMARY);
     }
 }
 
@@ -501,23 +390,15 @@ static void draw_tabs_overview(const BrowserLayout *layout, const BrowserState *
             }
 
             char num_buf[4];
-            int num_len = snprintf(num_buf, sizeof(num_buf), "%d", i + 1);
-            int num_w = num_len * 5;
+            snprintf(num_buf, sizeof(num_buf), "%d", i + 1);
+            int num_w = (int)gfx_GetStringWidth(num_buf);
 
-            char title_buf[22];
-            int max_title_chars = (card_w - 16 - num_w) / 5;
-            if (max_title_chars < 1) max_title_chars = 1;
-            if (max_title_chars > 20) max_title_chars = 20;
+            int hdr_y = cy + (header_h - 7) / 2;
+            print_color(page_glyph(state->tabs[i].url), cx + 6, hdr_y, hdr_text, hdr_fill);
+            print_fit(state->tabs[i].title, cx + 17, hdr_y, card_w - 28 - num_w);
+            gfx_PrintStringXY(num_buf, cx + card_w - 5 - num_w, hdr_y);
 
-            strncpy(title_buf, state->tabs[i].title, max_title_chars);
-            title_buf[max_title_chars] = '\0';
-            if ((int)strlen(state->tabs[i].title) > max_title_chars && max_title_chars > 3)
-                strcpy(title_buf + max_title_chars - 3, "...");
-
-            draw_mini_text(title_buf, cx + 6, cy + (header_h - 5) / 2, hdr_text);
-            draw_mini_text(num_buf, cx + card_w - 5 - num_w, cy + (header_h - 5) / 2, hdr_text);
-
-            draw_tab_card_url(state->tabs[i].url, cx + 6, cy + header_h + 6, card_w - 12);
+            draw_tab_card_url(state->tabs[i].url, cx + 6, cy + header_h + 6, card_w - 11);
         }
     }
 
@@ -526,16 +407,17 @@ static void draw_tabs_overview(const BrowserLayout *layout, const BrowserState *
 }
 
 static void draw_link_pill(int x, int y, int w, const char *label, const char *url, bool selected) {
+    const int text_x = x + 20;
     uint8_t fill   = selected ? COL_BG_ELEVATED : COL_BG_SECONDARY;
     uint8_t border = selected ? COL_ACCENT : COL_BORDER;
     ui_draw_rounded_card(x, y, w, 24, UI_CORNER_RADIUS, fill, border);
 
+    print_color(page_glyph(url), x + 7, y + 8, selected ? COL_ACCENT : COL_TEXT_SECONDARY, fill);
     gfx_SetTextFGColor(selected ? COL_ACCENT : COL_TEXT_PRIMARY);
-    gfx_SetTextBGColor(fill);
-    print_fit(label, x + 8, y + 4, w - 16);
+    print_fit(label, text_x, y + 4, w - 36);
 
     gfx_SetTextFGColor(COL_TEXT_SECONDARY);
-    print_fit(url, x + 8, y + 13, w - 16);
+    print_fit(url, text_x, y + 13, w - 36);
 }
 
 static void draw_viewport(const BrowserLayout *layout, BrowserState *state) {
@@ -605,10 +487,13 @@ static void draw_viewport(const BrowserLayout *layout, BrowserState *state) {
         int row = 0;
         for (int i = (int)state->history_count - 1; i >= 0; i--, row++) {
             int row_y = y + 18 + (row * 28);
-            draw_link_pill(content_x, row_y, content_w,
-                           (i == (int)state->history_index) ? "Current Session Page" : "Visited Page",
-                           state->history[i],
-                           row == (int)state->selected_link);
+            bool selected = (row == (int)state->selected_link);
+            char title[MAX_TITLE_LEN];
+            browser_title_from_url(title, state->history[i]);
+            draw_link_pill(content_x, row_y, content_w, title, state->history[i], selected);
+            if (i == (int)state->history_index)
+                print_color(GLYPH_DOT, content_x + content_w - 12, row_y + 8, COL_ACCENT,
+                            selected ? COL_BG_ELEVATED : COL_BG_SECONDARY);
         }
         content_h = 24 + ((int)state->history_count * 28);
     } else if (state->page_type == PAGE_TIPLANET) {
@@ -712,7 +597,7 @@ static void draw_status_toast(const BrowserLayout *layout, const BrowserState *s
     if (state->status_timer > 0 && state->status_msg[0] != '\0') {
         int msg_w = gfx_GetStringWidth(state->status_msg) + 16;
         int toast_x = (SCREEN_WIDTH - msg_w) / 2;
-        int toast_y = layout->navbar.y - 20;
+        int toast_y = layout->viewport.y + 3; /* Clear of the lists, whose selection is often at the bottom. */
         ui_draw_rounded_card(toast_x, toast_y, msg_w, 16, UI_CORNER_RADIUS, COL_BG_SECONDARY, COL_BORDER);
         gfx_SetTextFGColor(COL_TEXT_PRIMARY);
         gfx_SetTextBGColor(COL_BG_SECONDARY);
@@ -758,7 +643,7 @@ static void draw_menu_dropdown(const BrowserLayout *layout, const BrowserState *
                 cur_y += separator_h;
             }
             const char *cat_title = (i == 0) ? "AUTOSAVE" : "BROWSER";
-            draw_mini_text(cat_title, menu_x + 8, cur_y + 1, COL_TEXT_SECONDARY);
+            print_color(cat_title, menu_x + 9, cur_y, COL_TEXT_SECONDARY, COL_BG_SECONDARY);
             cur_y += cat_h;
         }
         bool sel = (i == (int)state->menu_selected);

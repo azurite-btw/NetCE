@@ -7,6 +7,7 @@
 #include <string.h>
 #include "config.h"
 #include "themes.h"
+#include "font.h"
 #include "layout.h"
 #include "browser_state.h"
 #include "input.h"
@@ -17,7 +18,7 @@ static void draw_fullscreen_exit(const char *message) {
     /* Minimal full-screen closing view: one centered message, no progress UI. */
     gfx_FillScreen(COL_BG_PRIMARY);
 
-    const int base_font_height = 8; /* GraphX default font height in pixels. */
+    const int base_font_height = 8; /* Font height in pixels. */
 
     /* Keep the default 1x text scale. gfx_GetStringWidth() is used directly
      * so the centering calculation matches the dimensions actually drawn. */
@@ -50,6 +51,7 @@ int main(void) {
     gfx_SetTextConfig(gfx_text_clip);
 
     themes_init();
+    font_init();
     layout_init(layout);
     browser_state_init(state);
 

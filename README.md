@@ -85,6 +85,10 @@ With no tabs open, `CLEAR` and `TRACE` return Home.
 
 Use `UP` and `DOWN` to select, `ENTER` to activate and `CLEAR` to close. The items are Autosave, New tab, Bookmarks, Bookmark page/Remove bookmark (hidden on Home) and History.
 
+## Icons
+
+A filled star in the address bar means the page is bookmarked; an outlined star means it is not. On the History page, a dot marks the current page.
+
 ## Built-in addresses
 
 | Address | Page |
@@ -131,6 +135,7 @@ Autosave is off by default. When it is on, NetCE saves tabs, tab history and boo
 | `browser_ui.c` | All screen drawing, including built-in page content |
 | `layout.c` | Screen rectangles for the header, viewport and bottom bar |
 | `themes.c` | The 16-entry color palette |
+| `font.c` | The custom 8-pixel font, including the icons |
 | `logo.c` | The Home wordmark |
 | `config.h` | Screen dimensions, spacing and palette indices |
 
@@ -139,6 +144,10 @@ Autosave is off by default. When it is on, NetCE saves tabs, tab history and boo
 Each pass calls `input_update()`, which scans the keypad and changes `BrowserState`. If `needs_redraw` is set, `browser_ui_draw()` redraws the full screen to the back buffer and `gfx_SwapDraw()` shows it. The loop then waits 16 ms. Timers such as the idle exit and key repeat count passes of this loop, so they run slightly slower than 16 ms per count. Code that changes something visible must set `needs_redraw`.
 
 `FOCUS_VIEWPORT`, `FOCUS_OMNIBAR`, `FOCUS_MENU` and `FOCUS_TABS` decide which keys are active and what is drawn. Keys act once per press. Held arrow keys repeat everywhere. Characters and `DEL` repeat only in the address bar, because elsewhere `DEL` closes tabs or removes bookmarks.
+
+### Font and icons
+
+All text uses the font in `font.c`: 8 bytes per character, one per row, with the leftmost pixel in the top bit. Icons are extra characters, so they work inside strings, as in `GLYPH_HOME " Home"`. Characters have different widths, so measure text with `gfx_GetStringWidth()` and use `print_fit()` for text of unknown length. If you change a character's width, update `font_spacing` too.
 
 ### Active tab state
 
@@ -159,10 +168,10 @@ Changing `BrowserTab`, `BookmarkItem` or any limit in the table above changes th
 ### Add a built-in page
 
 1. Add a value to `BrowserPageType` in `browser_state.h`.
-2. In `browser_state.c`, match its address in `refresh_page_type()` and set its title in `update_title_from_url()`.
+2. In `browser_state.c`, match its address in `browser_page_type()` and set its title in `browser_title_from_url()`.
 3. If it has links, add them to `browser_get_page_link_count()` and `browser_get_page_link_url()`.
 4. In `browser_ui.c`, draw it in `draw_viewport()` and set `content_h`, which controls scrolling. Keep the drawn links in the same order as step 3, and make sure a page with links fits on one screen: `show_selected_link()` only knows the Bookmarks and History row layout.
-5. Optionally, give it a display name in `format_location()`.
+5. Optionally, give it a display name in `format_location()` and an icon in `page_glyph()`.
 
 ### Add a menu item
 
