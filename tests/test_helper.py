@@ -5,6 +5,7 @@ import os
 import re
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -99,6 +100,12 @@ with socket.create_connection(("127.0.0.1", server.server_port), timeout=5) as c
         while not re.search(rb"\r\n\r\n.", answer):
             answer += connection.recv(1000)
         assert b" 200 " in answer and b"Content-Length: " in answer
+    # NetCE leaves the page and resets the connection, which is no error.
+    problems = []
+    server.handle_error = lambda *_: problems.append(sys.exc_info()[1])
+    connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+time.sleep(0.3)
+assert not problems, problems
 assert post(server, "go=200")[:2] == (200, None)  # Too long for NetCE.
 for bad in ("", "3=a", "go=5&3=a", "go=x", "go=-1", "x=1&go=5", "3&go=5", "3=%FF&go=5", "3=\u00e9&go=5".encode(),
             "go=5&go=5", "go=123456", "1=a&" * 60 + "go=5", "3=" + "a" * 5000 + "&go=5"):

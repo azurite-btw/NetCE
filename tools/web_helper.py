@@ -227,6 +227,12 @@ class Pages:
 class Handler(BaseHTTPRequestHandler):
     timeout = 30
 
+    def handle(self):
+        try:
+            super().handle()
+        except ConnectionError:
+            pass  # NetCE left the page while the connection waited for the next image.
+
     def do_GET(self):
         start = time.monotonic()
         self.answer(start, *self.server.pages.get(self.path, self.headers.get("User-Agent", "NetCE"), self.room()))
