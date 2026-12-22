@@ -1,0 +1,4 @@
+obj/
+*.rom
+Obsidian/*/.obsidian/workspace*.json
+Obsidian/*/.trash/

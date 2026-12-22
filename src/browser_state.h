@@ -1,0 +1,119 @@
+#ifndef BROWSER_STATE_H
+#define BROWSER_STATE_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define MAX_URL_LEN      128
+#define MAX_TITLE_LEN    32
+#define MAX_HISTORY      6
+#define MAX_BOOKMARKS    10
+#define MAX_TABS         10
+#define SAVE_APPVAR_NAME "NETCESV"
+
+typedef enum {
+    PAGE_UNKNOWN = 0,
+    PAGE_NEW_TAB,
+    PAGE_BOOKMARKS,
+    PAGE_HISTORY,
+    PAGE_TIPLANET,
+    PAGE_CEMETECH,
+    PAGE_HELP
+} BrowserPageType;
+
+typedef enum {
+    FOCUS_VIEWPORT = 0,
+    FOCUS_OMNIBAR,
+    FOCUS_MENU,
+    FOCUS_TABS
+} UIFocusMode;
+
+typedef struct {
+    char title[MAX_TITLE_LEN];
+    char url[MAX_URL_LEN];
+} BookmarkItem;
+
+typedef struct {
+    char url[MAX_URL_LEN];
+    char title[MAX_TITLE_LEN];
+    char history[MAX_HISTORY][MAX_URL_LEN];
+    uint8_t history_count;
+    uint8_t history_index;
+    int16_t scroll_y;
+    uint8_t selected_link;
+} BrowserTab;
+
+typedef struct {
+    UIFocusMode focus;
+    bool needs_redraw;
+    bool home_active; /* Home is a separate view, not a tab. */
+
+    /* Active Tab Working Fields */
+    char url[MAX_URL_LEN];
+    char title[MAX_TITLE_LEN];
+    uint8_t url_length;
+    BrowserPageType page_type;
+    int16_t cursor_pos;
+    bool alpha_lock;
+
+    /* Active Tab Navigation History */
+    char history[MAX_HISTORY][MAX_URL_LEN];
+    uint8_t history_count;
+    uint8_t history_index;
+
+    /* Viewport Scroll & Link Selection */
+    int16_t scroll_y;
+    int16_t max_scroll_y;
+    uint8_t selected_link;
+
+    /* Multi-Tab State (Up to 10 Tabs) */
+    BrowserTab tabs[MAX_TABS];
+    uint8_t tab_count;
+    uint8_t active_tab;
+    uint8_t tab_selected;
+    uint8_t tab_scroll_row;
+
+    /* Universal Categorized Menu State */
+    uint8_t menu_selected;
+    bool sync_enabled;
+
+    /* Bookmarks */
+    BookmarkItem bookmarks[MAX_BOOKMARKS];
+    uint8_t bookmark_count;
+
+    /* Transient Status Toast */
+    char status_msg[40];
+    uint8_t status_timer;
+} BrowserState;
+
+void browser_state_init(BrowserState *state);
+void browser_sync_active_tab(BrowserState *state);
+void browser_refresh_url_cache(BrowserState *state);
+bool browser_new_tab(BrowserState *state, const char *url);
+void browser_switch_tab(BrowserState *state, int index);
+void browser_close_tab(BrowserState *state, int index);
+
+void browser_navigate(BrowserState *state, const char *new_url);
+bool browser_can_go_back(const BrowserState *state);
+bool browser_can_go_forward(const BrowserState *state);
+void browser_go_back(BrowserState *state);
+void browser_go_forward(BrowserState *state);
+void browser_go_home(BrowserState *state);
+void browser_refresh(BrowserState *state);
+void browser_clear_tabs(BrowserState *state);
+void browser_set_status(BrowserState *state, const char *msg);
+
+bool browser_is_bookmarked(const BrowserState *state, const char *url);
+bool browser_toggle_bookmark(BrowserState *state);
+
+void browser_scroll_by(BrowserState *state, int delta_y);
+int browser_get_page_link_count(const BrowserState *state);
+const char *browser_get_page_link_url(const BrowserState *state, int link_idx);
+
+/* TI-OS RAM Sync (fileioc AppVar) */
+bool browser_save_to_ram(BrowserState *state);
+bool browser_load_from_ram(BrowserState *state);
+bool browser_delete_ram_save(void);
+void browser_set_sync(BrowserState *state, bool enabled);
+
+#endif /* BROWSER_STATE_H */
