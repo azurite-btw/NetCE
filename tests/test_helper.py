@@ -278,7 +278,8 @@ class Site(BaseHTTPRequestHandler):
             self.send_header("Content-Type", {"/red": "image/png", "/file": "application/zip"}.get(self.path, "text/html"))
         self.end_headers()
         self.wfile.write({"/red": RED, "/images": IMAGE_SITE, "/slowpage": SLOW_SITE, "/links": LINKS, "/form": FORM_SITE.encode(), "/chat": CHAT_SITE.encode(),
-            "/structure": STRUCTURE_SITE.encode(), "/many": MANY_SITE.encode()}.get(
+            "/structure": STRUCTURE_SITE.encode(), "/many": MANY_SITE.encode(),
+            "/ads": b"Text<script src=http://doubleclick.net/a.js></script><script src=http://x.doubleclick.net/a.js></script>"}.get(
             self.path, self.path.encode() if self.path.startswith("/result") else SITE))
 
     def log_message(self, *args):
@@ -374,6 +375,8 @@ if program := chrome.find():
                 assert colors[first * 2:first * 2 + 2] == images.color(n * 6, 0, 255 - n * 6).to_bytes(2, "little"), n
         assert browser.load(base + "missing")[1] == 404
         check_input(browser, base)
+        assert "Text" in browser.load(base + "ads")[3]
+        assert [e["params"].get("blockedReason") for e in browser.events if e["method"] == "Network.loadingFailed"] == ["inspector"] * 2
         html = browser.load(base + "structure")[3]
         assert all(part in html for part in STRUCTURE), html
         order = [html.find(text) for text in ("Head", "value 5", "<HR>", "Site", "End", "Tools", "Menu")]

@@ -26,6 +26,14 @@ ENOUGH_TEXT = 1000    # if there are this many characters. With less, the page m
 PENDING_TIME = 8  # The text may stay the same this long while the page waits for an answer, as from a chatbot.
 REREAD_TIME = 2
 COMMAND_TIME = 5
+# Ads and trackers, which NetCE never shows, but which make up half of the time of some pages. No services that a page
+# may wait for, such as cookie questions and logins.
+ADS = """2mdn.net 3lift.com adform.net adnxs.com adsafeprotected.com adsrvr.org amazon-adsystem.com casalemedia.com
+chartbeat.com chartbeat.net clarity.ms criteo.com criteo.net demdex.net doubleclick.net doubleverify.com
+google-analytics.com googleadservices.com googlesyndication.com googletagmanager.com googletagservices.com hotjar.com
+indexww.com moatads.com nr-data.net openx.net outbrain.com permutive.app permutive.com pubmatic.com quantserve.com
+rubiconproject.com scorecardresearch.com sharethrough.com smartadserver.com taboola.com teads.tv""".split()
+BLOCKED = [f"*://{host}/*" for ad in ADS for host in (ad, f"*.{ad}")]
 READ_PAGE = (Path(__file__).parent / "page.js").read_text()
 
 
@@ -149,6 +157,7 @@ class Chrome:
         self.session = self.call("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
         self.call("Page.enable", self.session)
         self.call("Network.enable", self.session)
+        self.call("Network.setBlockedURLs", self.session, urls=BLOCKED)
         self.call("Emulation.setFocusEmulationEnabled", self.session, enabled=True)
         self.frame = self.call("Page.getFrameTree", self.session)["frameTree"]["frame"]["id"]
 
