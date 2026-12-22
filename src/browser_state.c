@@ -102,6 +102,7 @@ static void update_title_from_url(BrowserState *state) {
             const char *scheme = strstr(p, "://");
             if (scheme) p = scheme + 3;
             copy_str_bounded(state->title, p, MAX_TITLE_LEN);
+            if (strlen(p) >= MAX_TITLE_LEN) strcpy(state->title + MAX_TITLE_LEN - 4, "...");
             break;
         }
     }

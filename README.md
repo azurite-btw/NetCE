@@ -2,7 +2,7 @@
 
 NetCE is a browser-style interface for the TI-84 Plus CE, written in C with the CE C/C++ Toolchain. It has tabs, an address bar, bookmarks, per-tab history and optional session autosave.
 
-**It does not connect to the internet.** There is no networking code or HTML renderer. The TI-Planet, Cemetech and help pages are drawn from text built into the program. Any other address opens a placeholder page that shows only its title and URL. The Makefile's description, "Browse the Internet", describes the goal, not the current behavior.
+**It does not connect to the internet.** There is no networking code or HTML renderer. The TI-Planet, Cemetech and help pages are drawn from text built into the program. Any other address opens a placeholder page that shows only its title and URL.
 
 ## Build
 
@@ -96,6 +96,10 @@ Use `UP` and `DOWN` to select, `ENTER` to activate and `CLEAR` to close. The ite
 
 Home is a separate view, not a tab or an address. Opening an address from Home creates a new tab.
 
+## Idle exit
+
+After about 5 minutes without a key press, NetCE shows a 30-second countdown and then quits, to save the battery. Any key cancels the countdown and does nothing else. The session is saved only if autosave is on.
+
 ## Autosave
 
 Autosave is off by default. When it is on, NetCE saves tabs, tab history and bookmarks to the `NETCESV` AppVar after most changes and again on exit. If a valid save exists at startup, NetCE restores it and turns autosave on.
@@ -130,7 +134,7 @@ Autosave is off by default. When it is on, NetCE saves tabs, tab history and boo
 
 ### Main loop
 
-Each pass calls `input_update()`, which scans the keypad and changes `BrowserState`. If `needs_redraw` is set, `browser_ui_draw()` redraws the full screen to the back buffer and `gfx_SwapDraw()` shows it. The loop then waits 16 ms. Code that changes something visible must set `needs_redraw`.
+Each pass calls `input_update()`, which scans the keypad and changes `BrowserState`. If `needs_redraw` is set, `browser_ui_draw()` redraws the full screen to the back buffer and `gfx_SwapDraw()` shows it. The loop then waits 16 ms. Timers such as the idle exit and key repeat count passes of this loop, so they run slightly slower than 16 ms per count. Code that changes something visible must set `needs_redraw`.
 
 `FOCUS_VIEWPORT`, `FOCUS_OMNIBAR`, `FOCUS_MENU` and `FOCUS_TABS` decide which keys are active and what is drawn. Keys act once per press. Held arrow keys repeat, and so does `DEL` in the address bar only, because elsewhere it closes tabs or removes bookmarks.
 
@@ -165,4 +169,3 @@ Update `current_menu_count()` and `execute_menu_selection()` in `input.c`, and t
 ## Known issues
 
 - **History opened from Home is nearly empty.** It opens in a new tab, so it lists only itself.
-- **Long addresses are cut off** at the right edge of the screen.

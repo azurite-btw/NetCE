@@ -190,9 +190,13 @@ static void test_save(void) {
 uint8_t kb_Data[8];
 void kb_Scan(void) {}
 
+static bool quit;
 static void frames(int n) {
     InputEvents events;
-    while (n--) input_update(&s, &events);
+    while (n--) {
+        input_update(&s, &events);
+        quit = events.quit_requested;
+    }
 }
 static void hold(uint8_t group, uint8_t mask, int n) {
     kb_Data[group] |= mask;
@@ -269,6 +273,32 @@ static void test_remove_bookmark_key(void) {
     assert(s.bookmark_count == 0 && s.selected_link == 0);
 }
 
+static void test_idle_exit(void) {
+    fresh();
+    press(7, kb_Up);
+    press(7, kb_Down);
+    frames(16800); /* 5 minutes is 18750 frames; the warning starts at 16875. */
+    assert(s.status_timer == 0 && !quit);
+    frames(200);
+    assert(strstr(s.status_msg, "Idle: closing in") && s.status_timer > 0);
+    kb_Data[6] = kb_Clear; /* Only dismisses the warning; must not quit. */
+    frames(1);
+    assert(!quit && s.status_timer == 0);
+    kb_Data[6] = 0;
+    frames(18740);
+    assert(!quit);
+    frames(10);
+    assert(quit);
+}
+
+static void test_long_title(void) {
+    fresh();
+    browser_navigate(&s, "https://0123456789012345678901234567890"); /* 31 characters fit. */
+    assert(strcmp(s.title, "0123456789012345678901234567890") == 0);
+    browser_navigate(&s, "https://01234567890123456789012345678901");
+    assert(strcmp(s.title, "0123456789012345678901234567...") == 0);
+}
+
 int main(void) {
     test_navigation();
     test_tabs();
@@ -278,6 +308,8 @@ int main(void) {
     test_scroll_repeat();
     test_close_all_confirmation();
     test_remove_bookmark_key();
+    test_idle_exit();
+    test_long_title();
     puts("all tests passed");
     return 0;
 }

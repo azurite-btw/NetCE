@@ -6,7 +6,7 @@
 
 NAME         ?= NETCE
 ICON         ?= icon.png
-DESCRIPTION  ?= "Browse the Internet"
+DESCRIPTION  ?= "Browser-style interface"
 COMPRESSED   ?= YES
 COMPRESSED_MODE ?= auto
 LTO          ?= YES

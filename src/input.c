@@ -1,6 +1,7 @@
 #include "input.h"
 #include "config.h"
 #include <keypadc.h>
+#include <stdio.h>
 #include <string.h>
 
 typedef struct {
@@ -84,10 +85,13 @@ static const KeyMapEntry digit_keymap[] = {
 #define REPEAT_DELAY 24
 #define REPEAT_RATE  3
 #define CLEAR_CONFIRM_TIME 180
+#define IDLE_EXIT 18750 /* About 5 minutes. */
+#define IDLE_WARN (IDLE_EXIT - 1875) /* About 30 seconds before that. */
 
 static uint8_t prev_data[8];
 static uint8_t hold_time;
 static bool repeating;
+static uint16_t idle_time;
 static bool clear_armed; /* The next WINDOW press closes all tabs. */
 
 static bool key_pressed(uint8_t group, uint8_t mask) {
@@ -114,16 +118,42 @@ static void update_key_repeat(const BrowserState *state) {
     repeating = true;
 }
 
+static bool new_key(uint8_t ignored_group1_keys) {
+    for (int i = 1; i <= 7; i++) {
+        uint8_t fresh = kb_Data[i] & (uint8_t)~prev_data[i];
+        if (i == 1) fresh &= (uint8_t)~ignored_group1_keys;
+        if (fresh) return true;
+    }
+    return false;
+}
+
+/* Exits after a long time without keys, because the main loop never lets the
+ * calculator turn off. Returns true if a key only dismissed the warning. */
+static bool update_idle_exit(BrowserState *state, InputEvents *events) {
+    if (new_key(0)) {
+        bool warned = idle_time >= IDLE_WARN;
+        idle_time = 0;
+        if (warned) {
+            state->status_timer = 0;
+            state->needs_redraw = true;
+        }
+        return warned;
+    }
+    if (++idle_time >= IDLE_EXIT) {
+        events->quit_requested = true;
+    } else if (idle_time >= IDLE_WARN && (idle_time - IDLE_WARN) % 63 == 0) {
+        char msg[sizeof(state->status_msg)];
+        snprintf(msg, sizeof(msg), "Idle: closing in %ds, press any key", (IDLE_EXIT - idle_time) * 16 / 1000);
+        browser_set_status(state, msg);
+        state->status_timer = 255;
+    }
+    return false;
+}
+
 /* Any other key cancels a pending "close all tabs". */
 static void update_clear_confirmation(BrowserState *state) {
     if (!clear_armed) return;
-    bool other_key = false;
-    for (int i = 1; i <= 7; i++) {
-        uint8_t fresh = kb_Data[i] & (uint8_t)~prev_data[i];
-        if (i == 1) fresh &= (uint8_t)~kb_Window;
-        if (fresh) other_key = true;
-    }
-    if (other_key) {
+    if (new_key(kb_Window)) {
         state->status_timer = 0;
         state->needs_redraw = true;
     }
@@ -289,6 +319,7 @@ void input_update(BrowserState *state, InputEvents *events) {
         }
     }
 
+    if (update_idle_exit(state, events)) goto save_prev;
     update_key_repeat(state);
     update_clear_confirmation(state);
 

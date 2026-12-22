@@ -193,23 +193,37 @@ static void draw_mini_text(const char *str, int x, int y, uint8_t color) {
     }
 }
 
-static void draw_tab_card_placeholder(int px, int py, int pw, int ph, bool is_selected) {
-    int gw = 22;
-    int gh = 16;
-    int gx = px + (pw - gw) / 2;
-    int gy = py + (ph - gh) / 2;
-    uint8_t glyph_col = is_selected ? COL_ACCENT : COL_ICON_MUTED;
+/* Prints text, ending it with "..." if it is wider than max_w pixels. */
+static void print_fit(const char *text, int x, int y, int max_w) {
+    char buf[MAX_URL_LEN + 20];
+    if ((int)gfx_GetStringWidth(text) > max_w) {
+        int w = (int)gfx_GetStringWidth("...");
+        size_t n = 0;
+        while (text[n] && n < sizeof(buf) - 4) {
+            w += (int)gfx_GetCharWidth(text[n]);
+            if (w > max_w) break;
+            buf[n] = text[n];
+            n++;
+        }
+        strcpy(buf + n, "...");
+        text = buf;
+    }
+    gfx_PrintStringXY(text, x, y);
+}
 
-    ui_draw_rounded_card(gx, gy, gw, gh, 2, COL_BG_SECONDARY, glyph_col);
-
-    gfx_SetColor(glyph_col);
-    gfx_HorizLine(gx + 1, gy + 4, gw - 2);
-    gfx_SetPixel(gx + 3, gy + 2);
-    gfx_SetPixel(gx + 5, gy + 2);
-    gfx_SetPixel(gx + 7, gy + 2);
-
-    gfx_HorizLine(gx + 4, gy + 8,  gw - 8);
-    gfx_HorizLine(gx + 4, gy + 11, gw - 12);
+/* A full-length URL wraps to at most 5 lines, which fits the card. */
+static void draw_tab_card_url(const char *url, int x, int y, int w) {
+    char line[33];
+    size_t max_chars = (size_t)w / 5;
+    if (max_chars > sizeof(line) - 1) max_chars = sizeof(line) - 1;
+    for (; *url; y += 9) {
+        size_t n = strlen(url);
+        if (n > max_chars) n = max_chars;
+        memcpy(line, url, n);
+        line[n] = '\0';
+        draw_mini_text(line, x, y, COL_TEXT_SECONDARY);
+        url += n;
+    }
 }
 
 static void draw_vertical_scrollbar(int track_x, int track_y, int track_h,
@@ -365,6 +379,8 @@ static void draw_header(const BrowserLayout *layout, const BrowserState *state) 
     if (len == 0 && state->focus == FOCUS_OMNIBAR) {
         gfx_SetTextFGColor(COL_TEXT_SECONDARY);
         gfx_PrintStringXY("Search or type URL", text_start_x, text_y);
+    } else if (state->focus != FOCUS_OMNIBAR) {
+        print_fit(display_text, text_start_x, text_y, max_text_w);
     } else {
         gfx_PrintStringXY(visible_buf, text_start_x, text_y);
     }
@@ -495,11 +511,13 @@ static void draw_tabs_overview(const BrowserLayout *layout, const BrowserState *
 
             strncpy(title_buf, state->tabs[i].title, max_title_chars);
             title_buf[max_title_chars] = '\0';
+            if ((int)strlen(state->tabs[i].title) > max_title_chars && max_title_chars > 3)
+                strcpy(title_buf + max_title_chars - 3, "...");
 
             draw_mini_text(title_buf, cx + 6, cy + (header_h - 5) / 2, hdr_text);
             draw_mini_text(num_buf, cx + card_w - 5 - num_w, cy + (header_h - 5) / 2, hdr_text);
 
-            draw_tab_card_placeholder(cx + 2, cy + header_h + 1, card_w - 4, card_h - header_h - 3, is_selected);
+            draw_tab_card_url(state->tabs[i].url, cx + 6, cy + header_h + 6, card_w - 12);
         }
     }
 
@@ -514,10 +532,10 @@ static void draw_link_pill(int x, int y, int w, const char *label, const char *u
 
     gfx_SetTextFGColor(selected ? COL_ACCENT : COL_TEXT_PRIMARY);
     gfx_SetTextBGColor(fill);
-    gfx_PrintStringXY(label, x + 8, y + 4);
+    print_fit(label, x + 8, y + 4, w - 16);
 
     gfx_SetTextFGColor(COL_TEXT_SECONDARY);
-    gfx_PrintStringXY(url, x + 8, y + 13);
+    print_fit(url, x + 8, y + 13, w - 16);
 }
 
 static void draw_viewport(const BrowserLayout *layout, BrowserState *state) {
@@ -548,6 +566,10 @@ static void draw_viewport(const BrowserLayout *layout, BrowserState *state) {
     if (state->home_active) {
         int center_y = vy + (layout->viewport.h / 2);
         logo_draw_wordmark(SCREEN_WIDTH / 2, center_y);
+        const char *hint = "UP: address    MODE: menu";
+        gfx_SetTextFGColor(COL_TEXT_SECONDARY);
+        gfx_SetTextBGColor(COL_BG_OVERVIEW);
+        gfx_PrintStringXY(hint, (SCREEN_WIDTH - (int)gfx_GetStringWidth(hint)) / 2, center_y + 28);
         state->max_scroll_y = 0;
     } else if (state->page_type == PAGE_NEW_TAB) {
         /* New tabs intentionally start as a blank page. */
@@ -660,7 +682,7 @@ static void draw_viewport(const BrowserLayout *layout, BrowserState *state) {
     } else {
         gfx_SetTextFGColor(COL_TEXT_PRIMARY);
         gfx_SetTextBGColor(COL_BG_PRIMARY);
-        gfx_PrintStringXY(state->title, content_x, y);
+        print_fit(state->title, content_x, y, content_w);
 
         gfx_SetColor(COL_BORDER);
         gfx_HorizLine(content_x, y + 12, content_w);
@@ -668,7 +690,7 @@ static void draw_viewport(const BrowserLayout *layout, BrowserState *state) {
         gfx_SetTextFGColor(COL_TEXT_SECONDARY);
         gfx_PrintStringXY("Address:", content_x, y + 20);
         gfx_SetTextFGColor(COL_ACCENT);
-        gfx_PrintStringXY(state->url, content_x, y + 30);
+        print_fit(state->url, content_x, y + 30, content_w);
 
         content_h = 48;
     }
