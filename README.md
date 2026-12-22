@@ -151,7 +151,7 @@ Autosave is off by default. When it is on, NetCE saves tabs, tab history and boo
 
 ### Main loop
 
-Each pass calls `input_update()`, which scans the keypad and changes `BrowserState`. If `needs_redraw` is set, `browser_ui_draw()` redraws the full screen to the back buffer and `gfx_SwapDraw()` shows it. The loop then waits 16 ms. Timers such as the idle exit and key repeat count passes of this loop, so they run slightly slower than 16 ms per count. Code that changes something visible must set `needs_redraw`.
+Each pass calls `input_update()`, which scans the keypad and changes `BrowserState`. If `needs_redraw` is set, `browser_ui_draw()` redraws the full screen to the back buffer and `gfx_SwapDraw()` shows it. While an address is being edited, it redraws only the header, so typing stays fast; anything else that changes in that mode needs a full redraw, as messages already get. The loop then waits 16 ms. Timers such as the idle exit and key repeat count passes of this loop, so they run slightly slower than 16 ms per count. Code that changes something visible must set `needs_redraw`.
 
 `FOCUS_VIEWPORT`, `FOCUS_OMNIBAR`, `FOCUS_MENU`, `FOCUS_TABS` and `FOCUS_THEMES` decide which keys are active and what is drawn. Keys act once per press. Held arrow keys repeat everywhere. Characters and `DEL` repeat only in the address bar, because elsewhere `DEL` closes tabs or removes bookmarks.
 

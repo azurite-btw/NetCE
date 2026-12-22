@@ -445,16 +445,6 @@ static void draw_viewport(const BrowserLayout *layout, BrowserState *state) {
         return;
     }
 
-    /* Keep the centered logo visible while the address bar is being edited. */
-    if (state->focus == FOCUS_OMNIBAR) {
-        if (state->home_active) {
-            int center_y = layout->viewport.y + (layout->viewport.h / 2);
-            logo_draw_wordmark(SCREEN_WIDTH / 2, center_y);
-        }
-        state->max_scroll_y = 0;
-        return;
-    }
-
     int vy = layout->viewport.y;
     int y = vy + 8 - state->scroll_y;
     int list_y = vy + LIST_TOP - state->scroll_y;
@@ -641,6 +631,20 @@ static void draw_theme_selector(const BrowserLayout *layout, const BrowserState 
 }
 
 void browser_ui_draw(const BrowserLayout *layout, BrowserState *state) {
+    /* Typing changes only the address bar, so redraw just the header and keep the page.
+     * Messages are drawn over the page, so they need a full redraw. */
+    static uint8_t header_draws;
+    if (state->focus == FOCUS_OMNIBAR && state->status_timer == 0) {
+        if (header_draws == 1) gfx_BlitScreen(); /* The back buffer still holds an older page. */
+        if (header_draws < 2) header_draws++;
+        if (header_draws > 1) {
+            draw_header(layout, state);
+            return;
+        }
+    } else {
+        header_draws = 0;
+    }
+
     themes_apply(state->theme);
     draw_viewport(layout, state);
     draw_header(layout, state);
