@@ -141,6 +141,7 @@ static void draw_edit_bar(BrowserState *state) {
         x = font_print(text + i, 1, x, BAR_Y + 4,
                        edge == 0 ? COL_FADE_FAR : edge == 1 ? COL_FADE_NEAR : COL_TEXT_PRIMARY);
     }
+    if (state->blink_time & CURSOR_BLINK) return;
     gfx_SetColor(COL_ACCENT);
     gfx_VertLine(text_x + font_width(text, state->cursor_pos - first) - 1, BAR_Y + 3, BAR_H - 6);
 }
@@ -415,19 +416,21 @@ static void draw_tabs(const BrowserState *state) {
 
 /* --- Menu and theme selector --- */
 
-static void draw_dropdown_item(const char *label, int y, bool selected) {
-    if (selected) draw_surface(DROPDOWN_X + 4, y, DROPDOWN_W - 8, DROPDOWN_ROW, true);
-    print(label, DROPDOWN_X + 12, y + 4, COL_TEXT_PRIMARY);
-}
-
 static int dropdown_h; /* How far it has unrolled. 0 when closed. */
+static bool dropdown_moving;
 
-/* Draws the box and limits what follows to it. */
-static void draw_dropdown(int h) {
+/* Draws the box and the highlight, which glides to selected_y, and limits what follows to the box. */
+static void draw_dropdown(int h, int selected_y) {
+    static int highlight_y;
+    if (dropdown_h == 0) highlight_y = selected_y;
+    int distance = selected_y - highlight_y;
+    highlight_y += distance / 2 + (distance > 0) - (distance < 0);
     dropdown_h += (h - dropdown_h) / 2 + 8;
     if (dropdown_h > h) dropdown_h = h;
     draw_card(DROPDOWN_X, DROPDOWN_Y, DROPDOWN_W, dropdown_h, COL_BG_SECONDARY, COL_BORDER);
     font_set_clip(DROPDOWN_Y, (uint8_t)(DROPDOWN_Y + dropdown_h - 2));
+    draw_surface(DROPDOWN_X + 4, highlight_y, DROPDOWN_W - 8, DROPDOWN_ROW, true);
+    dropdown_moving = dropdown_h != h || highlight_y != selected_y;
 }
 
 static void draw_menu(const BrowserState *state) {
@@ -436,8 +439,8 @@ static void draw_menu(const BrowserState *state) {
         browser_is_bookmarked(state, state->tab->url) ? "Remove bookmark" : "Bookmark page", "History"
     };
     int y = DROPDOWN_Y + 4;
-    int row = 0;
-    draw_dropdown(state->home_active ? 116 : 132);
+    int selected = state->menu_selected;
+    draw_dropdown(state->home_active ? 116 : 132, y + 12 + selected * DROPDOWN_ROW + (selected < 2 ? 0 : 16));
     for (int i = 0; i < 6; i++) {
         if (i == 4 && state->home_active) continue;
         if (i == 0 || i == 2) {
@@ -445,18 +448,18 @@ static void draw_menu(const BrowserState *state) {
             print(i == 0 ? "Settings" : "Browser", DROPDOWN_X + 12, y + 2, COL_TEXT_SECONDARY);
             y += 12;
         }
-        draw_dropdown_item(labels[i], y, row++ == state->menu_selected);
+        print(labels[i], DROPDOWN_X + 12, y + 4, COL_TEXT_PRIMARY);
         y += DROPDOWN_ROW;
     }
 }
 
 static void draw_theme_selector(const BrowserState *state) {
     int y = DROPDOWN_Y;
-    draw_dropdown(20 + THEME_COUNT * DROPDOWN_ROW);
+    draw_dropdown(20 + THEME_COUNT * DROPDOWN_ROW, y + 16 + state->theme * DROPDOWN_ROW);
     print("Theme", DROPDOWN_X + 12, y + 6, COL_TEXT_SECONDARY);
     y += 16;
     for (int i = 0; i < THEME_COUNT; i++, y += DROPDOWN_ROW) {
-        draw_dropdown_item(theme_names[i], y, i == state->theme);
+        print(theme_names[i], DROPDOWN_X + 12, y + 4, COL_TEXT_PRIMARY);
         /* Page color with a text and an accent square on it. */
         const int x = DROPDOWN_X + DROPDOWN_W - 28;
         uint8_t swatch = (uint8_t)(COL_SWATCHES + i * 3);
@@ -490,10 +493,9 @@ void browser_ui_draw(BrowserState *state) {
 
     if (state->page_changed) draw_navbar(state);
     draw_header(state);
-    int previous_h = dropdown_h;
     if (state->focus == FOCUS_MENU) draw_menu(state);
     else if (state->focus == FOCUS_THEMES) draw_theme_selector(state);
-    else dropdown_h = 0;
+    else dropdown_h = dropdown_moving = 0;
     font_set_clip(0, SCREEN_HEIGHT);
 
     same_page = !state->page_changed;
@@ -501,7 +503,7 @@ void browser_ui_draw(BrowserState *state) {
     drawn_link[1] = selected;
     state->page_changed = false;
     /* Keep drawing until the animations end. */
-    state->needs_redraw = state->loading_w > 0 || (dropdown_h > 0 && dropdown_h != previous_h);
+    state->needs_redraw = state->loading_w > 0 || dropdown_moving;
 }
 
 void browser_ui_draw_message(const char *message) {

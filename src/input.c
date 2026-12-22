@@ -104,6 +104,7 @@ static void set_focus(BrowserState *state, UIFocusMode focus) {
 static void focus_omnibar(BrowserState *state) {
     set_focus(state, FOCUS_OMNIBAR);
     state->edit_scroll = 0;
+    state->blink_time = 0;
     state->status_timer = 0; /* Messages cover the address bar. */
     strcpy(state->edit_url, state->tab->url);
     state->cursor_pos = (uint8_t)strlen(state->edit_url);
@@ -145,7 +146,11 @@ static void type_char(BrowserState *state) {
 }
 
 static void update_omnibar(BrowserState *state) {
-    if (!new_key(0)) return;
+    if (!new_key(0)) {
+        if (++state->blink_time % CURSOR_BLINK == 0) state->needs_redraw = true;
+        return;
+    }
+    state->blink_time = 0;
     state->needs_redraw = true;
     char *cursor = &state->edit_url[state->cursor_pos];
     if (key_pressed(6, kb_Clear)) { /* Erases the text first, then cancels. */

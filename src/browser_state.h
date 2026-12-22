@@ -9,6 +9,7 @@
 #define MAX_HISTORY      6
 #define MAX_BOOKMARKS    10
 #define MAX_TABS         10
+#define CURSOR_BLINK     32 /* A power of 2. */
 #define SAVE_APPVAR_NAME "NETCESV"
 #define TEMP_APPVAR_NAME "NETCETMP"
 #define SETTINGS_APPVAR_NAME "NETCESET"
@@ -74,6 +75,7 @@ typedef struct {
     uint8_t cursor_pos;
     uint8_t edit_scroll; /* First visible character. Updated when drawn, because it depends on text width. */
     bool alpha_lock;
+    uint8_t blink_time; /* Loop passes since the last key. The cursor is hidden while the CURSOR_BLINK bit is set. */
 
     uint8_t menu_selected;
     bool sync_enabled;

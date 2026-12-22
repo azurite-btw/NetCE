@@ -514,9 +514,19 @@ static void test_theme_contrast(void) {
     assert(ok);
 }
 
+static void test_fade_out(void) {
+    while (themes_fade(3)) {}
+    assert(gfx_palette[COL_BG_PRIMARY] != 0);
+    int steps = 0;
+    while (themes_fade(THEME_BLACK)) steps++;
+    assert(steps == 24);
+    for (int i = 0; i < COL_COUNT; i++) assert(gfx_palette[i] == 0);
+}
+
 int main(void) {
     test_theme_selector();
     test_theme_contrast();
+    test_fade_out();
     test_navigation();
     test_tabs();
     test_bookmarks();

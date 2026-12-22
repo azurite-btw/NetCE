@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #define THEME_COUNT 8
+#define THEME_BLACK THEME_COUNT /* Only for themes_fade(), before exiting. */
 
 extern const char *const theme_names[THEME_COUNT];
 

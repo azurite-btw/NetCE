@@ -30,7 +30,9 @@ int main(void) {
     else if (!browser_save(&state)) message = "Session not saved: Low RAM";
     browser_ui_draw_message(message);
     gfx_SwapDraw();
-    delay(2000);
+    while (themes_fade(state.theme)) {} /* Quitting may have interrupted a fade. */
+    delay(1600);
+    while (themes_fade(THEME_BLACK)) {}
 
     /* Do not pass the key that quit on to the OS. */
     for (int wait = 0; wait < 50 && kb_AnyKey(); wait++) delay(10);

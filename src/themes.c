@@ -22,7 +22,7 @@ const char *const theme_names[THEME_COUNT] = {
 };
 
 /* Official palettes, except where a color was changed to pass the contrast test. */
-static const uint16_t palettes[THEME_COUNT][COL_COUNT] = {
+static const uint16_t palettes[THEME_COUNT + 1][COL_COUNT] = { /* The last one is THEME_BLACK. */
     /*    chrome    page      surface   raised    text      dim       border    accent    muted */
     THEME(0x11111b, 0x1e1e2e, 0x313244, 0x45475a, 0xcdd6f4, 0xa6adc8, 0x6c7086, 0xcba6f7, 0x7f849c),
     THEME(0xe6e9ef, 0xeff1f5, 0xdce0e8, 0xccd0da, 0x4c4f69, 0x5c5f77, 0x9ca0b0, 0x8434ea, 0x6c6f85),
@@ -66,10 +66,10 @@ static void wait_for_refresh(void) {
 
 bool themes_fade(uint8_t theme) {
     static uint16_t from[COL_COUNT]; /* Black at first. */
-    static uint8_t target = THEME_COUNT;
+    static uint8_t target = THEME_BLACK;
     static uint8_t weight;
     if (theme != target) {
-        if (target != THEME_COUNT)
+        if (target != THEME_BLACK)
             for (int i = 0; i < COL_COUNT; i++) from[i] = gfx_palette[i];
         target = theme;
         weight = 0;
