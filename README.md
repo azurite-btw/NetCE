@@ -124,7 +124,7 @@ Autosave is off by default. When it is on, NetCE saves tabs, tab history and boo
 | `browser_ui.c` | All screen drawing, including built-in page content |
 | `layout.c` | Screen rectangles for the header, viewport and bottom bar |
 | `themes.c` | The 16-entry color palette |
-| `icons.c`, `logo.c` | Icons and the Home wordmark |
+| `logo.c` | The Home wordmark |
 | `config.h` | Screen dimensions, spacing and palette indices |
 
 ### Main loop
@@ -137,7 +137,7 @@ Each pass calls `input_update()`, which scans the keypad and changes `BrowserSta
 
 `BrowserState` holds a working copy of the active tab (`url`, `title`, `history`, `scroll_y` and so on) alongside the stored `tabs[]` array. `browser_sync_active_tab()` writes the working copy back to `tabs[]`. The static `load_active_tab()` does the reverse.
 
-After changing `state->url`, call `browser_refresh_url_cache()`. It updates `url_length` and `page_type`.
+The address bar edits a separate buffer, `edit_url`. `url` changes only when the address is submitted, so canceling needs no cleanup. After changing `url` in `browser_state.c`, call `refresh_page_type()`.
 
 ### Save format
 
@@ -150,7 +150,7 @@ Changing `BrowserTab`, `BookmarkItem` or any limit in the table above changes th
 ### Add a built-in page
 
 1. Add a value to `BrowserPageType` in `browser_state.h`.
-2. In `browser_state.c`, match its address in `browser_refresh_url_cache()` and set its title in `update_title_from_url()`.
+2. In `browser_state.c`, match its address in `refresh_page_type()` and set its title in `update_title_from_url()`.
 3. If it has links, add them to `browser_get_page_link_count()` and `browser_get_page_link_url()`.
 4. In `browser_ui.c`, draw it in `draw_viewport()` and set `content_h`, which controls scrolling. Keep the drawn links in the same order as step 3.
 5. Optionally, give it a display name in `format_location()`.
@@ -161,11 +161,6 @@ Update `current_menu_count()` and `execute_menu_selection()` in `input.c`, and t
 
 ## Known issues
 
-These come from reading the code and have not been reproduced on a calculator.
-
-- **Unsubmitted address text can stick.** Pressing `MODE` while editing, then `CLEAR`, leaves the typed text as the current address without navigating. Submitting an empty address blanks the current page. Canceling an edit on Home with no tabs open also keeps the typed text.
-- **Hidden links on Home.** If tabs are open, canceling an address edit on Home, or closing the menu there with `MODE`, loads the active tab's address behind Home. `ENTER` can then open a link that is not visible.
-- **Full bookmark list fails silently.** Adding an 11th bookmark does nothing and shows no message.
-- **Some messages are not shown.** Status messages are not drawn in the tab overview or while editing an address.
+- **A failed autosave loses the previous save.** NetCE overwrites the AppVar in place and shows a message if that fails. Keeping the old copy until the new one is written would need about 11 KB more free RAM.
 - **History opened from Home is nearly empty.** It opens in a new tab, so it lists only itself.
-- **Failed autosaves are not reported.** Only turning autosave on checks the result. Later saves, including the one on exit, ignore errors.
+- **Long addresses are cut off** at the right edge of the screen.

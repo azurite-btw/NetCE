@@ -31,16 +31,6 @@ static void draw_glyph(int x, int y, const uint8_t rows[7], uint8_t color) {
     }
 }
 
-void logo_draw_icon16(int x, int y) {
-    /* Simple browser-globe mark, legible at calculator icon scale. */
-    gfx_SetColor(COL_ACCENT);
-    gfx_Circle(x + 8, y + 8, 7);
-    gfx_VertLine(x + 8, y + 2, 13);
-    gfx_HorizLine(x + 2, y + 8, 13);
-    gfx_Line(x + 4, y + 3, x + 6, y + 13);
-    gfx_Line(x + 12, y + 3, x + 10, y + 13);
-}
-
 void logo_draw_wordmark(int cx, int cy) {
     const int scale = 4;
     const int advance = 23;

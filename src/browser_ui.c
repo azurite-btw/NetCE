@@ -1,6 +1,5 @@
 #include "browser_ui.h"
 #include "config.h"
-#include "icons.h"
 #include "logo.h"
 #include <graphx.h>
 #include <stdio.h>
@@ -295,9 +294,11 @@ static void draw_header(const BrowserLayout *layout, const BrowserState *state) 
                          UI_CORNER_RADIUS, menu_fill,
                          menu_focused ? COL_ACCENT : COL_BORDER);
 
-    icons_draw(ICON_MENU, layout->menu_btn.x, layout->menu_btn.y,
-               layout->menu_btn.w, layout->menu_btn.h,
-               menu_focused ? COL_ACCENT : COL_ICON_DEFAULT);
+    /* Three 2x2 dots, centered as a vertical column. */
+    int dot_x = layout->menu_btn.x + layout->menu_btn.w / 2 - 1;
+    int dot_y = layout->menu_btn.y + layout->menu_btn.h / 2 - 5;
+    gfx_SetColor(menu_focused ? COL_ACCENT : COL_ICON_DEFAULT);
+    for (int i = 0; i < 3; i++) gfx_FillRectangle(dot_x, dot_y + i * 4, 2, 2);
 
     bool omni_focused = (state->focus == FOCUS_OMNIBAR);
     uint8_t omni_fill = omni_focused ? COL_BG_ELEVATED : COL_BG_SECONDARY;
@@ -337,7 +338,7 @@ static void draw_header(const BrowserLayout *layout, const BrowserState *state) 
     if (max_chars < 1) max_chars = 1;
 
     char location_buf[MAX_URL_LEN + 16];
-    const char *display_text = state->url;
+    const char *display_text = state->edit_url;
     if (state->focus != FOCUS_OMNIBAR) {
         format_location(state, location_buf, sizeof(location_buf));
         display_text = location_buf;
@@ -675,7 +676,9 @@ static void draw_viewport(const BrowserLayout *layout, BrowserState *state) {
                                 layout->viewport.h, layout->viewport.h + state->max_scroll_y,
                                 state->scroll_y);
     }
+}
 
+static void draw_status_toast(const BrowserLayout *layout, const BrowserState *state) {
     if (state->status_timer > 0 && state->status_msg[0] != '\0') {
         int msg_w = gfx_GetStringWidth(state->status_msg) + 16;
         int toast_x = (SCREEN_WIDTH - msg_w) / 2;
@@ -743,6 +746,7 @@ static void draw_menu_dropdown(const BrowserLayout *layout, const BrowserState *
 
 void browser_ui_draw(const BrowserLayout *layout, BrowserState *state) {
     draw_viewport(layout, state);
+    draw_status_toast(layout, state);
     draw_header(layout, state);
     draw_navbar(layout, state);
     draw_menu_dropdown(layout, state);

@@ -13,11 +13,10 @@
 #include "browser_ui.h"
 #include "logo.h"
 
-static void draw_fullscreen_exit(void) {
+static void draw_fullscreen_exit(const char *message) {
     /* Minimal full-screen closing view: one centered message, no progress UI. */
     gfx_FillScreen(COL_BG_PRIMARY);
 
-    const char *message = "NetCE is closing...";
     const int base_font_height = 8; /* GraphX default font height in pixels. */
 
     /* Keep the default 1x text scale. gfx_GetStringWidth() is used directly
@@ -47,6 +46,8 @@ int main(void) {
 
     gfx_Begin();
     gfx_SetDrawBuffer();
+    /* Text is unclipped by default: long URLs and scrolled rows would write outside the buffer. */
+    gfx_SetTextConfig(gfx_text_clip);
 
     themes_init();
     layout_init(layout);
@@ -80,14 +81,15 @@ int main(void) {
         delay(16);
     }
 
-    /* Save or clear the session silently, then show the closing message. */
+    /* Save or clear the session, then show the closing message. */
+    const char *message = "NetCE is closing...";
     if (state->sync_enabled) {
-        (void)browser_save_to_ram(state);
+        if (!browser_save_to_ram(state)) message = "Session not saved: Low RAM";
     } else {
         (void)browser_delete_ram_save();
     }
 
-    draw_fullscreen_exit();
+    draw_fullscreen_exit(message);
     gfx_SwapDraw();
 
     /* Release runtime state while the closing message remains on screen. */

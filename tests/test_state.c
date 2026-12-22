@@ -9,11 +9,13 @@
 /* One in-memory AppVar. */
 static uint8_t file[16384];
 static size_t file_len, file_pos;
-static bool file_exists;
+static bool file_exists, disk_full;
+static int save_count;
 
 uint8_t ti_Open(const char *name, const char *mode) {
     assert(strcmp(name, SAVE_APPVAR_NAME) == 0);
     if (mode[0] == 'w') {
+        save_count++;
         file_exists = true;
         file_len = 0;
     }
@@ -23,7 +25,7 @@ uint8_t ti_Open(const char *name, const char *mode) {
 int ti_Close(uint8_t handle) { return handle; }
 size_t ti_Write(const void *data, size_t size, size_t count, uint8_t handle) {
     (void)handle;
-    if (file_pos + size * count > sizeof(file)) return 0;
+    if (disk_full || file_pos + size * count > sizeof(file)) return 0;
     memcpy(file + file_pos, data, size * count);
     file_len = file_pos += size * count;
     return count;
@@ -87,6 +89,14 @@ static void test_tabs(void) {
     assert(s.active_tab == 4 && strcmp(s.url, "tab6") == 0);
     while (s.tab_count) browser_close_tab(&s, 0);
     assert(s.home_active);
+
+    /* Closing a tab from Home must not load another tab's links behind Home. */
+    browser_new_tab(&s, "https://tiplanet.org");
+    browser_new_tab(&s, "about:help");
+    browser_go_home(&s);
+    browser_close_tab(&s, 1);
+    assert(s.home_active && s.tab_count == 1 && s.url[0] == '\0');
+    assert(browser_get_page_link_count(&s) == 0);
 }
 
 static void test_bookmarks(void) {
@@ -101,6 +111,8 @@ static void test_bookmarks(void) {
         browser_toggle_bookmark(&s);
     }
     assert(s.bookmark_count == MAX_BOOKMARKS);
+    assert(!browser_is_bookmarked(&s, s.url));
+    assert(strstr(s.status_msg, "Max 10 bookmarks"));
 }
 
 static void test_save(void) {
@@ -114,6 +126,15 @@ static void test_save(void) {
     browser_state_init(&s);
     assert(s.sync_enabled && s.tab_count == 2 && s.active_tab == 1);
     assert(s.page_type == PAGE_HELP);
+
+    save_count = 0;
+    browser_new_tab(&s, "x");
+    assert(save_count == 1);
+    disk_full = true;
+    browser_navigate(&s, "y");
+    assert(strstr(s.status_msg, "Autosave failed") && strcmp(s.url, "y") == 0);
+    disk_full = false;
+    browser_navigate(&s, "z");
 
     file_len--; /* A truncated save must be rejected. */
     browser_state_init(&s);

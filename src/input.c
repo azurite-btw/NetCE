@@ -3,8 +3,6 @@
 #include <keypadc.h>
 #include <string.h>
 
-#define MENU_ITEM_COUNT 6
-
 typedef struct {
     uint8_t group;
     uint8_t mask;
@@ -90,18 +88,9 @@ static bool key_pressed(uint8_t group, uint8_t mask) {
 
 static void focus_omnibar(BrowserState *state) {
     state->focus = FOCUS_OMNIBAR;
-    state->cursor_pos = (int16_t)state->url_length;
+    strcpy(state->edit_url, state->url); /* Same size, and url is always terminated. */
+    state->cursor_pos = (int16_t)strlen(state->edit_url);
     state->needs_redraw = true;
-}
-
-static void restore_active_tab_url(BrowserState *state) {
-    if (state->active_tab < state->tab_count) {
-        size_t max_len = sizeof(state->url) - 1;
-        strncpy(state->url, state->tabs[state->active_tab].url, max_len);
-        state->url[max_len] = '\0';
-        browser_refresh_url_cache(state);
-        state->cursor_pos = (int16_t)state->url_length;
-    }
 }
 
 static void clamp_and_scroll_viewport(BrowserState *state, int delta) {
@@ -115,32 +104,30 @@ static void clamp_and_scroll_viewport(BrowserState *state, int delta) {
 }
 
 static void insert_char(BrowserState *state, char c) {
-    size_t len = state->url_length;
+    size_t len = strlen(state->edit_url);
     if (len >= MAX_URL_LEN - 1) return;
 
     if (state->cursor_pos < 0) state->cursor_pos = 0;
     if ((size_t)state->cursor_pos > len) state->cursor_pos = (int16_t)len;
 
     for (size_t i = len + 1; i > (size_t)state->cursor_pos; i--) {
-        state->url[i] = state->url[i - 1];
+        state->edit_url[i] = state->edit_url[i - 1];
     }
-    state->url[state->cursor_pos] = c;
+    state->edit_url[state->cursor_pos] = c;
     state->cursor_pos++;
-    browser_refresh_url_cache(state);
     state->needs_redraw = true;
 }
 
 static void delete_char(BrowserState *state) {
-    size_t len = state->url_length;
+    size_t len = strlen(state->edit_url);
     if (state->cursor_pos <= 0 || len == 0) return;
 
     if ((size_t)state->cursor_pos > len) state->cursor_pos = (int16_t)len;
 
     for (size_t i = (size_t)state->cursor_pos - 1; i < len; i++) {
-        state->url[i] = state->url[i + 1];
+        state->edit_url[i] = state->edit_url[i + 1];
     }
     state->cursor_pos--;
-    browser_refresh_url_cache(state);
     state->needs_redraw = true;
 }
 
@@ -249,7 +236,6 @@ void input_update(BrowserState *state, InputEvents *events) {
     /* Keycode 22: MODE toggles the Universal 3-Dot Menu from any screen */
     if (key_pressed(1, kb_Mode)) {
         if (state->focus == FOCUS_MENU) {
-            restore_active_tab_url(state);
             state->focus = FOCUS_VIEWPORT;
         } else {
             if (state->menu_selected >= current_menu_count(state))
@@ -265,7 +251,6 @@ void input_update(BrowserState *state, InputEvents *events) {
         if (state->focus == FOCUS_TABS) {
             leave_tabs_overview(state);
         } else {
-            restore_active_tab_url(state);
             state->tab_selected = (state->tab_count > 0) ? state->active_tab : 0;
             ensure_tab_visible(state);
             state->focus = FOCUS_TABS;
@@ -277,7 +262,6 @@ void input_update(BrowserState *state, InputEvents *events) {
     /* LINK key (blue label above X,T,theta,n) toggles the Omni Bar. */
     if (key_pressed(3, kb_GraphVar)) {
         if (state->focus == FOCUS_OMNIBAR) {
-            restore_active_tab_url(state);
             state->focus = FOCUS_VIEWPORT;
         } else if (state->focus == FOCUS_VIEWPORT) {
             focus_omnibar(state);
@@ -290,12 +274,10 @@ void input_update(BrowserState *state, InputEvents *events) {
     if (state->focus == FOCUS_OMNIBAR) {
         /* Keycode 45: CLEAR clears text first, or cancels editing */
         if (key_pressed(6, kb_Clear)) {
-            if (state->url[0] != '\0') {
-                state->url[0] = '\0';
+            if (state->edit_url[0] != '\0') {
+                state->edit_url[0] = '\0';
                 state->cursor_pos = 0;
-                browser_refresh_url_cache(state);
             } else {
-                restore_active_tab_url(state);
                 state->focus = FOCUS_VIEWPORT;
             }
             state->needs_redraw = true;
@@ -304,7 +286,7 @@ void input_update(BrowserState *state, InputEvents *events) {
 
         /* Keycode 105 (ENTER) or Keycode 33 (STAT): Submit search / URL */
         if (key_pressed(6, kb_Enter) || key_pressed(4, kb_Stat)) {
-            browser_navigate(state, state->url);
+            browser_navigate(state, state->edit_url);
             state->focus = FOCUS_VIEWPORT;
             state->needs_redraw = true;
             goto save_prev;
@@ -322,7 +304,7 @@ void input_update(BrowserState *state, InputEvents *events) {
             state->needs_redraw = true;
             goto save_prev;
         }
-        if (key_pressed(7, kb_Right) && (size_t)state->cursor_pos < state->url_length) {
+        if (key_pressed(7, kb_Right) && (size_t)state->cursor_pos < strlen(state->edit_url)) {
             state->cursor_pos++;
             state->needs_redraw = true;
             goto save_prev;
@@ -330,7 +312,6 @@ void input_update(BrowserState *state, InputEvents *events) {
 
         /* Keycode 34: DOWN exits Omni Bar back to viewport */
         if (key_pressed(7, kb_Down)) {
-            restore_active_tab_url(state);
             state->focus = FOCUS_VIEWPORT;
             state->needs_redraw = true;
             goto save_prev;
@@ -419,22 +400,8 @@ void input_update(BrowserState *state, InputEvents *events) {
         }
         /* Keycode 15 (GRAPH / F5) or Keycode 95 (+): Add new tab and stay in overview */
         if (key_pressed(1, kb_Graph) || key_pressed(6, kb_Add)) {
-            if (state->tab_count < MAX_TABS) {
-                uint8_t prev_active = state->active_tab;
-                if (browser_new_tab(state, "netce://newtab")) {
-                    uint8_t new_index = state->active_tab;
-                    if (prev_active < new_index) {
-                        browser_switch_tab(state, prev_active);
-                    }
-                    state->tab_selected = new_index;
-                }
-                ensure_tab_visible(state);
-                state->focus = FOCUS_TABS;
-                state->needs_redraw = true;
-            } else {
-                browser_set_status(state, "Max 10 tabs open");
-                state->needs_redraw = true;
-            }
+            browser_new_tab(state, "netce://newtab");
+            ensure_tab_visible(state);
             goto save_prev;
         }
         /* Keycode 11 (Y= / F1) or Keycode 23 (DEL): Close selected tab */

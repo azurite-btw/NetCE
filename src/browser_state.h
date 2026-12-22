@@ -52,8 +52,10 @@ typedef struct {
     /* Active Tab Working Fields */
     char url[MAX_URL_LEN];
     char title[MAX_TITLE_LEN];
-    uint8_t url_length;
     BrowserPageType page_type;
+
+    /* Address Bar Edit Buffer (url changes only on submit) */
+    char edit_url[MAX_URL_LEN];
     int16_t cursor_pos;
     bool alpha_lock;
 
@@ -89,7 +91,6 @@ typedef struct {
 
 void browser_state_init(BrowserState *state);
 void browser_sync_active_tab(BrowserState *state);
-void browser_refresh_url_cache(BrowserState *state);
 bool browser_new_tab(BrowserState *state, const char *url);
 void browser_switch_tab(BrowserState *state, int index);
 void browser_close_tab(BrowserState *state, int index);

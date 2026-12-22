@@ -56,10 +56,7 @@ static void copy_str_bounded(char *dst, const char *src, size_t dst_size) {
     dst[dst_size - 1] = '\0';
 }
 
-void browser_refresh_url_cache(BrowserState *state) {
-    state->url[MAX_URL_LEN - 1] = '\0';
-    state->url_length = (uint8_t)strlen(state->url);
-
+static void refresh_page_type(BrowserState *state) {
     if (state->url[0] == '\0' ||
         strcmp(state->url, "home://start") == 0 ||
         strcmp(state->url, "netce://newtab") == 0) {
@@ -133,7 +130,7 @@ static void load_active_tab(BrowserState *state) {
     const BrowserTab *tab = &state->tabs[state->active_tab];
     copy_str_bounded(state->url, tab->url, MAX_URL_LEN);
     copy_str_bounded(state->title, tab->title, MAX_TITLE_LEN);
-    browser_refresh_url_cache(state);
+    refresh_page_type(state);
     update_title_from_url(state);
     uint8_t count = tab->history_count;
     if (count > MAX_HISTORY) count = MAX_HISTORY;
@@ -147,7 +144,6 @@ static void load_active_tab(BrowserState *state) {
     for (uint8_t i = 0; i < count; i++) {
         copy_str_bounded(state->history[i], tab->history[i], MAX_URL_LEN);
     }
-    state->cursor_pos = (int16_t)state->url_length;
     state->needs_redraw = true;
 }
 
@@ -198,8 +194,13 @@ void browser_state_init(BrowserState *state) {
     state->tab_scroll_row = 0;
     state->url[0] = '\0';
     copy_str_bounded(state->title, "Home", MAX_TITLE_LEN);
-    browser_refresh_url_cache(state);
+    refresh_page_type(state);
     init_default_bookmarks(state);
+}
+
+static void autosave(BrowserState *state) {
+    if (state->sync_enabled && !browser_save_to_ram(state))
+        browser_set_status(state, "Autosave failed: Low RAM");
 }
 
 bool browser_new_tab(BrowserState *state, const char *url) {
@@ -217,9 +218,7 @@ bool browser_new_tab(BrowserState *state, const char *url) {
     load_active_tab(state);
     browser_sync_active_tab(state);
     state->needs_redraw = true;
-    if (state->sync_enabled) {
-        browser_save_to_ram(state);
-    }
+    autosave(state);
     return true;
 }
 
@@ -231,9 +230,7 @@ void browser_switch_tab(BrowserState *state, int index) {
     state->home_active = false;
     state->tab_selected = (uint8_t)index;
     load_active_tab(state);
-    if (state->sync_enabled) {
-        browser_save_to_ram(state);
-    }
+    autosave(state);
 }
 
 void browser_close_tab(BrowserState *state, int index) {
@@ -253,12 +250,11 @@ void browser_close_tab(BrowserState *state, int index) {
         state->tab_scroll_row = 0;
         state->home_active = true;
         state->url[0] = '\0';
-        browser_refresh_url_cache(state);
+        refresh_page_type(state);
         copy_str_bounded(state->title, "Home", MAX_TITLE_LEN);
         memset(state->history, 0, sizeof(state->history));
         state->history_count = 0;
         state->history_index = 0;
-        state->cursor_pos = 0;
         state->scroll_y = 0;
         state->max_scroll_y = 0;
         state->selected_link = 0;
@@ -271,12 +267,13 @@ void browser_close_tab(BrowserState *state, int index) {
         if (state->tab_selected >= state->tab_count) {
             state->tab_selected = state->tab_count - 1;
         }
-        load_active_tab(state);
+        /* On Home, loading a tab would put its page and links behind the Home view. */
+        if (!state->home_active) load_active_tab(state);
     }
 
     state->needs_redraw = true;
     browser_set_status(state, "Closed tab");
-    if (state->sync_enabled) browser_save_to_ram(state);
+    autosave(state);
 }
 
 void browser_navigate(BrowserState *state, const char *new_url) {
@@ -286,8 +283,7 @@ void browser_navigate(BrowserState *state, const char *new_url) {
         return;
     }
     copy_str_bounded(state->url, new_url, MAX_URL_LEN);
-    browser_refresh_url_cache(state);
-    state->cursor_pos = (int16_t)state->url_length;
+    refresh_page_type(state);
 
     if (state->history_index + 1 < state->history_count) {
         state->history_count = state->history_index + 1;
@@ -311,9 +307,7 @@ void browser_navigate(BrowserState *state, const char *new_url) {
     update_title_from_url(state);
     browser_sync_active_tab(state);
     state->needs_redraw = true;
-    if (state->sync_enabled) {
-        browser_save_to_ram(state);
-    }
+    autosave(state);
 }
 
 bool browser_can_go_back(const BrowserState *state) {
@@ -328,53 +322,46 @@ void browser_go_back(BrowserState *state) {
     if (!browser_can_go_back(state)) return;
     state->history_index--;
     copy_str_bounded(state->url, state->history[state->history_index], MAX_URL_LEN);
-    browser_refresh_url_cache(state);
-    state->cursor_pos = (int16_t)state->url_length;
+    refresh_page_type(state);
     state->scroll_y = 0;
     state->max_scroll_y = 0;
     state->selected_link = 0;
     update_title_from_url(state);
     browser_sync_active_tab(state);
     browser_set_status(state, "Back");
-    if (state->sync_enabled) {
-        browser_save_to_ram(state);
-    }
+    autosave(state);
 }
 
 void browser_go_forward(BrowserState *state) {
     if (!browser_can_go_forward(state)) return;
     state->history_index++;
     copy_str_bounded(state->url, state->history[state->history_index], MAX_URL_LEN);
-    browser_refresh_url_cache(state);
-    state->cursor_pos = (int16_t)state->url_length;
+    refresh_page_type(state);
     state->scroll_y = 0;
     state->max_scroll_y = 0;
     state->selected_link = 0;
     update_title_from_url(state);
     browser_sync_active_tab(state);
     browser_set_status(state, "Forward");
-    if (state->sync_enabled) {
-        browser_save_to_ram(state);
-    }
+    autosave(state);
 }
 
 void browser_go_home(BrowserState *state) {
     if (!state->home_active) browser_sync_active_tab(state);
     state->home_active = true;
     state->url[0] = '\0';
-    browser_refresh_url_cache(state);
+    refresh_page_type(state);
     copy_str_bounded(state->title, "Home", MAX_TITLE_LEN);
     memset(state->history, 0, sizeof(state->history));
     state->history_count = 0;
     state->history_index = 0;
-    state->cursor_pos = 0;
     state->scroll_y = 0;
     state->max_scroll_y = 0;
     state->selected_link = 0;
     state->focus = FOCUS_VIEWPORT;
     state->needs_redraw = true;
     browser_set_status(state, "Home");
-    if (state->sync_enabled) browser_save_to_ram(state);
+    autosave(state);
 }
 
 void browser_refresh(BrowserState *state) {
@@ -396,21 +383,18 @@ void browser_clear_tabs(BrowserState *state) {
     state->tab_selected = 0;
     state->tab_scroll_row = 0;
     state->url[0] = '\0';
-    browser_refresh_url_cache(state);
+    refresh_page_type(state);
     copy_str_bounded(state->title, "No tabs open", MAX_TITLE_LEN);
     memset(state->history, 0, sizeof(state->history));
     state->history_count = 0;
     state->history_index = 0;
-    state->cursor_pos = 0;
     state->scroll_y = 0;
     state->max_scroll_y = 0;
     state->selected_link = 0;
     state->focus = FOCUS_TABS;
     state->needs_redraw = true;
     browser_set_status(state, "All tabs cleared");
-    if (state->sync_enabled) {
-        browser_save_to_ram(state);
-    }
+    autosave(state);
 }
 
 void browser_set_status(BrowserState *state, const char *msg) {
@@ -437,21 +421,19 @@ bool browser_toggle_bookmark(BrowserState *state) {
             }
             state->bookmark_count--;
             state->needs_redraw = true;
-            if (state->sync_enabled) {
-                browser_save_to_ram(state);
-            }
+            autosave(state);
             return false;
         }
     }
-    if (state->bookmark_count < MAX_BOOKMARKS) {
-        uint8_t idx = state->bookmark_count++;
-        copy_str_bounded(state->bookmarks[idx].title, state->title, MAX_TITLE_LEN);
-        copy_str_bounded(state->bookmarks[idx].url, state->url, MAX_URL_LEN);
+    if (state->bookmark_count >= MAX_BOOKMARKS) {
+        browser_set_status(state, "Max 10 bookmarks saved");
+        return false;
     }
+    uint8_t idx = state->bookmark_count++;
+    copy_str_bounded(state->bookmarks[idx].title, state->title, MAX_TITLE_LEN);
+    copy_str_bounded(state->bookmarks[idx].url, state->url, MAX_URL_LEN);
     state->needs_redraw = true;
-    if (state->sync_enabled) {
-        browser_save_to_ram(state);
-    }
+    autosave(state);
     return true;
 }
 
@@ -641,20 +623,18 @@ bool browser_load_from_ram(BrowserState *state) {
         load_active_tab(state);
         if (state->home_active) {
             state->url[0] = '\0';
-            browser_refresh_url_cache(state);
+            refresh_page_type(state);
             copy_str_bounded(state->title, "Home", MAX_TITLE_LEN);
             state->history_count = 0;
             state->history_index = 0;
-            state->cursor_pos = 0;
         }
     } else {
         state->home_active = true;
         state->url[0] = '\0';
-        browser_refresh_url_cache(state);
+        refresh_page_type(state);
         copy_str_bounded(state->title, "Home", MAX_TITLE_LEN);
         state->history_count = 0;
         state->history_index = 0;
-        state->cursor_pos = 0;
     }
     return true;
 }

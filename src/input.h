@@ -6,7 +6,6 @@
 
 typedef struct {
     bool quit_requested;
-    bool open_tabs_requested;
 } InputEvents;
 
 void input_init(void);
