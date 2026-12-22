@@ -145,6 +145,10 @@ static void load_active_tab(BrowserState *state) {
     for (uint8_t i = 0; i < count; i++) {
         copy_str_bounded(state->history[i], tab->history[i], MAX_URL_LEN);
     }
+    /* Bookmarks may have been removed from another tab. */
+    int link_count = browser_get_page_link_count(state);
+    if (state->selected_link >= link_count)
+        state->selected_link = link_count ? (uint8_t)(link_count - 1) : 0;
     state->needs_redraw = true;
 }
 

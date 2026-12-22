@@ -218,12 +218,35 @@ static void test_typing(void) {
     press(6, kb_Div);
     assert(strcmp(s.edit_url, "a.b:/") == 0);
 
-    hold(3, kb_1, 100); /* Letters and digits must not repeat. */
-    assert(strcmp(s.edit_url, "a.b:/1") == 0);
+    press(3, kb_1);
     hold(1, kb_Del, 20); /* A normal press deletes once. */
     assert(strcmp(s.edit_url, "a.b:/") == 0);
     hold(1, kb_Del, 100);
     assert(s.edit_url[0] == '\0');
+
+    hold(3, kb_1, 20);
+    assert(strcmp(s.edit_url, "1") == 0);
+    hold(3, kb_1, 60);
+    assert(strlen(s.edit_url) > 5 && strspn(s.edit_url, "1") == strlen(s.edit_url));
+    hold(3, kb_1, 1000); /* Stops at the length limit. */
+    assert(strlen(s.edit_url) == MAX_URL_LEN - 1);
+    hold(6, kb_Clear, 200); /* Must not go on to cancel, then quit. */
+    assert(s.edit_url[0] == '\0' && s.focus == FOCUS_OMNIBAR && !quit);
+
+    /* Fast typing with overlapping presses. */
+    for (int i = 0; i < 10; i++) {
+        kb_Data[3] = kb_1;
+        frames(6);
+        kb_Data[4] = kb_2;
+        frames(6);
+        kb_Data[3] = 0;
+        frames(6);
+        kb_Data[3] = kb_1;
+        kb_Data[4] = 0;
+    }
+    kb_Data[3] = 0;
+    frames(1);
+    assert(strcmp(s.edit_url, "12121212121212121212") == 0);
 }
 
 static void test_scroll_repeat(void) {
@@ -236,6 +259,33 @@ static void test_scroll_repeat(void) {
     assert(s.scroll_y == 0 && s.focus == FOCUS_VIEWPORT);
     press(7, kb_Up);
     assert(s.focus == FOCUS_OMNIBAR);
+}
+
+static void test_link_selection(void) {
+    fresh();
+    browser_navigate(&s, "https://tiplanet.org");
+    press(7, kb_Down);
+    press(7, kb_Down);
+    press(7, kb_Down);
+    assert(s.selected_link == 2);
+    press(7, kb_Up);
+    press(6, kb_Enter);
+    assert(s.page_type == PAGE_HELP);
+    press(7, kb_Down);
+    hold(7, kb_Up, 100); /* Stops on the first link. */
+    assert(s.selected_link == 0 && s.focus == FOCUS_VIEWPORT);
+    press(7, kb_Up);
+    assert(s.focus == FOCUS_OMNIBAR);
+
+    /* A selection past the end of a shortened list is corrected. */
+    fresh();
+    browser_navigate(&s, "chrome://bookmarks");
+    press(7, kb_Down);
+    press(7, kb_Down);
+    browser_new_tab(&s, "https://tiplanet.org");
+    browser_toggle_bookmark(&s);
+    browser_switch_tab(&s, 0);
+    assert(s.bookmark_count == 2 && s.selected_link == 1);
 }
 
 static void test_close_all_confirmation(void) {
@@ -306,6 +356,7 @@ int main(void) {
     test_save();
     test_typing();
     test_scroll_repeat();
+    test_link_selection();
     test_close_all_confirmation();
     test_remove_bookmark_key();
     test_idle_exit();

@@ -625,14 +625,14 @@ static void draw_viewport(const BrowserLayout *layout, BrowserState *state) {
         gfx_PrintStringXY("hardware specs optimized for 320x240.", content_x, y + 42);
 
         gfx_SetTextFGColor(COL_TEXT_PRIMARY);
-        gfx_PrintStringXY("Featured Links (Left/Right + Enter):", content_x, y + 60);
+        gfx_PrintStringXY("Featured Links (Up/Down + Enter):", content_x, y + 60);
 
         draw_link_pill(content_x, y + 74, content_w, "Cemetech Developer Hub", "https://cemetech.net", state->selected_link == 0);
         draw_link_pill(content_x, y + 102, content_w, "NETCE Browser Guide", "about:help", state->selected_link == 1);
         draw_link_pill(content_x, y + 130, content_w, "Saved Bookmarks", "chrome://bookmarks", state->selected_link == 2);
 
         gfx_SetTextFGColor(COL_TEXT_SECONDARY);
-        gfx_PrintStringXY("End of page - Use Up/Down to scroll.", content_x, y + 164);
+        gfx_PrintStringXY("End of page", content_x, y + 164);
         content_h = 186;
     } else if (state->page_type == PAGE_CEMETECH) {
         gfx_SetTextFGColor(COL_ACCENT);
@@ -665,8 +665,8 @@ static void draw_viewport(const BrowserLayout *layout, BrowserState *state) {
         static const char *const help_lines[] = {
             "[LINK]: Address Bar   [MODE]: Menu",
             "[F1..F5]: Back, Reload, Home, Tabs, Fwd",
-            "[LEFT/RIGHT]: Select Page Links",
-            "[UP/DOWN]: Scroll / Select Bookmarks",
+            "[UP/DOWN]: Select Links or Scroll",
+            "[ENTER]: Open Link or Address",
             "[ALPHA]: Letters or Digits/Symbols",
             "[CLEAR]: Erase Text, Close or Quit",
             "[DEL]: Delete Text, Bookmark or Tab",

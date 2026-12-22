@@ -98,26 +98,6 @@ static bool key_pressed(uint8_t group, uint8_t mask) {
     return ((kb_Data[group] & mask) != 0) && ((prev_data[group] & mask) == 0);
 }
 
-/* Held arrows repeat everywhere. DEL repeats only while editing text, because
- * elsewhere it closes tabs and removes bookmarks. */
-static void update_key_repeat(const BrowserState *state) {
-    uint8_t arrows = kb_Data[7] & prev_data[7];
-    uint8_t del = (state->focus == FOCUS_OMNIBAR) ? (kb_Data[1] & prev_data[1] & kb_Del) : 0;
-
-    repeating = false;
-    if (!arrows && !del) {
-        hold_time = 0;
-        return;
-    }
-    if (++hold_time < REPEAT_DELAY) return;
-
-    /* Forget the held keys so key_pressed() reports them again. */
-    hold_time = REPEAT_DELAY - REPEAT_RATE;
-    prev_data[7] &= (uint8_t)~arrows;
-    prev_data[1] &= (uint8_t)~del;
-    repeating = true;
-}
-
 static bool new_key(uint8_t ignored_group1_keys) {
     for (int i = 1; i <= 7; i++) {
         uint8_t fresh = kb_Data[i] & (uint8_t)~prev_data[i];
@@ -125,6 +105,46 @@ static bool new_key(uint8_t ignored_group1_keys) {
         if (fresh) return true;
     }
     return false;
+}
+
+static const KeyMapEntry *active_keymap(const BrowserState *state, size_t *count) {
+    if (state->alpha_lock) {
+        *count = sizeof(alpha_keymap) / sizeof(alpha_keymap[0]);
+        return alpha_keymap;
+    }
+    *count = sizeof(digit_keymap) / sizeof(digit_keymap[0]);
+    return digit_keymap;
+}
+
+/* Held arrows repeat everywhere. Characters and DEL repeat only while editing
+ * text, because elsewhere DEL closes tabs and removes bookmarks. */
+static void update_key_repeat(const BrowserState *state) {
+    uint8_t held[8] = { 0 };
+    held[7] = 0xFF;
+    if (state->focus == FOCUS_OMNIBAR) {
+        size_t count;
+        const KeyMapEntry *table = active_keymap(state, &count);
+        for (size_t i = 0; i < count; i++) held[table[i].group] |= table[i].mask;
+        held[1] = kb_Del;
+    }
+    bool any = false;
+    for (int i = 1; i <= 7; i++) {
+        held[i] &= kb_Data[i] & prev_data[i];
+        if (held[i]) any = true;
+    }
+
+    repeating = false;
+    /* A new key restarts the delay, so overlapping presses in fast typing never repeat. */
+    if (!any || new_key(0)) {
+        hold_time = 0;
+        return;
+    }
+    if (++hold_time < REPEAT_DELAY) return;
+
+    /* Forget the held keys so key_pressed() reports them again. */
+    hold_time = REPEAT_DELAY - REPEAT_RATE;
+    for (int i = 1; i <= 7; i++) prev_data[i] &= (uint8_t)~held[i];
+    repeating = true;
 }
 
 /* Exits after a long time without keys, because the main loop never lets the
@@ -160,7 +180,8 @@ static void update_clear_confirmation(BrowserState *state) {
     if (state->status_timer == 0) clear_armed = false;
 }
 
-static void show_selected_bookmark(BrowserState *state) {
+/* Assumes the Bookmarks/History row layout. Other link pages fit on one screen. */
+static void show_selected_link(BrowserState *state) {
     int row_top = 28 + ((int)state->selected_link * 28);
     int target_scroll = state->scroll_y;
     if (row_top < target_scroll) target_scroll = row_top;
@@ -225,10 +246,8 @@ static void handle_omnibar_typing(BrowserState *state) {
         return;
     }
 
-    const KeyMapEntry *table = state->alpha_lock ? alpha_keymap : digit_keymap;
-    size_t count = state->alpha_lock
-        ? (sizeof(alpha_keymap) / sizeof(alpha_keymap[0]))
-        : (sizeof(digit_keymap) / sizeof(digit_keymap[0]));
+    size_t count;
+    const KeyMapEntry *table = active_keymap(state, &count);
 
     for (size_t i = 0; i < count; i++) {
         if (key_pressed(table[i].group, table[i].mask)) {
@@ -548,16 +567,16 @@ void input_update(BrowserState *state, InputEvents *events) {
         goto save_prev;
     }
 
-    /* Bookmark entries are a vertical list, so use UP/DOWN to select them. */
-    if (state->page_type == PAGE_BOOKMARKS && state->bookmark_count > 0) {
-        if (key_pressed(7, kb_Up) || key_pressed(7, kb_Down)) {
-            if (key_pressed(7, kb_Up) && state->selected_link > 0)
-                state->selected_link--;
-            else if (key_pressed(7, kb_Down) && state->selected_link + 1 < state->bookmark_count)
-                state->selected_link++;
-
-            /* Keep the selected bookmark visible while moving vertically. */
-            show_selected_bookmark(state);
+    /* Links are vertical lists, so UP/DOWN select them. UP on the first link and
+     * DOWN on the last fall through to scrolling. */
+    int link_count = browser_get_page_link_count(state);
+    if (link_count > 0) {
+        bool up = key_pressed(7, kb_Up) && state->selected_link > 0;
+        bool down = key_pressed(7, kb_Down) && state->selected_link + 1 < link_count;
+        if (up || down) {
+            if (up) state->selected_link--;
+            else state->selected_link++;
+            show_selected_link(state);
             state->needs_redraw = true;
             goto save_prev;
         }
@@ -567,11 +586,11 @@ void input_update(BrowserState *state, InputEvents *events) {
             goto save_prev;
         }
         /* Keycode 23: DEL removes the selected bookmark */
-        if (key_pressed(1, kb_Del)) {
+        if (state->page_type == PAGE_BOOKMARKS && key_pressed(1, kb_Del)) {
             browser_remove_bookmark(state, state->selected_link);
             /* The list is one row shorter; scroll before it is next drawn. */
             state->max_scroll_y = state->max_scroll_y > 28 ? state->max_scroll_y - 28 : 0;
-            show_selected_bookmark(state);
+            show_selected_link(state);
             goto save_prev;
         }
     }
@@ -592,8 +611,7 @@ void input_update(BrowserState *state, InputEvents *events) {
         goto save_prev;
     }
 
-    /* Keycode 24 & 26: LEFT / RIGHT cycle selectable link cards on the page */
-    int link_count = browser_get_page_link_count(state);
+    /* Keycode 24 & 26: LEFT / RIGHT also cycle through the links */
     if (link_count > 0 && state->page_type != PAGE_BOOKMARKS) {
         if (key_pressed(7, kb_Left)) {
             state->selected_link = (state->selected_link == 0)
@@ -605,15 +623,6 @@ void input_update(BrowserState *state, InputEvents *events) {
         if (key_pressed(7, kb_Right)) {
             state->selected_link = (uint8_t)((state->selected_link + 1) % link_count);
             state->needs_redraw = true;
-            goto save_prev;
-        }
-        /* Keycode 105: ENTER opens the selected link */
-        if (key_pressed(6, kb_Enter)) {
-            const char *target = browser_get_page_link_url(state, state->selected_link);
-            if (target && target[0] != '\0') {
-                browser_navigate(state, target);
-                state->needs_redraw = true;
-            }
             goto save_prev;
         }
     }

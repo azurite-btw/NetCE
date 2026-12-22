@@ -48,12 +48,12 @@ These keys work on every screen, except where noted:
 | `WINDOW` | Reload. Shows a message only, because there is nothing to fetch |
 | `ZOOM` | Home |
 | `GRAPH` | Forward |
-| `UP` / `DOWN` | Scroll. `UP` at the top of a page opens the address bar |
-| `LEFT` / `RIGHT` | Select a link |
+| `UP` / `DOWN` | Select a link, or scroll if there are no more links in that direction. `UP` at the top of a page opens the address bar |
+| `LEFT` / `RIGHT` | Also select a link, except on Bookmarks |
 | `ENTER` | Open the selected link |
 | `CLEAR` | Quit |
 
-On the Bookmarks page, `UP` and `DOWN` select a bookmark instead of scrolling, and `DEL` removes the selected one. While that list has entries, use `X,T,θ,n` to open the address bar.
+On the Bookmarks page, `DEL` removes the selected bookmark.
 
 ### Address bar
 
@@ -138,7 +138,7 @@ Autosave is off by default. When it is on, NetCE saves tabs, tab history and boo
 
 Each pass calls `input_update()`, which scans the keypad and changes `BrowserState`. If `needs_redraw` is set, `browser_ui_draw()` redraws the full screen to the back buffer and `gfx_SwapDraw()` shows it. The loop then waits 16 ms. Timers such as the idle exit and key repeat count passes of this loop, so they run slightly slower than 16 ms per count. Code that changes something visible must set `needs_redraw`.
 
-`FOCUS_VIEWPORT`, `FOCUS_OMNIBAR`, `FOCUS_MENU` and `FOCUS_TABS` decide which keys are active and what is drawn. Keys act once per press. Held arrow keys repeat, and so does `DEL` in the address bar only, because elsewhere it closes tabs or removes bookmarks.
+`FOCUS_VIEWPORT`, `FOCUS_OMNIBAR`, `FOCUS_MENU` and `FOCUS_TABS` decide which keys are active and what is drawn. Keys act once per press. Held arrow keys repeat everywhere. Characters and `DEL` repeat only in the address bar, because elsewhere `DEL` closes tabs or removes bookmarks.
 
 ### Active tab state
 
@@ -161,7 +161,7 @@ Changing `BrowserTab`, `BookmarkItem` or any limit in the table above changes th
 1. Add a value to `BrowserPageType` in `browser_state.h`.
 2. In `browser_state.c`, match its address in `refresh_page_type()` and set its title in `update_title_from_url()`.
 3. If it has links, add them to `browser_get_page_link_count()` and `browser_get_page_link_url()`.
-4. In `browser_ui.c`, draw it in `draw_viewport()` and set `content_h`, which controls scrolling. Keep the drawn links in the same order as step 3.
+4. In `browser_ui.c`, draw it in `draw_viewport()` and set `content_h`, which controls scrolling. Keep the drawn links in the same order as step 3, and make sure a page with links fits on one screen: `show_selected_link()` only knows the Bookmarks and History row layout.
 5. Optionally, give it a display name in `format_location()`.
 
 ### Add a menu item
