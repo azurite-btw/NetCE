@@ -21,6 +21,6 @@ bool images_begin(void);             /* Before the data. Returns false if there 
 int images_take(const uint8_t *data, size_t len); /* Returns how many images are complete, or -1 for bad data. */
 void images_draw(int image, int x, int y, int top, int bottom); /* A box until the image is complete. */
 void images_fade(uint16_t color);    /* One step towards a color, which it reaches. */
-void images_delete(void);            /* Frees the memory. */
+bool images_delete(void);            /* Frees the memory. Returns false if there was nothing to free. */
 
 #endif

@@ -584,7 +584,7 @@ static void test_images(void) {
     memcpy(bad + 32, "\x00\x12\x80\x02\x00", 5);
     assert(images_begin() && images_take(bad, 37) == -1);
 
-    free_ram = 24580;
+    free_ram = 4100;
     assert(images_room() == 12 && !images_begin()); /* The old images make room for new ones. */
     images_clear();
     assert(images_room() == 4 && !image_var);
@@ -623,6 +623,14 @@ static void test_images(void) {
     images_draw(1, 0, 0, 0, 240);
     assert(boxes == 0 && gfx_vbuffer[1][1] == 0x46 && !socket_open);
     assert(strstr(last_request, "netce:images"));
+
+    /* Too little memory: the page says so once, and has no images. */
+    images_clear();
+    free_ram = 4000;
+    web_reload(&state);
+    run(400);
+    assert(images_count() == 2 && strstr(last_request, "GET http") && strcmp(state.status_msg, "Too little RAM for images") == 0);
+    free_ram = 150000;
 
     /* A link starts below its image. */
     sites[0].answer = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\nx <a href=/z><netceimg w=4 h=3><img alt=Image></a> y<netceimg w=2 h=2>";

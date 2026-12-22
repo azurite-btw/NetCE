@@ -258,7 +258,8 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             pass  # NetCE always ends connections this way, also when its page is full.
         print(f"{status} {self.path}: {loader} took {loaded - start:.1f} s, "
-              f"{len(body) / 1024:.0f} KB page, {time.monotonic() - loaded:.1f} s to send", flush=True)
+              f"{len(body) / 1024:.0f} KB page, {time.monotonic() - loaded:.1f} s to send"
+              + (f", NetCE has {self.room() / 1024:.0f} KB for images" if "X-NetCE-Room" in self.headers else ""), flush=True)
 
     def log_message(self, *args):
         pass

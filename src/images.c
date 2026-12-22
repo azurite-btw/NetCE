@@ -9,7 +9,7 @@
  * so never keep a pointer into it. */
 #define APPVAR_NAME "NETCEIMG"
 #define MAX_ROOM 48000
-#define FREE_RAM 24576 /* Left for saving the session, which needs two copies for a moment. */
+#define FREE_RAM 4096 /* If saving the session needs more, browser_save() deletes the images. */
 #define FIRST_COLOR 48
 #define COLORS 16
 
@@ -28,10 +28,12 @@ static uint8_t low;
 
 void image_draw(uint8_t *dst, const uint8_t *src, uint8_t pairs, uint8_t rows, uint8_t color, int skip);
 
-void images_delete(void) {
+bool images_delete(void) {
+    const bool existed = stored;
     ti_Delete(APPVAR_NAME);
     stored = false;
     done = 0;
+    return existed;
 }
 
 void images_clear(void) {

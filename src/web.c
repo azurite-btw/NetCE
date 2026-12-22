@@ -186,6 +186,11 @@ static void finish(BrowserState *state, const char *message) {
     if (html_title()[0]) browser_set_title(state->tab, html_title());
     set_progress(state, SCREEN_WIDTH);
     browser_redraw_page(state);
+    static bool warned;
+    if (!message && through_helper && !warned && images_room() < 2048) {
+        message = "Too little RAM for images";
+        warned = true;
+    }
     if (message) browser_set_status(state, message);
     if (through_helper) start_images();
 }

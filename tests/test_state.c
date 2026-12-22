@@ -74,6 +74,13 @@ uint8_t ti_Rename(const char *old_name, const char *new_name) {
 
 int images_add(int w, int h) { (void)w; (void)h; return -1; }
 void images_set_line(int image, int line) { (void)image; (void)line; }
+static int image_ram; /* What images_delete() frees. */
+bool images_delete(void) {
+    const int freed = image_ram;
+    space += (size_t)freed;
+    image_ram = 0;
+    return freed > 0;
+}
 
 static BrowserState s;
 
@@ -476,6 +483,9 @@ static void test_theme_selector(void) {
     assert(s.theme == 0);
 
     s.theme = 3;
+    space = 1;
+    image_ram = sizeof(vars[0].data) - 1;
+    assert(browser_save(&s) && image_ram == 0); /* The images made room. */
     space = 1;
     browser_save_theme(&s);
     space = sizeof(vars[0].data);
