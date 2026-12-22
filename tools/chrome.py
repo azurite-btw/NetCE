@@ -294,6 +294,20 @@ class Chrome:
         return page["url"], info["status"], info["mimeType"], page["html"], page["images"] and (
             lambda: self.take_images(page["images"])) or None
 
+    def take_large_image(self, number):
+        """Returns the data of one image of the page, as large as NetCE can show it."""
+        if not self.session:
+            raise Gone("No page is open")
+        size = self.netce("enlarge", number, images.LARGE_W, images.LARGE_H)
+        if not size:
+            raise PageError("There is no such image")
+        try:
+            answer = self.call("Page.captureScreenshot", self.session, format="png",
+                               clip={"x": 0, "y": 0, "width": size[0], "height": size[1], "scale": 1})
+        finally:
+            self.netce("uncover")
+        return images.encode_large(base64.b64decode(answer["data"]))
+
     def take_images(self, boxes):
         sheets = []
         try:

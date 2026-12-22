@@ -66,7 +66,7 @@ What to expect:
 
 - Pages show text, headings, lists, quotes, tables, links and images. There are no colors. The article comes first. What is around it follows below a line, with the menus last, so on a long page they can be cut off. This order and the columns of tables come from the helper with Chrome. A table that is too wide becomes a list, with the column's name before each value. Characters outside ASCII become the closest match, or `?`.
 - Text fields, checkboxes, lists and buttons work only through the helper with Chrome, which uses them in the page it keeps open. Without it, pages have none. If the helper stops while a page is open, NetCE says that nothing was sent and keeps the page with your text.
-- Images come only through the helper with Chrome. A page shows up to 40, each with 16 colors and at most 280 x 120 pixels. Icons, background images and videos are left out. NetCE keeps only the images near the screen in memory. It loads one about a quarter of a second after you stop scrolling, and frees those that are far away. Until then, an image is a gray box. They have 24 KB of the memory that NetCE already uses, enough for three of the largest, so programs in RAM make no difference.
+- Images come only through the helper with Chrome. A page shows up to 40, each with 16 colors and at most 280 x 120 pixels. Icons, background images and videos are left out. NetCE keeps only the images near the screen in memory. It loads one about a quarter of a second after you stop scrolling, and frees those that are far away. Until then, an image is a gray box. They have 24 KB of the memory that NetCE already uses, enough for three of the largest, so programs in RAM make no difference. The large view has up to 208 colors and 320 x 196 pixels, and uses a sharper version if the page offers one. Most take 2 to 7 seconds to arrive.
 - Long pages are cut off after about 10 KB of text or 160 links. NetCE then stops the download.
 - Without the helper, `https://` sites need TLS 1.3 and must wait about 45 seconds for the calculator. In December 2026, sites such as chatgpt.com, tiplanet.org and example.com hung up after 15 seconds, which shows as `(16:3534)`. The calculator's clock must be right, because certificates have dates.
 - Without the helper, some valid `https://` sites are refused as "not trusted". lwIP-CE 4.0.4 accepts a site only if the issuer of the last certificate it sends is in `lwIPCERT`. Sites that also send a cross-signed root fail if the older root behind it is missing, as on tiplanet.org and example.com in December 2026.
@@ -78,7 +78,7 @@ What to expect:
 
 ## Controls
 
-These keys work on every screen except the theme selector and the question whether to close NetCE, and where noted:
+These keys work on every screen except the theme selector, the large view of an image and the question whether to close NetCE, and where noted:
 
 | Key | Action |
 |---|---|
@@ -109,6 +109,16 @@ On the Bookmarks page, `DEL` removes the selected bookmark.
 | `ENTER` | Close NetCE |
 | `CLEAR` | Cancel and return to the page |
 
+### Images on web pages
+
+| Key | Action |
+|---|---|
+| `2ND` | Select the first image on screen or below, then the next one in the order of the page |
+| `ENTER` | Show the selected image as large as the page area allows |
+| `Y=` or `CLEAR` | Return from the large image to the same place on the page |
+
+With an image selected, `CLEAR` only removes the selection. Any other key removes it and does its usual work.
+
 ### Fields on web pages
 
 `UP` and `DOWN` select fields and buttons together with the links. `ENTER` presses a button, switches a checkbox or radio button, and opens a text field or list. Changes are sent only with a button, `ENTER` in a text field, or `STAT`.
@@ -126,14 +136,14 @@ In a list, `UP` and `DOWN` choose, and `ENTER` or `CLEAR` closes it. A field tak
 
 | Key | Action |
 |---|---|
-| `ALPHA` | Switch between letters (`A`) and digits/symbols (`1`) |
+| `ALPHA` | Type the next character as a digit or symbol (`1`), then return to letters (`A`). Press it again to cancel |
 | `ENTER` or `STAT` | Go to the address |
 | `DEL` | Delete the character before the cursor |
 | `LEFT` / `RIGHT` | Move the cursor |
 | `CLEAR` | Erase the text. If it is already empty, cancel |
 | `DOWN` | Cancel |
 
-Letter mode follows the letters printed on the keypad, in lowercase. It also types `?` (`3`), space (`+`), `_` (`0`), `.` and `-` (`(-)`). Use digit mode for `:` (`.`) and `/`. Addresses are limited to 127 characters.
+Letter mode follows the letters printed on the keypad, in lowercase. It also types `?` (`3`), space (`+`), `_` (`0`), `.` and `-` (`(-)`). Press `ALPHA` first for digits, `:` (`.`) and `/`. Holding the key repeats the character. Addresses are limited to 127 characters.
 
 ### Tab overview
 
@@ -265,7 +275,7 @@ Data goes from the socket through `http_take()`, which leaves only the body, and
 
 Fields and buttons are entries in the same list as the links. Instead of an address they store their parts, such as number, label and value, as `page.h` describes. Typed text goes into the page's own buffer after each key, so leaving a field in any way keeps it, and 256 bytes stay free for it. `web_submit()` sends the changed values to the helper as `POST netce:act`. The page stays in memory until the answer arrives. An answer with another address gets a history entry. The history only has addresses, so Back, Reload and a restored session load the address and never send a form again. If the helper no longer has the page, it answers 410 and NetCE loads the address again.
 
-The page has only the sizes of its images. After the text, `load_images()` in `web.c` asks `images_want()` for the next image near the screen and gets it with `GET netce:images/<number>`. One connection serves all images of a page, and the helper closes it after 30 idle seconds. Loaded images are in the heap, up to `IMAGES_ROOM`. Each has 16 palette entries, so at most 13 are loaded. The least hidden images come first, and an image only takes the place of one that is hidden more.
+The page has only the sizes of its images. After the text, `load_images()` in `web.c` asks `images_want()` for the next image near the screen and gets it with `GET netce:images/<number>`. One connection serves all images of a page, and the helper closes it after 30 idle seconds. Loaded images are in the heap, up to `IMAGES_ROOM`. Each has 16 palette entries, so at most 13 are loaded. The least hidden images come first, and an image only takes the place of one that is hidden more. The large view comes from `GET netce:images/<number>/large`, for which the helper shows the image in the open page again. `images.c` unpacks it straight to the screen, so it needs no memory except for the 416 bytes of colors that it replaces.
 
 `start()` first connects to `tools/web_helper.py` and sends it the full address, as to a proxy. `step()` connects directly instead if the helper refuses, does not answer within 5 seconds, or the gateway is not the bridge. In the helper, `Pages` decides who loads the page:
 

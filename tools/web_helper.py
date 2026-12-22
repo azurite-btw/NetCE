@@ -32,6 +32,7 @@ CONNECT_TIMEOUT = 5  # Seconds. NetCE gives up after 30 without an answer, and C
 LOAD_TIME = 8
 MAX_URL = 127  # In NetCE.
 IMAGES = "netce:images/"  # NetCE asks for these after a page, with the number of an image.
+LARGE = "/large"  # Follows the number for the whole screen.
 ACT = "netce:act"  # NetCE sends input for the last page here.
 MAX_INPUT = 4096
 SYS = Path("/sys")
@@ -168,7 +169,19 @@ class Pages:
             self.forget_page()
             return self.browse(url, room) or ("helper", *fetch_or_explain(url, user_agent))
 
+    def get_large_image(self, number):
+        with self.lock:
+            self.finish_images()
+            try:
+                data = self.browser.take_large_image(int(number)) if self.browser and re.fullmatch("[0-9]{1,3}", number) else b""
+            except (chrome.PageError, chrome.ChromeError, OSError) as error:  # If Chrome stopped, the next page notices.
+                print(f"No large image: {error}", flush=True)
+                data = b""
+        return "Chrome", 200 if data else 404, {"Content-Type": "application/octet-stream"}, data
+
     def get_image(self, number):
+        if number.endswith(LARGE):
+            return self.get_large_image(number[:-len(LARGE)])
         number = int(number) if re.fullmatch("[0-9]{1,3}", number) else 999
         while self.worker and self.worker.is_alive() and len(self.images) <= number:
             time.sleep(0.02)
@@ -398,7 +411,7 @@ class Bridge:
             else:
                 self.say("NetCE is connected.")
                 failures = 0 if self.execute(self.command + (["--tap", interface] if interface else [])) else failures + 1
-                since = time.monotonic()
+                since = time.monotonic() + (0 if failures else 4)  # After NetCE closes, its USB device stays for a moment.
                 self.said = None
 
     def stop(self, interrupted):

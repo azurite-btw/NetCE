@@ -70,6 +70,11 @@ class FakeChrome:
             raise errors[go]("test")
         return "https://a.com/" + "x" * go + "#y", 200, "text/html", repr(changes), lambda: iter([f"{room}".encode()])
 
+    def take_large_image(self, number):
+        if number == 7:
+            raise chrome.PageError("There is no such image")
+        return f"large {number}".encode()
+
     def close(self):
         pass
 
@@ -91,7 +96,8 @@ assert ask(server, "https://a.com/new", "x")[2] == b"page" and ask(server, helpe
 assert helper.parse_input(b"3=a+%26%C3%A9%0Ab&4=&go=12") == ([(3, "a &\u00e9\nb"), (4, "")], 12)
 assert post(server, "3=new+text&go=5", room="99") == (200, "https://a.com/xxxxx", b"[(3, 'new text')]")
 assert ask(server, helper.IMAGES + "0")[2] == (b"99" if images.Image else b"0")
-for number in ("1", "", "x", "-1", "0/", "9999"):
+assert ask(server, helper.IMAGES + "3/large")[0::2] == (200, b"large 3")
+for number in ("1", "", "x", "-1", "0/", "9999", "7/large", "x/large", "/large"):
     assert ask(server, helper.IMAGES + number)[0::2] == (404, b""), number
 with socket.create_connection(("127.0.0.1", server.server_port), timeout=5) as connection:  # Two on one connection.
     for _ in range(2):
@@ -220,12 +226,12 @@ assert second.returncode == 1 and "already running" in second.stderr, second
 
 
 
-def decode(data, sizes):
+def decode(data, sizes, count=16):
     """Does what images.c does. Returns the colors and pixels of each image."""
     result, at = [], 0
     for size in sizes:
-        colors, pixels = data[at:at + 32], bytearray()
-        at += 32
+        colors, pixels = data[at:at + count * 2], bytearray()
+        at += count * 2
         while len(pixels) < size:
             n = data[at]
             if n < 128:
@@ -417,6 +423,16 @@ if program := chrome.find():
             assert re.findall("<netceimg.*?>", html) == ["<netceimg w=280 h=50>", "<netceimg w=100 h=30>"], html
             for colors, pixels in decode(b"".join(take()), [140 * 50, 50 * 30]):
                 assert {colors[n * 2:n * 2 + 2] for byte in pixels for n in (byte >> 4, byte & 15)} == {b"\0\x7c"}
+            # The large view of the second one, 100 x 30, which is a red image of 1 x 1 pixels.
+            colors, pixels = decode(browser.take_large_image(1), [320 * 196], 208)[0]
+            red = pixels.index(max(pixels))
+            assert pixels[red] >= 48 and colors[(pixels[red] - 48) * 2:][:2] == b"\0\x7c" and pixels[0] == 0
+            assert browser.evaluate("document.elementFromPoint(100, 50).tagName") == "IMG"  # Nothing covers the page.
+            try:
+                browser.take_large_image(2)
+                sys.exit("an image that does not exist")
+            except chrome.PageError:
+                pass
             assert "netceimg" not in browser.load(base + "images", 0)[3]
             # They don't fit in one window, and are smaller than usual to fit in NetCE's memory.
             html, take = browser.load(base + "many", 3000)[3:]

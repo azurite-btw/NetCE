@@ -1,5 +1,6 @@
 #include "input.h"
 #include "config.h"
+#include "images.h"
 #include "page.h"
 #include "themes.h"
 #include "web.h"
@@ -24,6 +25,7 @@ static uint8_t prev_data[8];
 static uint8_t hold_time;
 static bool repeating;
 static uint16_t idle_time;
+static bool symbol_typed; /* The next character is a letter again. */
 static bool clear_armed; /* The next WINDOW press closes all tabs. */
 
 static bool key_pressed(uint8_t group, uint8_t mask) {
@@ -34,6 +36,12 @@ static bool new_key(uint8_t ignored_group1_keys) {
     if (key_pressed(1, (uint8_t)~ignored_group1_keys)) return true;
     for (uint8_t i = 2; i <= 7; i++)
         if (key_pressed(i, 0xFF)) return true;
+    return false;
+}
+
+static bool any_key(void) {
+    for (uint8_t i = 1; i <= 7; i++)
+        if (kb_Data[i]) return true;
     return false;
 }
 
@@ -111,6 +119,8 @@ static void set_focus(BrowserState *state, UIFocusMode focus) {
 static void start_typing(BrowserState *state, UIFocusMode focus) {
     set_focus(state, focus);
     state->edit_scroll = 0;
+    state->alpha_lock = true;
+    symbol_typed = false;
     state->blink_time = 0;
     state->cursor_pos = (uint8_t)strlen(state->edit_url);
 }
@@ -197,8 +207,31 @@ static void use_web_link(BrowserState *state, int link) {
     }
 }
 
+/* 2ND selects one image after the other, and ENTER enlarges it. Any other key selects none, and CLEAR does nothing
+ * else. Returns true if the key is used. */
+static bool update_images(BrowserState *state) {
+    if (key_pressed(1, kb_2nd)) {
+        int image = images_next(state->tab->scroll_y);
+        if (image < 0) return true;
+        images_select(image);
+        scroll_to(state, images_middle(image));
+        browser_redraw_page(state);
+        browser_set_status(state, "ENTER: enlarge this image");
+        return true;
+    }
+    if (images_selected() < 0 || !new_key(0)) return false;
+    if (key_pressed(6, kb_Enter)) {
+        web_open_image(state);
+        return true;
+    }
+    images_select(-1);
+    browser_redraw_page(state);
+    return key_pressed(6, kb_Clear);
+}
+
 /* Returns false for keys that work as on other pages. */
 static bool update_web_page(BrowserState *state) {
+    if (update_images(state)) return true;
     int links = page_links();
     int selected = state->tab->selected_link;
     if (key_pressed(6, kb_Clear) && web_loading()) {
@@ -232,6 +265,7 @@ static void type_char(BrowserState *state) {
             char *cursor = &state->edit_url[state->cursor_pos++];
             memmove(cursor + 1, cursor, len + 1 - (size_t)(cursor - state->edit_url));
             *cursor = c;
+            symbol_typed = !state->alpha_lock;
             return;
         }
     }
@@ -240,6 +274,12 @@ static void type_char(BrowserState *state) {
 /* In the address bar, or in a field of a web page. */
 static void update_typing(BrowserState *state) {
     const bool in_field = state->focus == FOCUS_FIELD;
+    /* Not before the key is released, so that a held digit repeats. */
+    if (symbol_typed && !repeating && (new_key(0) || !any_key())) {
+        symbol_typed = false;
+        state->alpha_lock = true;
+        state->needs_redraw = true;
+    }
     if (!new_key(0)) {
         if (++state->blink_time % CURSOR_BLINK == 0) state->needs_redraw = true;
         return;
@@ -444,6 +484,8 @@ static bool handle_keys(BrowserState *state) {
     if (state->focus == FOCUS_CLOSE) {
         if (key_pressed(6, kb_Clear)) set_focus(state, FOCUS_VIEWPORT);
         else if (key_pressed(6, kb_Enter)) return false;
+    } else if (state->focus == FOCUS_IMAGE) {
+        if (key_pressed(1, kb_Yequ) || key_pressed(6, kb_Clear)) set_focus(state, FOCUS_VIEWPORT);
     } else if (state->focus == FOCUS_THEMES) {
         update_theme_selector(state);
     } else if (key_pressed(1, kb_Mode)) {

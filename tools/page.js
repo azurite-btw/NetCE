@@ -174,6 +174,24 @@
   globalThis.netce = {
     ready: () => sheetReady,
     uncover: () => host?.remove(),
+
+    // Covers the page with one image, as large as it fits. Returns its size, or null.
+    async enlarge(n, maxW, maxH) {
+      if (!images[n]) return null;
+      const copy = document.createElement("img");
+      for (const src of new Set([images[n].large, images[n].src])) {
+        copy.src = src;
+        // Chrome must answer chrome.py in time.
+        if (await Promise.race([copy.decode().then(() => true, () => false), new Promise(end => setTimeout(end, 2000))])) break;
+      }
+      const w = copy.naturalWidth || images[n].w, h = copy.naturalHeight || images[n].h;
+      const scale = Math.min(maxW / w, maxH / h, 3); // Tiny ones would only get blurry.
+      const size = [Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale))];
+      copy.style.cssText = `position: absolute; left: 0; top: 0; width: ${size[0]}px; height: ${size[1]}px`;
+      host.remove();
+      cover().append(copy);
+      return size;
+    },
     turn: page => { sheet.style.top = `${-page * ROWS * (MAX_H + 4)}px`; },
 
     // Returns what is wrong with a request, before anything is changed.
@@ -217,18 +235,26 @@
     },
   };
 
+  // The smallest version for sharp screens that fills NetCE's, or the largest one.
+  function largeSource(node) {
+    const found = [...(node.srcset || "").matchAll(/(\S*[^\s,])\s+([\d.]+)([wx])/g)]
+      .map(([, src, size, unit]) => ({ src, w: unit === "w" ? +size : size * node.getBoundingClientRect().width })).sort((a, b) => a.w - b.w);
+    const best = found.find(({ w }) => w >= 640) || found.at(-1);
+    return best && new URL(best.src, document.baseURI).href;
+  }
+
   function addImage(node, style) {
     const box = node.getBoundingClientRect(), src = node.currentSrc || node.src;
     if (!src || node.complete && !node.naturalWidth || box.width < 40 || box.height < 24 || room < MIN_ROOM || images.length === MAX_IMAGES) return "";
     const scale = Math.min(1, MAX_W / box.width, MAX_H / box.height, Math.sqrt(MAX_PIXELS / (box.width * box.height)));
     const w = Math.max(8, Math.floor(box.width * scale / 2) * 2), h = Math.max(8, Math.floor(box.height * scale));
     if (w / 2 * h > room) return "";
-    images.push({ src, w, h, fit: style.objectFit });
+    images.push({ src, large: largeSource(node) || src, w, h, fit: style.objectFit });
     return `<netceimg w=${w} h=${h}>`;
   }
 
-  // Has several pages if not all images fit in the window. An image that does not load stays empty, because NetCE has already left room for it.
-  function showSheet() {
+  // Hides the page behind an empty sheet, and returns that.
+  function cover() {
     const colors = [document.body, document.documentElement].filter(Boolean)
       .map(element => getComputedStyle(element).backgroundColor).filter(color => !/, 0\)$/.test(color));
     host = document.createElement("div");
@@ -238,6 +264,14 @@
     sheet = document.createElement("div");
     sheet.style.cssText = "position: absolute; left: 0; top: 0";
     host.attachShadow({ mode: "closed" }).append(sheet); // Out of reach of the page's styles.
+    document.documentElement.append(host);
+    host.showPopover();
+    return sheet;
+  }
+
+  // Has several pages if not all images fit in the window. An image that does not load stays empty, because NetCE has already left room for it.
+  function showSheet() {
+    cover();
     const loads = images.map((image, i) => {
       image.x = i % COLUMNS * (MAX_W + 8);
       image.y = Math.floor(i / COLUMNS) * (MAX_H + 4);
@@ -248,8 +282,6 @@
       sheet.append(copy);
       return copy.decode().catch(() => {});
     });
-    document.documentElement.append(host);
-    host.showPopover();
     Promise.all(loads).then(() => { sheetReady = true; });
   }
 

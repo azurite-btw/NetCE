@@ -74,6 +74,12 @@ uint8_t ti_Rename(const char *old_name, const char *new_name) {
 
 int images_add(int w, int h) { (void)w; (void)h; return -1; }
 void images_set_line(int image, int line) { (void)image; (void)line; }
+/* Three images, 300 pixels apart. */
+static int picture = -1, pictures;
+int images_selected(void) { return picture; }
+void images_select(int image) { picture = image; }
+int images_next(int scroll_y) { (void)scroll_y; return pictures ? (picture + 1) % pictures : -1; }
+int images_middle(int image) { return image * 300 - 50; }
 
 static BrowserState s;
 
@@ -83,6 +89,7 @@ static int reloads, web_stops;
 bool web_available(void) { return with_web; }
 void web_show(BrowserState *state) { (void)state; }
 void web_reload(BrowserState *state) { (void)state; reloads++; }
+void web_open_image(BrowserState *state) { state->focus = FOCUS_IMAGE; }
 static int submits, submitted;
 void web_submit(BrowserState *state, int link) { (void)state; submits++; submitted = link; }
 static int holds;
@@ -270,20 +277,46 @@ static void test_typing(void) {
     press(3, kb_Apps);
     assert(strcmp(s.edit_url, "a.b") == 0 && s.tab->url[0] == '\0');
     press(2, kb_Alpha);
-    press(4, kb_DecPnt);
+    assert(!s.alpha_lock);
+    press(4, kb_DecPnt); /* ALPHA counts for one character. */
+    assert(s.alpha_lock);
+    press(6, kb_Div);
+    assert(strcmp(s.edit_url, "a.b:m") == 0);
+    press(1, kb_Del);
+    press(2, kb_Alpha);
+    press(7, kb_Left);
+    press(7, kb_Right); /* Moving the cursor doesn't use it up, but a second press does. */
+    assert(!s.alpha_lock);
     press(6, kb_Div);
     assert(strcmp(s.edit_url, "a.b:/") == 0);
+    press(2, kb_Alpha);
+    press(2, kb_Alpha);
+    assert(s.alpha_lock);
+    press(2, kb_Alpha);
+    kb_Data[4] = kb_2; /* The next key while the digit is still held. */
+    frames(1);
+    kb_Data[5] = kb_Tan;
+    frames(1);
+    kb_Data[4] = kb_Data[5] = 0;
+    frames(1);
+    assert(strlen(s.edit_url) == 7 && s.edit_url[5] == '2' && s.edit_url[6] == 'g');
+    press(1, kb_Del);
+    press(1, kb_Del);
 
+    press(2, kb_Alpha);
     press(3, kb_1);
     hold(1, kb_Del, 20); /* A normal press deletes once. */
     assert(strcmp(s.edit_url, "a.b:/") == 0);
     hold(1, kb_Del, 100);
     assert(s.edit_url[0] == '\0');
 
+    press(2, kb_Alpha);
     hold(3, kb_1, 20);
     assert(strcmp(s.edit_url, "1") == 0);
-    hold(3, kb_1, 60);
+    press(2, kb_Alpha);
+    hold(3, kb_1, 60); /* A held digit repeats. */
     assert(strlen(s.edit_url) > 5 && strspn(s.edit_url, "1") == strlen(s.edit_url));
+    press(2, kb_Alpha);
     hold(3, kb_1, 1000); /* Stops at the length limit. */
     assert(strlen(s.edit_url) == MAX_URL_LEN - 1);
     hold(6, kb_Clear, 200); /* Must not go on to cancel, then quit. */
@@ -302,7 +335,7 @@ static void test_typing(void) {
     }
     kb_Data[3] = 0;
     frames(1);
-    assert(strcmp(s.edit_url, "12121212121212121212") == 0);
+    assert(strcmp(s.edit_url, "yzyzyzyzyzyzyzyzyzyz") == 0);
 }
 
 static void test_scroll_repeat(void) {
@@ -469,6 +502,43 @@ static void test_close_question(void) {
     frames(1);
     assert(quit);
     kb_Data[6] = 0;
+}
+
+static void test_image_keys(void) {
+    fresh();
+    with_web = true;
+    browser_navigate(&s, "https://a.com/");
+    s.max_scroll_y = 500;
+    press(1, kb_2nd); /* The page has no images. */
+    assert(picture == -1 && s.focus == FOCUS_VIEWPORT);
+    pictures = 3;
+    press(1, kb_2nd);
+    assert(picture == 0 && s.tab->scroll_y == 0 && s.page_changed && !s.page_moved);
+    press(1, kb_2nd);
+    assert(picture == 1 && s.tab->scroll_y == 250);
+    press(6, kb_Enter);
+    assert(s.focus == FOCUS_IMAGE);
+    press(1, kb_Mode);
+    press(1, kb_Zoom);
+    press(7, kb_Down);
+    assert(s.focus == FOCUS_IMAGE && !s.home_active);
+    press(1, kb_Yequ);
+    assert(s.focus == FOCUS_VIEWPORT && picture == 1 && s.tab->scroll_y == 250 && s.page_type == PAGE_WEB && s.page_changed);
+    press(6, kb_Enter);
+    press(6, kb_Clear);
+    assert(s.focus == FOCUS_VIEWPORT && picture == 1 && !quit);
+    press(6, kb_Clear); /* Selects none, and does not ask whether to close. */
+    assert(s.focus == FOCUS_VIEWPORT && picture == -1);
+    press(1, kb_2nd);
+    press(1, kb_2nd);
+    press(1, kb_2nd);
+    press(1, kb_2nd); /* After the last one, the first. */
+    assert(picture == 0 && s.tab->scroll_y == 0);
+    s.page_changed = false;
+    press(7, kb_Down); /* Also scrolls. */
+    assert(picture == -1 && s.tab->scroll_y == 33 && !s.page_moved);
+    pictures = 0;
+    with_web = false;
 }
 
 static void test_long_title(void) {
@@ -761,6 +831,7 @@ int main(void) {
     test_web_page_keys();
     test_form_keys();
     test_close_question();
+    test_image_keys();
     test_idle_exit();
     test_long_title();
     puts("all tests passed");

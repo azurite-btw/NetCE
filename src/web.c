@@ -42,6 +42,8 @@ static HttpResponse http;
 static bool getting_images; /* The connection is for the images of a complete page. */
 static int image;           /* The one that arrives, or -1 while the connection waits. */
 static bool image_asked;
+static bool want_large; /* The selected image for the large view, which has not arrived yet. */
+#define LARGE MAX_IMAGES /* In image */
 static bool connection_used; /* For another image before. */
 static bool sending; /* A form. Its page stays on screen until the answer, so that no text is lost. */
 static uint16_t form_len;
@@ -146,9 +148,24 @@ static char *append_number(char *out, uint32_t n) {
     return out + 1;
 }
 
-static void end_images(bool failed) {
+static void close_large(BrowserState *state, const char *message) {
+    want_large = false;
+    state->focus = FOCUS_VIEWPORT;
+    browser_redraw_page(state);
+    browser_set_status(state, message);
+}
+
+static void end_images(BrowserState *state, bool failed) {
+    if (failed && image == LARGE && state->focus == FOCUS_IMAGE) close_large(state, "This image can't be shown larger");
     images_stop(failed);
     disconnect();
+}
+
+void web_open_image(BrowserState *state) {
+    if (getting_images && image >= 0) end_images(state, false);
+    want_large = true;
+    state->focus = FOCUS_IMAGE;
+    browser_redraw_page(state);
 }
 
 /* Loads what is near the screen. The connection stays open for the next image. */
@@ -161,11 +178,21 @@ static void load_images(BrowserState *state) {
         scroll_y = state->tab->scroll_y;
         scrolled = lwip_now_ms();
     }
-    if (lwip_now_ms() - scrolled < SCROLL_PAUSE) return;
-    bool redraw = false;
-    int wanted = images_want(scroll_y, &redraw);
-    if (redraw) browser_redraw_page(state);
-    if (wanted < 0 || !images_begin(wanted)) return;
+    int wanted;
+    if (state->focus == FOCUS_IMAGE) {
+        if (!want_large) return;
+        wanted = LARGE;
+        if (!images_begin_large()) {
+            close_large(state, "Not enough memory");
+            return;
+        }
+    } else {
+        if (lwip_now_ms() - scrolled < SCROLL_PAUSE) return;
+        bool redraw = false;
+        wanted = images_want(scroll_y, &redraw);
+        if (redraw) browser_redraw_page(state);
+        if (wanted < 0 || !images_begin(wanted)) return;
+    }
     image = wanted;
     image_asked = false;
     connection_used = connection != NULL;
@@ -174,7 +201,7 @@ static void load_images(BrowserState *state) {
     if (connection) return;
     connection = lwip_socket_create(LWIP_SOCKET_ALTCP, LWIP_NETIF_EXT, NULL, HELPER_TIMEOUT);
     getting_images = true;
-    if (!connection || lwip_socket_connect(connection, HELPER_HOST, HELPER_PORT) != LWIP_OK) end_images(true);
+    if (!connection || lwip_socket_connect(connection, HELPER_HOST, HELPER_PORT) != LWIP_OK) end_images(state, true);
 }
 
 static void receive_image(BrowserState *state) {
@@ -184,29 +211,35 @@ static void receive_image(BrowserState *state) {
         if (ended) disconnect();
         return;
     }
+    if (image == LARGE && state->focus != FOCUS_IMAGE) { /* Closed before it was complete. */
+        end_images(state, false);
+        return;
+    }
     if (!image_asked) {
         if (status == LWIP_STATUS_CONNECTED) {
             char request[60] = "GET netce:images/";
-            strcpy(append_number(request + strlen(request), (uint32_t)image), " HTTP/1.1\r\nHost: netce\r\n\r\n");
+            char *end = append_number(request + strlen(request), (uint32_t)(image == LARGE ? images_selected() : image));
+            strcpy(image == LARGE ? strcpy(end, "/large") + 6 : end, " HTTP/1.1\r\nHost: netce\r\n\r\n");
             image_asked = true;
             ended = lwip_socket_write(connection, (const uint8_t *)request, strlen(request)) != LWIP_OK;
         }
-        if (ended) end_images(!connection_used); /* The helper closes a connection that waits for long. */
+        if (ended) end_images(state, !connection_used); /* The helper closes a connection that waits for long. */
         return;
     }
     size_t len = lwip_socket_read(connection, buffer, sizeof(buffer));
     if (!len) {
-        if (ended || lwip_now_ms() - last_progress > STALL_TIMEOUT) end_images(!connection_used || http.in_body);
+        if (ended || lwip_now_ms() - last_progress > STALL_TIMEOUT) end_images(state, !connection_used || http.in_body);
         return;
     }
     last_progress = lwip_now_ms();
     len = http_take(&http, (char *)buffer, len);
     int result = !http.in_body ? 0 : http.status == 200 ? images_take(buffer, len) : -1;
     if (result > 0) {
-        if (state->page_type == PAGE_WEB && images_is_visible(image)) browser_redraw_page(state);
+        if (image == LARGE) want_large = false; /* It is on screen already. */
+        else if (state->page_type == PAGE_WEB && images_is_visible(image)) browser_redraw_page(state);
         image = -1;
     } else if (http.failed || http.done || result < 0) {
-        end_images(true);
+        end_images(state, true);
     }
 }
 

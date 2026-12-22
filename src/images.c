@@ -16,12 +16,15 @@ static struct { uint16_t line, w; uint8_t h, slot; } images[MAX_IMAGES];
 static uint8_t count;
 static uint8_t *slots[SLOTS]; /* Pixels, or NULL if the slot is free. */
 static int used;          /* Bytes of all slots. */
-static int arriving = -1; /* It has a slot, but is not complete. */
+#define LARGE MAX_IMAGES
+static int arriving = -1; /* It has a slot, but is not complete. LARGE for the large view. */
+static int selected = -1;
+static uint16_t *page_colors; /* What the large view replaced, or NULL while it is closed. */
 static bool settled;      /* Nothing more to load until something changes. */
 
 /* Of the image that is arriving */
 static int filled;        /* Bytes of pixels */
-static uint8_t color_bytes;
+static int color_bytes;
 static uint8_t literals;  /* Still to copy */
 static uint8_t repeat;    /* Length of the repeated part whose distance arrives */
 static bool have_low;
@@ -50,6 +53,7 @@ static void unload(int image) {
 
 void images_clear(void) {
     while (count) unload(--count);
+    selected = -1;
 }
 
 int images_add(int w, int h) {
@@ -88,6 +92,26 @@ static int distance_of(int image) {
     int above = -top_of(image), below = top_of(image) + images[image].h - VIEWPORT_H;
     int distance = (above > 0 ? above : 0) + (below > 0 ? below : 0);
     return images_is_visible(image) ? distance : distance + MAX_IMAGE_H;
+}
+
+int images_selected(void) {
+    return selected;
+}
+
+void images_select(int image) {
+    selected = image;
+}
+
+int images_next(int scroll_y) {
+    if (count == 0) return -1;
+    if (selected >= 0) return (selected + 1) % count;
+    int image = 0;
+    while (image < count && 8 + images[image].line * PAGE_LINE_H + images[image].h <= scroll_y) image++;
+    return image % count;
+}
+
+int images_middle(int image) {
+    return 8 + images[image].line * PAGE_LINE_H - (VIEWPORT_H - images[image].h) / 2;
 }
 
 static int free_slot(void) {
@@ -138,11 +162,15 @@ int images_want(int scroll_y, bool *redraw) {
     return -1;
 }
 
+static void begin(int image) {
+    filled = color_bytes = literals = repeat = 0;
+    have_low = false;
+    arriving = image;
+}
+
 bool images_begin(int image) {
     int slot = free_slot();
     uint8_t *pixels = slot < SLOTS ? malloc((size_t)size_of(image)) : NULL;
-    filled = color_bytes = literals = repeat = 0;
-    have_low = false;
     if (!pixels) {
         images[image].slot = FAILED;
         return false;
@@ -150,22 +178,24 @@ bool images_begin(int image) {
     slots[slot] = pixels;
     used += size_of(image);
     images[image].slot = (uint8_t)slot;
-    arriving = image;
+    begin(image);
     return true;
 }
 
 void images_stop(bool failed) {
     int image = arriving;
-    if (image < 0) return;
+    if (image == LARGE) arriving = -1;
+    if (arriving < 0) return;
     unload(image);
     if (failed) images[image].slot = FAILED;
 }
 
 /* Returns the next position in the data, or NULL if it is bad. */
 static const uint8_t *take_part(uint8_t *pixels, const uint8_t *data, size_t len) {
-    const int size = size_of(arriving);
-    if (color_bytes < COLORS * 2) {
-        uint8_t *colors = (uint8_t *)&gfx_palette[IMAGES_FIRST_COLOR + images[arriving].slot * COLORS];
+    const bool large = arriving == LARGE;
+    const int size = large ? SCREEN_WIDTH * VIEWPORT_H : size_of(arriving);
+    if (color_bytes < (large ? IMAGES_COLORS : COLORS) * 2) {
+        uint8_t *colors = (uint8_t *)&gfx_palette[IMAGES_FIRST_COLOR + (large ? 0 : images[arriving].slot * COLORS)];
         colors[color_bytes++] = *data++;
     } else if (literals) {
         int n = literals < len ? literals : (int)len;
@@ -195,17 +225,44 @@ static const uint8_t *take_part(uint8_t *pixels, const uint8_t *data, size_t len
     return data;
 }
 
+/* Of the screen, not of the buffer for drawing. */
+static uint8_t *page_area(void) {
+    gfx_SetDrawScreen();
+    uint8_t *area = gfx_vbuffer[VIEWPORT_Y];
+    gfx_SetDrawBuffer();
+    return area;
+}
+
+bool images_begin_large(void) {
+    images_stop(false);
+    if (!page_colors) {
+        page_colors = malloc(IMAGES_COLORS * 2);
+        if (!page_colors) return false;
+        memcpy(page_colors, &gfx_palette[IMAGES_FIRST_COLOR], IMAGES_COLORS * 2);
+    }
+    begin(LARGE);
+    return true;
+}
+
+void images_close_large(void) {
+    if (!page_colors) return;
+    if (arriving == LARGE) arriving = -1;
+    memset(page_area(), COL_BG_PRIMARY, SCREEN_WIDTH * VIEWPORT_H); /* Before its colors change. */
+    memcpy(&gfx_palette[IMAGES_FIRST_COLOR], page_colors, IMAGES_COLORS * 2);
+    free(page_colors);
+    page_colors = NULL;
+}
+
 int images_take(const uint8_t *data, size_t len) {
     if (arriving < 0) return -1;
-    uint8_t *pixels = slots[images[arriving].slot];
+    uint8_t *pixels = arriving == LARGE ? page_area() : slots[images[arriving].slot];
     const uint8_t *end = data + len;
     while (data && data < end && arriving >= 0) data = take_part(pixels, data, (size_t)(end - data));
     return data ? arriving < 0 : -1;
 }
 
-void images_draw(int image, int x, int y, int top, int bottom) {
+static void draw_pixels(int image, int x, int y, int top, int bottom) {
     int w = images[image].w, h = images[image].h;
-    if (y >= bottom || y + h <= top) return;
     if (!has_slot(image) || image == arriving) {
         gfx_SetColor(COL_BG_SECONDARY);
         gfx_FillRectangle(x, y, w, h); /* Clipped by GraphX. */
@@ -216,6 +273,21 @@ void images_draw(int image, int x, int y, int top, int bottom) {
     const uint8_t *pixels = slots[images[image].slot];
     image_draw(&gfx_vbuffer[y + first][x], pixels + first * (w / 2), (uint8_t)(w / 2),
                (uint8_t)rows, (uint8_t)(IMAGES_FIRST_COLOR + images[image].slot * COLORS), SCREEN_WIDTH - w);
+}
+
+void images_draw(int image, int x, int y, int top, int bottom) {
+    int w = images[image].w, h = images[image].h;
+    if (y >= bottom || y + h <= top) return;
+    draw_pixels(image, x, y, top, bottom);
+    if (image != selected) return;
+    /* The line in the page color keeps the frame visible on any image. */
+    for (int i = 0; i < 4; i++) {
+        gfx_SetColor(i < 3 ? COL_ACCENT : COL_BG_PRIMARY);
+        gfx_FillRectangle(x + i, y + i, w - 2 * i, 1);
+        gfx_FillRectangle(x + i, y + h - 1 - i, w - 2 * i, 1);
+        gfx_FillRectangle(x + i, y + i, 1, h - 2 * i);
+        gfx_FillRectangle(x + w - 1 - i, y + i, 1, h - 2 * i);
+    }
 }
 
 int images_colors(void) {

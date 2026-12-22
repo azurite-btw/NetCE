@@ -11,6 +11,7 @@ void kb_Scan(void);
 #define kb_1 (1<<1)
 #define kb_2 (1<<1)
 #define kb_3 (1<<1)
+#define kb_2nd (1<<5)
 #define kb_4 (1<<2)
 #define kb_5 (1<<2)
 #define kb_6 (1<<2)

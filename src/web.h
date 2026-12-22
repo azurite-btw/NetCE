@@ -13,6 +13,7 @@ bool web_held(void);
 void web_reload(BrowserState *state);
 void web_submit(BrowserState *state, int link); /* Sends the changed fields and the button or field that was
                                                   * used. -1 for none: the page is only updated. */
+void web_open_image(BrowserState *state); /* Shows the selected image in FOCUS_IMAGE. */
 void web_stop(BrowserState *state); /* Keeps what has arrived. */
 bool web_loading(void);
 const char *web_error(void); /* NULL if there was none. */

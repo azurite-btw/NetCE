@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "browser_state.h"
+#include "config.h"
 #include "font.h"
 #include "html.h"
 #include "http.h"
@@ -28,6 +29,8 @@ uint8_t ti_Rename(const char *a, const char *b) { (void)a; (void)b; return 1; }
 
 uint16_t gfx_palette[256];
 uint8_t gfx_vbuffer[240][320];
+void gfx_SetDrawScreen(void) {}
+void gfx_SetDrawBuffer(void) {}
 static int boxes;
 void gfx_SetColor(uint8_t color) { (void)color; }
 void gfx_FillRectangle(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; boxes++; }
@@ -563,8 +566,10 @@ static void test_errors(void) {
 static const char image_data[] = COLORS "\x01\x12\x34\x81\x02\x00" COLORS "\x01\x56\x56";
 
 static bool is_loaded(int image) {
-    int before = boxes;
+    int before = boxes, frame = images_selected();
+    images_select(-1); /* The frame has boxes too. */
     images_draw(image, 0, 0, 0, 240);
+    images_select(frame);
     return boxes == before;
 }
 
@@ -741,11 +746,52 @@ static void test_images(void) {
     run(400);
     assert(page_links() == 1 && images_line(0) == 1 && page_link_line(0) == 2 && strstr(page_line(2), "Image"));
 
+    /* The large view: 208 colors, a gray area, and the last pixel. The other images get their colors back. */
+    enum { AREA = SCREEN_WIDTH * VIEWPORT_H };
+    static char large[2400];
+    int n = sprintf(large, "HTTP/1.0 200 OK\r\nContent-Length: %d\r\n\r\n", 416 + 2 + (AREA - 2 + 129) / 130 * 3 + 2);
+    memset(large + n, 0x21, 416), n += 416;
+    large[n++] = 0, large[n++] = 50;
+    for (int left = AREA - 2, part; left > 0; left -= part) {
+        part = left > 130 ? 130 : left;
+        large[n++] = (char)(part + 125), large[n++] = 1, large[n++] = 0;
+    }
+    large[n++] = 0, large[n++] = 77;
+    assert((AREA - 2) % 130 >= 3 && n <= (int)sizeof(large));
+    sites[3].start = "- 10.84.0.1 GET netce:images/1/large ";
+    sites[3].answer = large, sites[3].len = (size_t)n;
+    uint16_t before = gfx_palette[48];
+    assert(before != 0x2121 && images_next(0) == 0 && images_next(100) == 0);
+    images_select(1);
+    assert(images_next(0) == 0);
+    web_open_image(&state);
+    run(400);
+    assert(state.focus == FOCUS_IMAGE && gfx_palette[48] == 0x2121 && gfx_palette[255] == 0x2121 && is_loaded(0) && is_loaded(1));
+    assert(gfx_vbuffer[VIEWPORT_Y][0] == 50 && gfx_vbuffer[NAVBAR_Y - 1][318] == 50 && gfx_vbuffer[NAVBAR_Y - 1][319] == 77);
+    assert(gfx_vbuffer[NAVBAR_Y][0] != 50 && gfx_vbuffer[VIEWPORT_Y - 1][319] != 50);
+    images_close_large(); /* As when the page is drawn again. */
+    assert(gfx_palette[48] == before && gfx_vbuffer[NAVBAR_Y - 1][319] == COL_BG_PRIMARY);
+    state.focus = FOCUS_VIEWPORT;
+
+    web_open_image(&state); /* Closed while it arrives. */
+    run(20);
+    assert(state.focus == FOCUS_IMAGE && gfx_palette[48] == 0x2121);
+    state.focus = FOCUS_VIEWPORT;
+    images_close_large();
+    run(100);
+    assert(gfx_palette[48] == before && gfx_vbuffer[VIEWPORT_Y][0] == COL_BG_PRIMARY && !web_error());
+
+    sites[3].answer = "HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n", sites[3].len = 0;
+    web_open_image(&state);
+    run(100);
+    assert(state.focus == FOCUS_VIEWPORT && strstr(state.status_msg, "can't be shown larger") && images_selected() == 1);
+    images_close_large();
+
     /* Another page while the images arrive. */
     web_reload(&state);
     while (!strstr(last_request, "netce:images")) web_update(&state), state.needs_redraw = false;
     browser_navigate(&state, "a.com/pic");
-    assert(images_count() == 0);
+    assert(images_count() == 0 && images_selected() == -1);
     run(400);
     assert(images_count() == 2 && is_loaded(0) && is_loaded(1));
     web_reload(&state);

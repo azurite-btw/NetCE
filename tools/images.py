@@ -3,6 +3,9 @@
 An image is 16 colors of 2 bytes, then packets until width / 2 * height bytes are complete. A first byte n
 below 128 is followed by n + 1 bytes to copy. Otherwise n - 125 bytes repeat earlier ones of the same image, and
 2 bytes say how far back.
+
+A large image is the same with 208 colors and one byte per pixel. It fills the whole page area, so NetCE can write it
+straight to the screen. The bytes are palette entries, of which 0 is the page color.
 """
 import io
 
@@ -13,6 +16,8 @@ except ImportError:
 
 MIN_MATCH, MAX_MATCH = 3, 130
 TRIES = 16
+LARGE_W, LARGE_H = 320, 196  # The page area, VIEWPORT_H in config.h.
+LARGE_COLORS, FIRST_COLOR = 208, 48  # As in images.h.
 
 
 def color(r, g, b):
@@ -56,13 +61,25 @@ def compress(data):
     return bytes(out)
 
 
+def palette(picture, count):
+    values = (picture.getpalette() or [])[:count * 3]
+    values += [0] * (count * 3 - len(values))
+    return b"".join(color(*values[i:i + 3]).to_bytes(2, "little") for i in range(0, count * 3, 3))
+
+
+def encode_large(png):
+    picture = Image.open(io.BytesIO(png)).convert("RGB")
+    picture = picture.quantize(LARGE_COLORS, method=Image.Quantize.MEDIANCUT, kmeans=2)  # Dithering would double the size.
+    area = Image.new("L", (LARGE_W, LARGE_H), 0)
+    pixels = Image.frombytes("L", picture.size, bytes(n + FIRST_COLOR for n in picture.tobytes()))
+    area.paste(pixels, ((LARGE_W - picture.width) // 2, (LARGE_H - picture.height) // 2))
+    return palette(picture, LARGE_COLORS) + compress(area.tobytes())
+
+
 def encode(picture):
     few = picture.quantize(16, method=Image.Quantize.MEDIANCUT, kmeans=2)
     pixels = picture.quantize(palette=few, dither=Image.Dither.FLOYDSTEINBERG).tobytes()
-    values = (few.getpalette() or [])[:48]
-    values += [0] * (48 - len(values))
-    colors = b"".join(color(*values[i:i + 3]).to_bytes(2, "little") for i in range(0, 48, 3))
-    return colors + compress(bytes((pixels[i] & 15) << 4 | pixels[i + 1] & 15 for i in range(0, len(pixels), 2)))
+    return palette(few, 16) + compress(bytes((pixels[i] & 15) << 4 | pixels[i + 1] & 15 for i in range(0, len(pixels), 2)))
 
 
 def encode_sheets(sheets, boxes):

@@ -33,7 +33,8 @@ typedef enum {
     FOCUS_THEMES,
     FOCUS_FIELD,  /* Typing in the selected field of a web page */
     FOCUS_OPTIONS, /* Choosing in the selected list of a web page */
-    FOCUS_CLOSE   /* Asking whether to close NetCE */
+    FOCUS_CLOSE,  /* Asking whether to close NetCE */
+    FOCUS_IMAGE   /* The large view of an image of a web page */
 } UIFocusMode;
 
 typedef struct {
@@ -79,7 +80,7 @@ typedef struct {
     char edit_url[MAX_URL_LEN];
     uint8_t cursor_pos;
     uint8_t edit_scroll; /* First visible character. Updated when drawn, because it depends on text width. */
-    bool alpha_lock;
+    bool alpha_lock; /* Letters. ALPHA switches to digits and symbols for one character. */
     uint8_t blink_time; /* Loop passes since the last key. The cursor is hidden while the CURSOR_BLINK bit is set. */
 
     uint8_t menu_selected;

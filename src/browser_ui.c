@@ -270,7 +270,7 @@ static void draw_header(BrowserState *state) {
 }
 
 static void draw_navbar(const BrowserState *state) {
-    bool in_tabs = state->focus == FOCUS_TABS;
+    const bool in_tabs = state->focus == FOCUS_TABS, in_image = state->focus == FOCUS_IMAGE;
     char tabs_label[14] = GLYPH_TABS " Tabs (";
     strcpy(browser_append_number(tabs_label + strlen(tabs_label), state->tab_count), ")");
 
@@ -283,11 +283,11 @@ static void draw_navbar(const BrowserState *state) {
     };
     /* Buttons that would do nothing are greyed out. */
     const bool enabled[5] = {
-        in_tabs ? state->tab_count > 0 : browser_can_go_back(state),
-        in_tabs ? state->tab_count > 0 : !state->home_active,
-        in_tabs || !state->home_active,
-        true,
-        in_tabs ? state->tab_count < MAX_TABS : browser_can_go_forward(state)
+        in_image || (in_tabs ? state->tab_count > 0 : browser_can_go_back(state)),
+        !in_image && (in_tabs ? state->tab_count > 0 : !state->home_active),
+        !in_image && (in_tabs || !state->home_active),
+        !in_image,
+        !in_image && (in_tabs ? state->tab_count < MAX_TABS : browser_can_go_forward(state))
     };
 
     fill(0, NAVBAR_Y, SCREEN_WIDTH, NAVBAR_HEIGHT, COL_BG_CHROME);
@@ -382,14 +382,15 @@ static void draw_help(int y) {
         { "F1 to F5", "Bottom bar buttons" },
         { "UP/DOWN", "Select links or scroll" },
         { "ENTER", "Open, press, type or send" },
-        { "ALPHA", "Letters or digits/symbols" },
+        { "2ND", "Select an image, ENTER enlarges it" },
+        { "ALPHA", "One digit or symbol" },
         { "CLEAR", "Erase text, close or quit" },
         { "DEL", "Delete text, bookmark or tab" },
         { "In Tabs", "F1 close, F2 twice close all, F5 new" }
     };
     print_heading("NetCE Browser Controls", y);
     y += 16;
-    for (int i = 0; i < 9; i++, y += 11) {
+    for (int i = 0; i < 10; i++, y += 11) {
         print(keys[i][0], CONTENT_X, y, COL_TEXT_PRIMARY);
         print(keys[i][1], CONTENT_X + 64, y, COL_TEXT_SECONDARY);
     }
@@ -766,16 +767,18 @@ void browser_ui_draw(BrowserState *state) {
     link_bar_h = ease(link_bar_h, LINK_BAR_H, 2, 1);
 
     font_set_clip(VIEWPORT_Y, NAVBAR_Y); /* Bookmarks can be taller than the page area. */
+    if (state->focus != FOCUS_IMAGE) images_close_large();
     if (state->page_changed) {
-        bool is_web = state->page_type == PAGE_WEB && state->focus != FOCUS_TABS;
+        bool is_web = state->page_type == PAGE_WEB && state->focus != FOCUS_TABS && state->focus != FOCUS_IMAGE;
         /* While a page loads, its last line can still grow. */
         bool moved = is_web && state->page_moved && page_lines() > 0 && !web_loading();
         if (!moved) gfx_FillScreen(COL_BG_PRIMARY); /* Faster than filling only the page area. */
         if (is_web) draw_web_page(state, moved ? drawn_link[1] : -1);
         else if (state->focus == FOCUS_TABS) draw_tabs(state);
+        else if (state->focus == FOCUS_IMAGE) print_centered("Loading image...", 0, SCREEN_WIDTH, VIEWPORT_Y + VIEWPORT_H / 2 - 4, COL_TEXT_SECONDARY);
         else draw_page(state);
     } else {
-        if (!same_page) {
+        if (!same_page || state->focus == FOCUS_IMAGE) { /* The large image arrives on the screen only. */
             gfx_BlitScreen();
             drawn_link[0] = drawn_link[1];
         }
