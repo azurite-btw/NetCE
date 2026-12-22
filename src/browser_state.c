@@ -506,7 +506,8 @@ bool browser_save_to_ram(BrowserState *state) {
     header.tab_count = state->tab_count;
     header.active_tab = state->active_tab;
 
-    uint8_t handle = ti_Open(SAVE_APPVAR_NAME, "w");
+    /* Write a full copy first, so a failed write leaves the previous save intact. */
+    uint8_t handle = ti_Open(TEMP_APPVAR_NAME, "w");
     if (!handle) return false;
     bool ok =
         ti_Write(&header, sizeof(header), 1, handle) == 1 &&
@@ -514,7 +515,12 @@ bool browser_save_to_ram(BrowserState *state) {
         ti_Write(&state->bookmark_count, sizeof(state->bookmark_count), 1, handle) == 1 &&
         ti_Write(state->bookmarks, sizeof(BookmarkItem), MAX_BOOKMARKS, handle) == MAX_BOOKMARKS;
     ti_Close(handle);
-    return ok;
+    if (!ok) {
+        ti_Delete(TEMP_APPVAR_NAME);
+        return false;
+    }
+    ti_Delete(SAVE_APPVAR_NAME);
+    return ti_Rename(TEMP_APPVAR_NAME, SAVE_APPVAR_NAME) == 0;
 }
 
 static bool is_legacy_home_url(const char *url, const char *title) {
@@ -571,6 +577,9 @@ static void sanitize_saved_tabs(BrowserTab *tabs, uint8_t tab_count) {
 }
 
 bool browser_load_from_ram(BrowserState *state) {
+    /* Recover a save interrupted before its rename. Does nothing if the save exists. */
+    ti_Rename(TEMP_APPVAR_NAME, SAVE_APPVAR_NAME);
+
     uint8_t handle = ti_Open(SAVE_APPVAR_NAME, "r");
     if (!handle) return false;
 
@@ -640,6 +649,7 @@ bool browser_load_from_ram(BrowserState *state) {
 }
 
 bool browser_delete_ram_save(void) {
+    ti_Delete(TEMP_APPVAR_NAME);
     uint8_t handle = ti_Open(SAVE_APPVAR_NAME, "r");
     if (!handle) return false;
     ti_Close(handle);

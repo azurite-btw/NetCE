@@ -102,6 +102,7 @@ Autosave is off by default. When it is on, NetCE saves tabs, tab history and boo
 
 - Turning autosave off deletes the save. So does quitting with autosave off.
 - With autosave off, bookmark changes are lost on exit.
+- Each save is written to a temporary AppVar, `NETCETMP`, which then replaces `NETCESV`. This needs about 11 KB of free RAM besides the existing save. If there is not enough, NetCE shows a message and keeps the previous save.
 - The AppVar is created in RAM and NetCE never archives it, so a RAM reset erases it.
 
 ## Limits
@@ -143,6 +144,8 @@ The address bar edits a separate buffer, `edit_url`. `url` changes only when the
 
 `NETCESV` is a raw dump of C structs: a header, all 10 tab slots, the bookmark count and all 10 bookmark slots. The header starts with the magic `NCE6` and a version. NetCE writes version 7 and reads versions 6 and 7. The header field `reserved_theme_mode` now stores whether Home was active.
 
+`browser_load_from_ram()` first renames a leftover `NETCETMP` if `NETCESV` is missing, which recovers a save interrupted between the delete and the rename.
+
 `BrowserTab` is packed because toolchain v15.0 aligns `int16_t` to 2 bytes, which would otherwise change the layout.
 
 Changing `BrowserTab`, `BookmarkItem` or any limit in the table above changes this layout. If you do, increase `SAVE_VERSION` and handle or reject older versions in `browser_load_from_ram()`.
@@ -161,6 +164,5 @@ Update `current_menu_count()` and `execute_menu_selection()` in `input.c`, and t
 
 ## Known issues
 
-- **A failed autosave loses the previous save.** NetCE overwrites the AppVar in place and shows a message if that fails. Keeping the old copy until the new one is written would need about 11 KB more free RAM.
 - **History opened from Home is nearly empty.** It opens in a new tab, so it lists only itself.
 - **Long addresses are cut off** at the right edge of the screen.

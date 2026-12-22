@@ -10,6 +10,7 @@
 #define MAX_BOOKMARKS    10
 #define MAX_TABS         10
 #define SAVE_APPVAR_NAME "NETCESV"
+#define TEMP_APPVAR_NAME "NETCETMP"
 
 typedef enum {
     PAGE_UNKNOWN = 0,
