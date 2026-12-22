@@ -101,7 +101,7 @@ A filled star in the address bar means the page is bookmarked; an outlined star 
 
 ## Long text
 
-Text that does not fit ends in `...`. While you edit an address, it scrolls instead, and the characters next to hidden text fade out.
+Text that does not fit ends in `...`. While you edit an address, it scrolls instead: an arrow at either end shows that there is more text that way, and the characters next to it fade out.
 
 ## Built-in addresses
 

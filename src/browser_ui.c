@@ -193,6 +193,12 @@ static void format_location(const BrowserState *state, char *out, size_t out_siz
     }
 }
 
+/* A 3x6 arrow with its tip at tip_x, pointing left (dir 1) or right (dir -1). */
+static void draw_scroll_arrow(int tip_x, int y, int dir) {
+    gfx_SetColor(COL_ACCENT);
+    for (int i = 0; i < 3; i++) gfx_VertLine(tip_x + i * dir, y + 2 - i, 2 + i * 2);
+}
+
 static void draw_header(const BrowserLayout *layout, const BrowserState *state) {
     gfx_SetColor(COL_BG_CHROME);
     gfx_FillRectangle(layout->header.x, layout->header.y, layout->header.w, layout->header.h);
@@ -258,7 +264,7 @@ static void draw_header(const BrowserLayout *layout, const BrowserState *state) 
                     badge_x + (badge_w - 6) / 2, badge_y + (badge_h - 8) / 2,
                     COL_TEXT_PRIMARY, COL_BG_ELEVATED);
 
-        text_end_x = badge_x - 4;
+        text_end_x = badge_x - 8; /* Leaves room for the scroll arrow. */
     }
 
     gfx_SetTextBGColor(omni_fill);
@@ -294,7 +300,10 @@ static void draw_header(const BrowserLayout *layout, const BrowserState *state) 
 
     if (state->edit_url[0] == '\0')
         print_color("Search or type URL", text_start_x, text_y, COL_TEXT_SECONDARY, omni_fill);
-    /* The two characters next to hidden text fade out. */
+    /* Arrows point to hidden text, and the two characters next to it fade out. */
+    const int arrow_y = layout->omni_bar.y + (layout->omni_bar.h - 6) / 2;
+    if (text != state->edit_url) draw_scroll_arrow(layout->omni_bar.x + 3, arrow_y, 1);
+    if (text[n]) draw_scroll_arrow(text_end_x + 5, arrow_y, -1);
     char c[2] = { 0 };
     for (int i = 0, x = text_start_x; i < n; i++) {
         int edge = 2;
