@@ -42,7 +42,7 @@ void images_clear(void) {
 
 int images_room(void) {
     if (!stored) ti_Delete(APPVAR_NAME); /* Left over if the program was interrupted. */
-    size_t available = os_MemChk(NULL);
+    size_t available = os_MemChk(NULL) + (stored ? (size_t)used : 0);
     if (available < FREE_RAM) return 0;
     available -= FREE_RAM;
     return available > MAX_ROOM ? MAX_ROOM : (int)available;

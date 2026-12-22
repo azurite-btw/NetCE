@@ -37,12 +37,16 @@ static bool new_key(uint8_t ignored_group1_keys) {
     return false;
 }
 
+static bool is_typing(const BrowserState *state) {
+    return state->focus == FOCUS_OMNIBAR || state->focus == FOCUS_FIELD;
+}
+
 /* Held arrows repeat everywhere. Characters and DEL repeat only while editing
  * text, because elsewhere DEL closes tabs and removes bookmarks. */
 static void update_key_repeat(const BrowserState *state) {
     uint8_t held[8] = { 0 };
     held[7] = 0xFF;
-    if (state->focus == FOCUS_OMNIBAR) {
+    if (is_typing(state)) {
         held[1] = kb_Del;
         for (int g = 0; g < 5; g++)
             for (int bit = 0; bit < 8; bit++)
@@ -63,7 +67,7 @@ static void update_key_repeat(const BrowserState *state) {
     if (++hold_time < REPEAT_DELAY) return;
 
     /* Forget the held keys so key_pressed() reports them again. */
-    hold_time = REPEAT_DELAY - (state->focus == FOCUS_OMNIBAR ? REPEAT_RATE_TEXT : REPEAT_RATE_LIST);
+    hold_time = REPEAT_DELAY - (is_typing(state) ? REPEAT_RATE_TEXT : REPEAT_RATE_LIST);
     for (int i = 1; i <= 7; i++) prev_data[i] &= (uint8_t)~held[i];
     repeating = true;
 }
@@ -103,13 +107,18 @@ static void set_focus(BrowserState *state, UIFocusMode focus) {
     browser_redraw_page(state);
 }
 
-static void focus_omnibar(BrowserState *state) {
-    set_focus(state, FOCUS_OMNIBAR);
+/* edit_url already has the text. */
+static void start_typing(BrowserState *state, UIFocusMode focus) {
+    set_focus(state, focus);
     state->edit_scroll = 0;
     state->blink_time = 0;
-    state->status_timer = 0; /* Messages cover the address bar. */
-    strcpy(state->edit_url, state->tab->url);
     state->cursor_pos = (uint8_t)strlen(state->edit_url);
+}
+
+static void focus_omnibar(BrowserState *state) {
+    strcpy(state->edit_url, state->tab->url);
+    start_typing(state, FOCUS_OMNIBAR);
+    state->status_timer = 0; /* Messages cover the address bar. */
 }
 
 static void scroll_to(BrowserState *state, int y) {
@@ -138,7 +147,8 @@ static int web_link_y(int link) {
 
 static bool web_link_visible(const BrowserState *state, int link) {
     int y = web_link_y(link) - state->tab->scroll_y;
-    return y >= 0 && y <= VIEWPORT_H - PAGE_LINE_H;
+    char type = page_field_type(link);
+    return y >= 0 && y <= VIEWPORT_H - PAGE_LINE_H * (type == FIELD_TEXT || type == FIELD_SELECT ? 2 : 1);
 }
 
 /* Selects the next link on screen in this direction, or scrolls if there is none. */
@@ -166,6 +176,27 @@ static void jump_to_web_link(BrowserState *state, int link) {
     browser_redraw_page(state);
 }
 
+static void use_web_link(BrowserState *state, int link) {
+    switch (page_field_type(link)) {
+        case 0:
+            browser_navigate(state, browser_link_url(state, link));
+            break;
+        case FIELD_BUTTON:
+            web_submit(state, link);
+            break;
+        case FIELD_SELECT:
+            set_focus(state, FOCUS_OPTIONS);
+            break;
+        case FIELD_TEXT:
+            if (page_field_get(link, PART_VALUE, state->edit_url) < MAX_URL_LEN) start_typing(state, FOCUS_FIELD);
+            else browser_set_status(state, "This text is too long to edit"); /* It would be cut off. */
+            break;
+        default:
+            page_field_toggle(link);
+            browser_redraw_page(state);
+    }
+}
+
 /* Returns false for keys that work as on other pages. */
 static bool update_web_page(BrowserState *state) {
     int links = page_links();
@@ -174,6 +205,8 @@ static bool update_web_page(BrowserState *state) {
         web_stop(state);
     } else if (key_pressed(1, kb_Window) || (web_held() && key_pressed(6, kb_Enter))) {
         web_reload(state);
+    } else if (key_pressed(4, kb_Stat) && page_has_fields()) {
+        web_submit(state, -1);
     } else if (key_pressed(7, kb_Down)) {
         move_on_web_page(state, 1);
     } else if (key_pressed(7, kb_Up)) {
@@ -182,8 +215,7 @@ static bool update_web_page(BrowserState *state) {
     } else if (key_pressed(7, kb_Left | kb_Right)) {
         if (links) jump_to_web_link(state, (selected + (key_pressed(7, kb_Left) ? links - 1 : 1)) % links);
     } else if (key_pressed(6, kb_Enter)) {
-        if (selected < links && web_link_visible(state, selected))
-            browser_navigate(state, browser_link_url(state, selected));
+        if (selected < links && web_link_visible(state, selected)) use_web_link(state, selected);
     } else {
         return false;
     }
@@ -205,7 +237,9 @@ static void type_char(BrowserState *state) {
     }
 }
 
-static void update_omnibar(BrowserState *state) {
+/* In the address bar, or in a field of a web page. */
+static void update_typing(BrowserState *state) {
+    const bool in_field = state->focus == FOCUS_FIELD;
     if (!new_key(0)) {
         if (++state->blink_time % CURSOR_BLINK == 0) state->needs_redraw = true;
         return;
@@ -219,7 +253,8 @@ static void update_omnibar(BrowserState *state) {
         state->cursor_pos = 0;
     } else if (key_pressed(6, kb_Enter) || key_pressed(4, kb_Stat)) {
         set_focus(state, FOCUS_VIEWPORT);
-        browser_navigate(state, state->edit_url);
+        if (in_field) web_submit(state, state->tab->selected_link);
+        else browser_navigate(state, state->edit_url);
     } else if (key_pressed(1, kb_Del)) {
         if (state->cursor_pos == 0) return;
         memmove(cursor - 1, cursor, strlen(cursor) + 1);
@@ -230,10 +265,33 @@ static void update_omnibar(BrowserState *state) {
         state->cursor_pos++;
     } else if (key_pressed(7, kb_Down)) {
         set_focus(state, FOCUS_VIEWPORT);
+        if (in_field) move_on_web_page(state, 1);
+    } else if (key_pressed(7, kb_Up) && in_field) {
+        set_focus(state, FOCUS_VIEWPORT);
+        move_on_web_page(state, -1);
     } else if (key_pressed(2, kb_Alpha)) {
         state->alpha_lock = !state->alpha_lock;
     } else {
         type_char(state);
+    }
+}
+
+/* The page has the text after every key, so any way of leaving the field keeps it. */
+static void update_field(BrowserState *state) {
+    int link = state->tab->selected_link;
+    update_typing(state);
+    if (state->focus != FOCUS_FIELD || page_field_set(link, state->edit_url)) return;
+    page_field_get(link, PART_VALUE, state->edit_url);
+    state->cursor_pos = (uint8_t)strlen(state->edit_url);
+    browser_set_status(state, "This page has no room for more");
+}
+
+static void update_options(BrowserState *state) {
+    if (key_pressed(7, kb_Up | kb_Down)) {
+        page_field_choose(state->tab->selected_link, key_pressed(7, kb_Up) ? -1 : 1);
+        state->needs_redraw = true;
+    } else if (key_pressed(6, kb_Enter | kb_Clear)) {
+        set_focus(state, FOCUS_VIEWPORT);
     }
 }
 
@@ -396,10 +454,12 @@ static bool handle_keys(BrowserState *state) {
             select_tab(state, state->active_tab);
         }
     } else if (key_pressed(3, kb_GraphVar)) {
-        if (state->focus == FOCUS_OMNIBAR) set_focus(state, FOCUS_VIEWPORT);
+        if (is_typing(state) || state->focus == FOCUS_OPTIONS) set_focus(state, FOCUS_VIEWPORT);
         else if (state->focus == FOCUS_VIEWPORT) focus_omnibar(state);
     } else switch (state->focus) {
-        case FOCUS_OMNIBAR: update_omnibar(state); break;
+        case FOCUS_OMNIBAR: update_typing(state); break;
+        case FOCUS_FIELD:   update_field(state); break;
+        case FOCUS_OPTIONS: update_options(state); break;
         case FOCUS_MENU:    update_menu(state); break;
         case FOCUS_TABS:    update_tabs(state); break;
         default:            return update_page(state);

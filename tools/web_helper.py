@@ -17,7 +17,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 import chrome
 import images
@@ -28,6 +28,8 @@ CONNECT_TIMEOUT = 5  # Seconds. NetCE gives up after 30 without an answer, and C
 LOAD_TIME = 8
 MAX_URL = 127  # In NetCE.
 IMAGES = "netce:images"  # NetCE asks for this after a page.
+ACT = "netce:act"  # NetCE sends input for the last page here.
+MAX_INPUT = 4096
 REFUSED = (403, 429, 503)  # Typical answers to automated browsers.
 
 # NetCE ignores these, so they would only take time on the USB cable.
@@ -81,6 +83,16 @@ def same_page(a, b):
     return (a.scheme, a.netloc.lower(), a.path or "/", a.query) == (b.scheme, b.netloc.lower(), b.path or "/", b.query)
 
 
+def parse_input(body):
+    """Returns the changed fields as pairs of number and text, and what to press. Raises ValueError."""
+    pairs = parse_qsl(body.decode("ascii"), keep_blank_values=True, strict_parsing=True, errors="strict",
+                      max_num_fields=50)
+    name, go = pairs.pop() if pairs else ("", "")
+    if name != "go" or not all(re.fullmatch("[0-9]{1,5}", number) for number in [go, *(n for n, _ in pairs)]):
+        raise ValueError("bad input")
+    return [(int(number), text) for number, text in pairs], int(go)
+
+
 class Pages:
     def __init__(self, program):
         self.program = program  # None to do without Chrome.
@@ -117,6 +129,33 @@ class Pages:
             self.images = b""
             return self.browse(url, room) or ("helper", *fetch_or_explain(url, user_agent))
 
+    def act(self, changes, go, room=0):
+        """The same as get() for input on the last page."""
+        text = {"Content-Type": "text/plain"}
+        with self.lock:
+            self.moved, self.images = None, b""
+            if not self.browser:
+                return "helper", 410, text, b"This page is no longer open."
+            try:
+                address, _, kind, html, self.images = self.browser.act(changes, go, room if images.Image else 0)
+            except chrome.Gone as error:
+                return "Chrome", 410, text, str(error).encode()
+            except ValueError as error:
+                return "Chrome", 400, text, str(error).encode()
+            except chrome.PageError as error:
+                return "Chrome", 502, text, f"Your computer could not load this page.\n\n{error}".encode()
+            except chrome.ChromeError as error:
+                print(f"Chrome will start again: {error}", flush=True)
+                self.close()
+                return "Chrome", 410, text, b"This page is no longer open."
+        if not chrome.is_text(kind):
+            return "Chrome", 200, {"Content-Type": kind}, b""
+        headers = {"Content-Type": "text/html; charset=utf-8"}
+        address = address.split("#")[0]
+        if len(address) <= MAX_URL:
+            headers["X-NetCE-Address"] = address
+        return "Chrome", 200, headers, html.encode("utf-8", "replace")
+
     def browse(self, url, room):
         """Returns None if Chrome can't load the page."""
         if self.program and not self.browser:
@@ -133,7 +172,7 @@ class Pages:
             return None
         if status in REFUSED:
             return None
-        if not kind.startswith("text/") and "html" not in kind:
+        if not chrome.is_text(kind):
             return "Chrome", status, {"Content-Type": kind}, b""
         page = "Chrome", status, {"Content-Type": "text/html; charset=utf-8"}, html.encode("utf-8", "replace")
         address = address.split("#")[0]
@@ -149,9 +188,28 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         start = time.monotonic()
+        self.answer(start, *self.server.pages.get(self.path, self.headers.get("User-Agent", "NetCE"), self.room()))
+
+    def do_POST(self):
+        start = time.monotonic()
+        length = self.headers.get("Content-Length", "")
+        try:
+            if self.path != ACT or not re.fullmatch("[0-9]{1,5}", length) or int(length) > MAX_INPUT:
+                raise ValueError("bad request")
+            body = self.rfile.read(int(length))
+            if len(body) < int(length):
+                raise ValueError("incomplete request")
+            changes, go = parse_input(body)
+        except ValueError:
+            self.answer(start, "helper", 400, {"Content-Type": "text/plain"}, b"This input is not valid.")
+            return
+        self.answer(start, *self.server.pages.act(changes, go, self.room()))
+
+    def room(self):
         room = self.headers.get("X-NetCE-Room", "")
-        loader, status, headers, body = self.server.pages.get(
-            self.path, self.headers.get("User-Agent", "NetCE"), int(room) if re.fullmatch(r"[0-9]{1,5}", room) else 0)
+        return int(room) if re.fullmatch(r"[0-9]{1,5}", room) else 0
+
+    def answer(self, start, loader, status, headers, body):
         loaded = time.monotonic()
         try:
             self.send_response(status)

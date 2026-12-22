@@ -1,4 +1,5 @@
 #include "html.h"
+#include "config.h"
 #include "page.h"
 #include "url.h"
 #include <stdlib.h>
@@ -12,9 +13,11 @@ static const char *base;
 static uint8_t state;
 static bool plain, in_title, closing;
 static char quote;            /* Of the attribute value. 0 if it has none. */
-static char tag[12], attr[8]; /* Longer names are cut off, and match nothing. */
+static char tag[13], attr[8]; /* Longer names are cut off, and match nothing. */
 static char entity[10];
-static char href[MAX_URL_LEN * 2]; /* Before "&amp;" is decoded. */
+IN_PROGRAM static char href[1024]; /* Before "&amp;" is decoded. Or the parts of a field, as in page.h. */
+static bool in_field; /* The tag is a field or button of tools/page.js. */
+static char part;     /* The part whose text arrives. 0 for none. */
 static char alt[48];
 static char title[64];
 static uint8_t tag_len, attr_len, entity_len, title_len, alt_len, matched;
@@ -27,14 +30,23 @@ void html_begin(const char *page_url, bool is_plain) {
     base = page_url;
     plain = is_plain;
     state = TEXT;
-    in_title = false;
+    in_title = in_field = false;
+    part = 0;
     title_len = code_left = 0;
     title[0] = '\0';
     page_clear();
     page_set_pre(plain);
 }
 
+static void add_to_field(char c) {
+    if (href_len < sizeof(href) - 1) href[href_len++] = c;
+}
+
 static void put(char c) {
+    if (part) {
+        add_to_field((uint8_t)c < ' ' ? ' ' : c);
+        return;
+    }
     if (!in_title) {
         page_put(c);
         return;
@@ -141,12 +153,32 @@ static void open_link(void) {
         p++;
         memmove(p, p + 4, strlen(p + 4) + 1);
     }
-    if (url_resolve(address, base, href)) page_link(href);
+    const char *start = href;
+    while (*start && (uint8_t)*start <= ' ') start++; /* It must not look like a field. */
+    if (url_resolve(address, base, start)) page_link(start);
+}
+
+static void end_field(void) {
+    href[href_len] = '\0';
+    page_link_end();
+    if (closing || !strchr(href, PART_NUMBER)) return;
+    if (tag[5] == 'b') page_link(href);
+    else if (strchr(href, PART_VALUE)) page_field(href);
+}
+
+static void start_part(void) {
+    static const char names[][6] = { "value", "n", "type", "label", "opts", "group" }; /* In the order of page.h. */
+    part = 0;
+    code_left = 0;
+    for (uint8_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+        if (strcmp(names[i], attr) == 0) part = (char)(i + 1);
+    if (part) add_to_field(part);
 }
 
 static void end_tag(void) {
     tag[tag_len] = '\0';
     state = TEXT;
+    part = 0;
     if (tag_len >= sizeof(tag) - 1) return;
 
     if (strcmp(tag, "a") == 0) {
@@ -159,6 +191,8 @@ static void end_tag(void) {
         if (page_link_is_empty()) put_text(alt);
     } else if (strcmp(tag, "netceimg") == 0) { /* From tools/page.js */
         page_image(image_w, image_h);
+    } else if (strcmp(tag, "netcefield") == 0 || strcmp(tag, "netcebutton") == 0) {
+        end_field();
     } else if (strcmp(tag, "br") == 0) {
         page_br();
     } else if (is_one_of(" td th ")) {
@@ -201,7 +235,9 @@ static void take_digit(int *number, char c) {
 }
 
 static void take_value(char c) {
-    if (strcmp(attr, "href") == 0) {
+    if (in_field) {
+        if (part) put_byte((uint8_t)c);
+    } else if (strcmp(attr, "href") == 0) {
         if (href_len < sizeof(href)) href[href_len++] = c;
     } else if (strcmp(attr, "alt") == 0) {
         if (alt_len < sizeof(alt) - 1) alt[alt_len++] = c;
@@ -223,14 +259,14 @@ static void take(char c) {
             break;
         case ENTITY:
             if (c == ';' && entity_len) {
-                state = TEXT;
+                state = part ? VALUE : TEXT;
                 put_entity();
             } else if (((lower(c) >= 'a' && lower(c) <= 'z') || (c >= '0' && c <= '9') || c == '#') &&
                        entity_len < sizeof(entity) - 1) {
                 entity[entity_len++] = c;
             } else { /* Only a "&". */
                 entity[entity_len] = '\0';
-                state = TEXT;
+                state = part ? VALUE : TEXT;
                 put('&');
                 put_text(entity);
                 take(c);
@@ -240,6 +276,7 @@ static void take(char c) {
             tag_len = 0;
             href_len = alt_len = 0;
             image_w = image_h = 0;
+            in_field = false;
             closing = c == '/';
             if (closing || (lower(c) >= 'a' && lower(c) <= 'z')) {
                 state = TAG_NAME;
@@ -255,8 +292,15 @@ static void take(char c) {
             break;
         case TAG_NAME:
             if (c == '>') end_tag();
-            else if (is_space(c) || c == '/') state = ATTR_START;
-            else if (tag_len < sizeof(tag) - 1) tag[tag_len++] = lower(c);
+            else if (is_space(c) || c == '/') {
+                state = ATTR_START;
+                tag[tag_len] = '\0';
+                in_field = !closing && (strcmp(tag, "netcefield") == 0 || strcmp(tag, "netcebutton") == 0);
+                if (in_field && tag[5] == 'b') {
+                    add_to_field(PART_TYPE);
+                    add_to_field(FIELD_BUTTON);
+                }
+            } else if (tag_len < sizeof(tag) - 1) tag[tag_len++] = lower(c);
             break;
         case ATTR_START:
             if (c == '>') end_tag();
@@ -278,12 +322,16 @@ static void take(char c) {
             if (is_space(c)) break;
             state = VALUE;
             quote = c == '"' || c == '\'' ? c : 0;
+            if (in_field) start_part();
             if (!quote) take(c);
             break;
         case VALUE:
             if (quote ? c == quote : is_space(c)) state = ATTR_START;
             else if (!quote && c == '>') end_tag();
-            else take_value(c);
+            else if (c == '&' && part) {
+                state = ENTITY;
+                entity_len = 0;
+            } else take_value(c);
             break;
         case DECLARATION:
             if (c == '>') state = TEXT;

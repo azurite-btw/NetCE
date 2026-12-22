@@ -54,7 +54,7 @@ static void take_header(HttpResponse *http) {
     } else if ((value = header_value(line, "Content-Length"))) {
         http->has_length = true;
         http->left = strtoul(value, NULL, 10);
-    } else if ((value = header_value(line, "Location"))) {
+    } else if ((value = header_value(line, "Location")) || (value = header_value(line, "X-NetCE-Address"))) {
         /* A cut-off address would open another page. */
         if (strlcpy(http->location, value, MAX_URL_LEN) >= MAX_URL_LEN) http->location[0] = '\0';
     }

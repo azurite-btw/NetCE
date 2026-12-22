@@ -9,7 +9,7 @@ import sys
 import tempfile
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "tools"))
@@ -28,6 +28,15 @@ def ask(server, url, room="0"):
     connection.request("GET", url, headers={"X-NetCE-Room": room})
     answer = connection.getresponse()
     result = answer.status, answer.getheader("Location"), answer.read()
+    connection.close()
+    return result
+
+
+def post(server, body, path=helper.ACT, room="0", **headers):
+    connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=30)
+    connection.request("POST", path, body, {"X-NetCE-Room": room, **headers})
+    answer = connection.getresponse()
+    result = answer.status, answer.getheader("X-NetCE-Address"), answer.read()
     connection.close()
     return result
 
@@ -53,6 +62,12 @@ class FakeChrome:
             return url, 200, "application/pdf", "", b""
         return url.replace("old", "new"), 200, "text/html", "page", f"{url[-3:]} {room}".encode()
 
+    def act(self, changes, go, room):
+        errors = {1: chrome.Gone, 2: ValueError, 3: chrome.PageError, 4: chrome.ChromeError}
+        if go in errors:
+            raise errors[go]("test")
+        return "https://a.com/" + "x" * go + "#y", 200, "text/html", repr(changes), f"{room}".encode()
+
     def close(self):
         pass
 
@@ -71,6 +86,18 @@ assert ask(server, "https://a.com/old", "99") == (302, "https://a.com/new", b"")
 assert ask(server, "https://a.com/new", "99")[2] == b"page"
 assert ask(server, helper.IMAGES) == (200, None, b"old 99" if images.Image else b"old 0")
 assert ask(server, "https://a.com/new", "x")[2] == b"page" and ask(server, helper.IMAGES)[2] == b"new 0"
+assert helper.parse_input(b"3=a+%26%C3%A9%0Ab&4=&go=12") == ([(3, "a &\u00e9\nb"), (4, "")], 12)
+assert post(server, "3=new+text&go=5", room="99") == (200, "https://a.com/xxxxx", b"[(3, 'new text')]")
+assert ask(server, helper.IMAGES)[2] == (b"99" if images.Image else b"0")
+assert post(server, "go=200")[:2] == (200, None)  # Too long for NetCE.
+for bad in ("", "3=a", "go=5&3=a", "go=x", "go=-1", "x=1&go=5", "3&go=5", "3=%FF&go=5", "3=\u00e9&go=5".encode(),
+            "go=5&go=5", "go=123456", "1=a&" * 60 + "go=5", "3=" + "a" * 5000 + "&go=5"):
+    assert post(server, bad)[0] == 400, bad
+assert post(server, "go=5", path="https://a.com/")[0] == 400
+assert post(server, "go=5", **{"Content-Length": "x"})[0] == 400
+assert [post(server, f"go={n}")[0] for n in (1, 2, 3)] == [410, 400, 502] and pages.browser
+assert post(server, "go=4")[0] == 410 and pages.browser is None and post(server, "go=5")[0] == 410
+pages.browser = FakeChrome()
 assert ask(server, "https://a.com/pdf") == (200, None, b"")
 for name in ("refused", "broken", "crash"):
     assert ask(server, "https://a.com/" + name)[2] == b"plain"
@@ -167,23 +194,128 @@ IMAGE_SITE = b"""<body style="background: blue">a<img src=/red width=560 height=
 src=/missing width=60 height=60>b"""
 
 
+# The controlled field works like React: it ignores events unless the value differs from the last one it knows.
+FORM_SITE = """<!DOCTYPE html><title>Form</title><form action=/result>
+<label>Name <input name=name value="a &quot;b&quot;"></label> <input name=empty value=old aria-label=Empty>
+<input type=password name=p placeholder=Secret><input type=hidden name=h value=1><input type=file>
+<label for=c>Agree</label><input id=c name=c type=checkbox checked style="opacity: 0; position: absolute">
+<label><input type=radio name=r value=1 checked>One</label><label><input type=radio name=r value=2>Two</label>
+<select name=s aria-label=Color><option>Red<option value=g>Green|ish</select><input type=date name=d title=Day>
+<textarea name=t placeholder=Notes></textarea><button>Send <b>it</b></button></form>
+<input id=react placeholder=Controlled><p id=state></p><button disabled>Off</button>
+<button><svg></svg></button><button aria-label=Menu onclick="state.textContent = 'menu open'"><svg></svg></button>
+<button style="position: absolute; left: -999px">Skip</button><a href=# onclick="state.textContent = 'hash'">Hash</a>
+<a href=/x role=button>Link</a><div role=button>Same</div><div role=button>Same</div><div role=button>Same</div>
+<div role=button>Same</div><button onclick="window.open('/images')">Window</button>
+<button onclick="state.textContent = confirm('Sure?')">Ask</button><button onclick="this.remove()">Remove</button>
+<button onclick="location = '/file'">File</button><button onclick="location = '/slow'">Slow</button>
+<script>const own = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value"); let known = "";
+Object.defineProperty(react, "value", { get() { return own.get.call(this); }, set(v) { known = v; own.set.call(this, v); } });
+react.addEventListener("input", e => { const v = own.get.call(react); if (v === known) return; known = v;
+  state.textContent = "state: " + v + e.isTrusted; });</script>"""
+# The answer starts late and has a pause, both longer than QUIET_TIME.
+CHAT_SITE = """<!DOCTYPE html><title>Chat</title><div id=log>Hello</div><form onsubmit="return false">
+<div id=box contenteditable data-placeholder="Ask anything" style="min-height: 20px"></div><button id=send disabled>Send</button></form>
+<script>box.oninput = () => send.disabled = !box.innerText.trim();
+box.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); send.click(); } };
+send.onclick = async () => { log.append(" You: " + box.innerText); box.textContent = ""; send.disabled = true;
+  const reader = (await fetch("/stream")).body.getReader(), decoder = new TextDecoder(); log.append(" Bot:");
+  for (let part; !(part = await reader.read()).done;) log.append(decoder.decode(part.value)); };</script>"""
+
+
 class Site(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == "/stream":
+            self.send_response(200)
+            self.end_headers()
+            for wait, word in ((1.5, " one"), (0.1, " two"), (1.5, " three")):
+                time.sleep(wait)
+                self.wfile.write(word.encode())
+                self.wfile.flush()
+            return
+        if self.path == "/slow":
+            time.sleep(1.5)
         if self.path == "/old":
             self.send_response(301)
             self.send_header("Location", "/")
         else:
             self.send_response(404 if self.path == "/missing" else 200)
-            self.send_header("Content-Type", "image/png" if self.path == "/red" else "text/html")
+            self.send_header("Content-Type", {"/red": "image/png", "/file": "application/zip"}.get(self.path, "text/html"))
         self.end_headers()
-        self.wfile.write({"/red": RED, "/images": IMAGE_SITE}.get(self.path, SITE))
+        self.wfile.write({"/red": RED, "/images": IMAGE_SITE, "/form": FORM_SITE.encode(), "/chat": CHAT_SITE.encode()}.get(
+            self.path, self.path.encode() if self.path.startswith("/result") else SITE))
 
     def log_message(self, *args):
         pass
 
 
+def controls(html):
+    """Returns the numbers of the fields and buttons by label."""
+    return {field or button: int(n) for n, field, button in
+            re.findall(r'<netce(?:field|button) n=(\d+)(?: type=\w+ value="[^"]*" label="([^"]*)".*?>|>(.*?)</netcebutton>)', html)}
+
+
+def check_input(browser, base):
+    html = browser.load(base + "form")[3]
+    assert re.findall("<netcefield.*?>", re.sub(r" n=\d+", "", html)) == [
+        '<netcefield type=text value="a &quot;b&quot;" label="Name">', '<netcefield type=text value="old" label="Empty">',
+        '<netcefield type=check value="1" label="Agree">', '<netcefield type=radio value="1" label="One" group=0>',
+        '<netcefield type=radio value="0" label="Two" group=0>', '<netcefield type=select value="Red" label="Color" opts="Red|Green/ish">',
+        '<netcefield type=text value="" label="Day">', '<netcefield type=text value="" label="Notes">',
+        '<netcefield type=text value="" label="Controlled">'], html
+    assert re.findall("<netcebutton.*?>(.*?)<", html) == [
+        "Send it", "Menu", "Hash", "Same", "Same", "Same", "Window", "Ask", "Remove", "File", "Slow"], html
+    assert '<a href="/x">Link</a>' in html and "Agree" not in re.sub("<netce.*?>", "", html)
+    old = controls(html)
+
+    def act(changes, go, room=0):
+        """Presses go on the newest page."""
+        nonlocal html
+        n = controls(html)
+        result = browser.act([(n[label], value) for label, value in changes.items()], n[go] if go else 0, room)
+        html = result[3]
+        return result
+
+    assert "state: h\u00e9 &amp;true" in act({"Controlled": "h\u00e9 &"}, "Controlled")[3]
+    assert "state: true" in act({"Controlled": ""}, None)[3]
+    for number in (old["Menu"], 9999):
+        try:
+            browser.act([], number)
+            sys.exit("a number from an older page was accepted")
+        except chrome.Gone:
+            pass
+    for label, value in (("Color", "2"), ("Color", "x"), ("Agree", "yes"), ("Menu", "1")):
+        try:
+            act({label: value}, None)
+            sys.exit("a bad value was accepted")
+        except ValueError:
+            pass
+    assert "menu open" in act({}, "Menu")[3] and "hash" in act({}, "Hash")[3] and "false" in act({}, "Ask")[3]
+    assert "Remove" not in act({}, "Remove")[3]
+    assert act({}, "File")[2] == "application/zip"
+    html = browser.load(base + "form")[3]
+    address = act({"Name": "x y", "Empty": "", "Agree": "0", "Two": "1", "Color": "1", "Day": "2026-12-24", "Notes": "n"},
+                  "Send it")[0]
+    assert address == base + "result?name=x+y&empty=&p=&h=1&r=2&s=g&d=2026-12-24&t=n", address
+    html = browser.load(base + "form")[3]
+    assert "name=enter" in act({"Name": "enter"}, "Name")[0]
+    html = browser.load(base + "form")[3]
+    assert act({}, "Slow")[0] == base + "slow" and "late" in html
+    html = browser.load(base + "form")[3]
+    address, _, _, _, pictures = act({}, "Window", 9000)
+    assert address == base + "images" and bool(pictures) == bool(images.Image)
+    assert len(browser.tabs() - browser.blank) == 1
+
+    html = browser.load(base + "chat")[3]
+    assert "You: hi you Bot: one two three" in act({"Ask anything": "hi you"}, "Send")[3], html
+    assert "You: again Bot: one two three" in act({"Ask anything": "again"}, "Ask anything")[3], html
+    # The cover for images must be gone, or this click would not be a real one.
+    html = browser.load(base + "images", 9000)[3]
+    assert browser.evaluate("document.elementFromPoint(100, 50).tagName") == "IMG"
+
+
 if program := chrome.find():
-    site = HTTPServer(("127.0.0.1", 0), Site)
+    site = ThreadingHTTPServer(("127.0.0.1", 0), Site)
     threading.Thread(target=site.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{site.server_port}/"
     browser = chrome.Chrome(program)
@@ -198,6 +330,7 @@ if program := chrome.find():
                 assert {colors[n * 2:n * 2 + 2] for byte in pixels for n in (byte >> 4, byte & 15)} == {b"\0\x7c"}
             assert "netceimg" not in browser.load(base + "images", 0)[3]
         assert browser.load(base + "missing")[1] == 404
+        check_input(browser, base)
     finally:
         browser.close()
     assert browser.process.returncode is not None and not Path(browser.profile.name).exists()

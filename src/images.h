@@ -11,7 +11,7 @@
 #define MAX_IMAGE_H 120
 
 void images_clear(void);
-int images_room(void);               /* Bytes available for new images. Call images_clear() first. */
+int images_room(void);               /* Bytes available for the images of a new page. */
 int images_add(int w, int h);        /* Returns the image's number, or -1 if it can't be shown. */
 void images_set_line(int image, int line);
 int images_count(void);

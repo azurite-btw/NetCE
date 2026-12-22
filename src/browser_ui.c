@@ -100,9 +100,9 @@ static void draw_scrollbar(int margin, int visible, int total, int position) {
 /* --- Header --- */
 
 /* A 3x6 arrow with its tip at tip_x, pointing left (dir 1) or right (dir -1). */
-static void draw_scroll_arrow(int tip_x, int dir) {
+static void draw_scroll_arrow(int tip_x, int y, int dir) {
     gfx_SetColor(COL_ACCENT);
-    for (int i = 0; i < 3; i++) gfx_VertLine(tip_x + i * dir, BAR_Y + 7 - i, 2 + i * 2);
+    for (int i = 0; i < 3; i++) gfx_VertLine(tip_x + i * dir, y + 7 - i, 2 + i * 2);
 }
 
 /* Scrolls only when the cursor gets within 3 characters of hidden text, so it moves freely
@@ -118,16 +118,17 @@ static void update_edit_scroll(BrowserState *state, int max_w) {
     state->edit_scroll = (uint8_t)first;
 }
 
-static void draw_edit_bar(BrowserState *state) {
-    const int text_x = OMNI_X + 8;
-    const int badge_x = OMNI_X + OMNI_W - 16;
+/* The address bar, or a field of a web page. hint shows while it is empty. */
+static void draw_edit_bar(BrowserState *state, int x, int y, int w, const char *hint) {
+    const int text_x = x + 8;
+    const int badge_x = x + w - 16;
     const int max_w = badge_x - 8 - text_x; /* Leaves room for the scroll arrow. */
-    draw_card(OMNI_X, BAR_Y, OMNI_W, BAR_H, COL_BG_SECONDARY, COL_ACCENT);
+    draw_card(x, y, w, BAR_H, COL_BG_SECONDARY, COL_ACCENT);
 
     /* Input mode badge, 2 px inside the address bar on three sides. */
     gfx_SetColor(COL_BG_ELEVATED);
-    fill_soft(badge_x, BAR_Y + 2, 14, BAR_H - 4);
-    print(state->alpha_lock ? GLYPH_LETTERS : GLYPH_DIGITS, badge_x + 4, BAR_Y + 4, COL_TEXT_PRIMARY);
+    fill_soft(badge_x, y + 2, 14, BAR_H - 4);
+    print(state->alpha_lock ? GLYPH_LETTERS : GLYPH_DIGITS, badge_x + 4, y + 4, COL_TEXT_PRIMARY);
 
     update_edit_scroll(state, max_w);
     const int first = state->edit_scroll;
@@ -135,29 +136,30 @@ static void draw_edit_bar(BrowserState *state) {
     const int n = font_fit(text, max_w);
 
     if (state->edit_url[0] == '\0')
-        print("Search or type URL", text_x, BAR_Y + 4, COL_TEXT_SECONDARY);
+        print_fit(hint, text_x, y + 4, max_w, COL_TEXT_SECONDARY);
 
     /* Arrows point to hidden text, and the bar below shows which part is visible. */
-    if (first > 0) draw_scroll_arrow(OMNI_X + 3, 1);
-    if (text[n]) draw_scroll_arrow(badge_x - 3, -1);
+    if (first > 0) draw_scroll_arrow(x + 3, y, 1);
+    if (text[n]) draw_scroll_arrow(badge_x - 3, y, -1);
     if (first > 0 || text[n]) {
         int hidden_w = font_width(state->edit_url, first);
         int total_w = hidden_w + font_width(text, MAX_URL_LEN);
         gfx_SetColor(COL_ICON_MUTED);
-        gfx_HorizLine(text_x + hidden_w * max_w / total_w, BAR_Y + BAR_H - 3, font_width(text, n) * max_w / total_w);
+        gfx_HorizLine(text_x + hidden_w * max_w / total_w, y + BAR_H - 3, font_width(text, n) * max_w / total_w);
     }
 
     /* The two characters next to hidden text fade out. */
-    for (int i = 0, x = text_x; i < n; i++) {
+    x = text_x;
+    for (int i = 0; i < n; i++) {
         int edge = 2;
         if (first > 0 && i < edge) edge = i;
         if (text[n] && n - 1 - i < edge) edge = n - 1 - i;
-        x = font_print(text + i, 1, x, BAR_Y + 4,
+        x = font_print(text + i, 1, x, y + 4,
                        edge == 0 ? COL_FADE_FAR : edge == 1 ? COL_FADE_NEAR : COL_TEXT_PRIMARY);
     }
     if (state->blink_time & CURSOR_BLINK) return;
     gfx_SetColor(COL_ACCENT);
-    gfx_VertLine(text_x + font_width(text, state->cursor_pos - first) - 1, BAR_Y + 3, BAR_H - 6);
+    gfx_VertLine(text_x + font_width(text, state->cursor_pos - first) - 1, y + 3, BAR_H - 6);
 }
 
 static void draw_address(const BrowserState *state, int x, int w) {
@@ -212,7 +214,7 @@ static void draw_address_or_message(const BrowserState *state) {
 
     int x = OMNI_X + (OMNI_W - bar_w) / 2;
     if (is_message) draw_message(state, x, bar_w);
-    else if (state->focus == FOCUS_OMNIBAR) draw_edit_bar(state);
+    else if (state->focus == FOCUS_OMNIBAR) draw_edit_bar(state, OMNI_X, BAR_Y, OMNI_W, "Search or type URL");
     else draw_address(state, x, bar_w);
 }
 
@@ -379,7 +381,7 @@ static void draw_help(int y) {
         { "MODE", "Menu" },
         { "F1 to F5", "Bottom bar buttons" },
         { "UP/DOWN", "Select links or scroll" },
-        { "ENTER", "Open link or address" },
+        { "ENTER", "Open, press, type or send" },
         { "ALPHA", "Letters or digits/symbols" },
         { "CLEAR", "Erase text, close or quit" },
         { "DEL", "Delete text, bookmark or tab" },
@@ -393,6 +395,44 @@ static void draw_help(int y) {
     }
 }
 
+static int field_x, field_y; /* Of the selected field, when the page was drawn. */
+
+/* A 6x3 arrow that points down (dir 1) or up (dir -1). y is its tip. */
+static void draw_list_arrow(int x, int y, int dir, uint8_t color) {
+    gfx_SetColor(color);
+    for (int i = 0; i < 3; i++) gfx_HorizLine(x + 2 - i, y - i * dir, 2 + i * 2);
+}
+
+/* A text field or select. It covers what was there, so it can be redrawn without the page. */
+static void draw_field(BrowserState *state, int link, int x, int y) {
+    const int w = CONTENT_X + CONTENT_W - x;
+    const bool selected = link == state->tab->selected_link;
+    const bool choosing = selected && state->focus == FOCUS_OPTIONS;
+    const bool is_list = page_field_type(link) == FIELD_SELECT;
+    IN_PROGRAM static char text[MAX_URL_LEN]; /* On the stack, it would make the code much larger. */
+    if (selected) {
+        field_x = x;
+        field_y = y;
+    }
+    if (selected && state->focus == FOCUS_FIELD) {
+        page_field_get(link, PART_LABEL, text);
+        draw_edit_bar(state, x, y, w, text);
+        return;
+    }
+    uint8_t color = selected && !choosing ? COL_BG_ELEVATED : COL_BG_SECONDARY;
+    draw_card(x, y, w, BAR_H, color, choosing ? COL_ACCENT : COL_BORDER);
+    if (selected && !choosing) fill(x + 2, y + 4, 2, BAR_H - 8, COL_ACCENT);
+
+    page_field_text(link, text);
+    bool empty = text[0] == '\0';
+    if (empty) page_field_get(link, PART_LABEL, text);
+    print_fit(text, x + 8, y + 4, w - (is_list ? 28 : 16),
+              empty && !selected ? COL_TEXT_SECONDARY : COL_TEXT_PRIMARY);
+    if (!is_list) return;
+    if (choosing) draw_list_arrow(x + w - 14, y + 4, -1, COL_ACCENT);
+    draw_list_arrow(x + w - 14, y + (choosing ? 11 : 9), 1, choosing ? COL_ACCENT : COL_ICON_DEFAULT);
+}
+
 static int print_part(const char *part, int count, int x, int y, uint8_t color, bool bold) {
     return bold ? font_print_bold(part, count, x, y, color) : font_print(part, count, x, y, color);
 }
@@ -403,8 +443,37 @@ static int part_width(const char *part, int count, bool bold) {
     return w;
 }
 
+/* Draws n characters of a link, field or button. Returns the x after them. */
+static int draw_link_part(BrowserState *state, int link, const char *part, int n, int x, int y, bool bold) {
+    bool selected = link == state->tab->selected_link;
+    char type = page_field_type(link);
+    if (*part == FIELD_BOX) {
+        draw_field(state, link, x, y + 1);
+        return x;
+    }
+    if (*part == GLYPH_CHECK_OFF[0]) {
+        static const char *const glyphs[] = { GLYPH_CHECK_OFF, GLYPH_CHECK_ON, GLYPH_RADIO_OFF, GLYPH_RADIO_ON };
+        if (selected) fill(x - 2, y - 2, 11, 11, COL_BG_ELEVATED);
+        x = print(glyphs[(type == FIELD_RADIO ? 2 : 0) + page_field_is_on(link)], x, y, selected ? COL_ACCENT : COL_TEXT_PRIMARY);
+        part++;
+        if (--n == 0) return x;
+    }
+    int w = part_width(part, n, bold) - 1;
+    if (type == FIELD_BUTTON) {
+        gfx_SetColor(selected ? COL_ACCENT : COL_TEXT_SECONDARY);
+        fill_soft(x, y - 2, w + 1, PAGE_LINE_H - 1);
+        return print_part(part, n, x, y, COL_BG_PRIMARY, bold);
+    }
+    if (selected) fill(x - 1, y - 1, w + 2, PAGE_LINE_H, COL_BG_ELEVATED);
+    if (selected || !type) { /* The label of a checkbox does not look like a link. */
+        gfx_SetColor(selected ? COL_ACCENT : COL_ICON_MUTED);
+        gfx_HorizLine(x, y + 9, w);
+    }
+    return print_part(part, n, x, y, COL_TEXT_PRIMARY, bold);
+}
+
 /* link is the first link that starts on this line or later. Returns the same for the next line. */
-static int draw_web_line(const BrowserState *state, const char *line, int link, int y) {
+static int draw_web_line(BrowserState *state, const char *line, int link, int y) {
     uint8_t style = (uint8_t)*line++;
     bool bold = style & LINE_BOLD;
     bool in_link = style & LINE_IN_LINK;
@@ -412,14 +481,8 @@ static int draw_web_line(const BrowserState *state, const char *line, int link, 
     if (in_link) link--;
     while (*line) {
         int n = (int)strcspn(line, "\x0e\x0f");
-        if (n && in_link) {
-            bool selected = link == state->tab->selected_link;
-            int w = part_width(line, n, bold) - 1;
-            if (selected) fill(x - 1, y - 1, w + 2, PAGE_LINE_H, COL_BG_ELEVATED);
-            gfx_SetColor(selected ? COL_ACCENT : COL_ICON_MUTED);
-            gfx_HorizLine(x, y + 9, w);
-        }
-        x = print_part(line, n, x, y, COL_TEXT_PRIMARY, bold);
+        x = n && in_link ? draw_link_part(state, link, line, n, x, y, bold)
+                         : print_part(line, n, x, y, COL_TEXT_PRIMARY, bold);
         line += n;
         if (*line == LINK_START) {
             in_link = true;
@@ -638,6 +701,7 @@ void browser_ui_draw(BrowserState *state) {
             drawn_link[0] = drawn_link[1];
         }
         if (!has_cards) {
+            if (state->focus == FOCUS_FIELD || state->focus == FOCUS_OPTIONS) draw_field(state, selected, field_x, field_y);
         } else if (state->focus == FOCUS_VIEWPORT && drawn_link[0] != selected) {
             draw_link(state, drawn_link[0]);
             draw_link(state, selected);

@@ -18,6 +18,16 @@
 #define LINK_START '\x0e'
 #define LINK_END   '\x0f'
 
+/* Fields and buttons are links too. Instead of an address they have parts, each with one of these before it. */
+enum { PART_VALUE = 1, PART_NUMBER, PART_TYPE, PART_LABEL, PART_OPTIONS, PART_GROUP, PART_CHANGED, PART_END };
+#define FIELD_TEXT   't' /* The first letter of the type. */
+#define FIELD_CHECK  'c'
+#define FIELD_RADIO  'r'
+#define FIELD_SELECT 's'
+#define FIELD_BUTTON 'b'
+#define FIELD_BOX  '\x0c' /* Stands for a text field or select, which take two lines. */
+#define BUTTON_PAD '\x0b' /* Space at both ends of a button. */
+
 void page_clear(void);
 void page_put(char c);          /* Joins spaces and wraps lines. */
 void page_break(bool gap);      /* Ends the line. gap leaves an empty line before the next text. */
@@ -37,5 +47,18 @@ const char *page_line(int line);
 int page_links(void);
 int page_link_line(int link);
 const char *page_link_href(int link);
+
+/* parts must have at least a number and a value. Buttons use page_link() and page_link_end() instead. */
+void page_field(const char *parts);
+bool page_has_fields(void);     /* Or buttons. */
+char page_field_type(int link); /* 0 for a normal link. */
+/* Copies at most MAX_URL_LEN - 1 characters. Returns the length of the whole part, or -1 if there is none. The
+ * value of a changed select is '0' plus the option's index, as one character. PART_CHANGED gives only changed values. */
+int page_field_get(int link, char part, char *out);
+bool page_field_set(int link, const char *value); /* Returns false if there is not enough memory. */
+void page_field_text(int link, char *out);        /* What a text field or select shows. */
+bool page_field_is_on(int link);                  /* A checkbox or radio button. */
+void page_field_toggle(int link);                 /* Turns off the other radio buttons of the group. */
+void page_field_choose(int link, int step);       /* Another option of a select. Stops at both ends. */
 
 #endif

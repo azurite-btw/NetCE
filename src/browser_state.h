@@ -30,7 +30,9 @@ typedef enum {
     FOCUS_OMNIBAR,
     FOCUS_MENU,
     FOCUS_TABS,
-    FOCUS_THEMES
+    FOCUS_THEMES,
+    FOCUS_FIELD,  /* Typing in the selected field of a web page */
+    FOCUS_OPTIONS /* Choosing in the selected list of a web page */
 } UIFocusMode;
 
 typedef struct {
@@ -71,7 +73,7 @@ typedef struct {
     uint8_t tab_selected; /* In the tab overview */
     uint8_t tab_scroll_row;
 
-    /* Address bar text. The page's URL changes only on submit. */
+    /* Text of the address bar or the field. The page's URL changes only on submit, but the field after each key. */
     char edit_url[MAX_URL_LEN];
     uint8_t cursor_pos;
     uint8_t edit_scroll; /* First visible character. Updated when drawn, because it depends on text width. */

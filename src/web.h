@@ -11,6 +11,8 @@ void web_show(BrowserState *state);
 void web_hold(BrowserState *state); /* Asks the user before loading the page that web_show() started. */
 bool web_held(void);
 void web_reload(BrowserState *state);
+void web_submit(BrowserState *state, int link); /* Sends the changed fields and the button or field that was
+                                                  * used. -1 for none: the page is only updated. */
 void web_stop(BrowserState *state); /* Keeps what has arrived. */
 bool web_loading(void);
 const char *web_error(void); /* NULL if there was none. */

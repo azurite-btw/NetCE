@@ -1,4 +1,5 @@
 #include "page.h"
+#include "browser_state.h"
 #include "config.h"
 #include "font.h"
 #include "images.h"
@@ -6,14 +7,15 @@
 
 #define TEXT_SIZE 10240
 #define MAX_LINKS 160
+#define TYPING_ROOM 256 /* Kept free on pages with text fields, even if the page is too long. */
 #define MAX_LINES 2500 /* Keeps scroll positions within 16 bits. */
 
 IN_PROGRAM static char text[TEXT_SIZE]; /* Lines from the start, link addresses from the end. */
 static struct { uint16_t line, href; } links[MAX_LINKS];
 static uint8_t link_count;
-static int pos, line_start, line_w, lines, hrefs;
+static int pos, line_start, line_w, lines, hrefs, typing_room;
 static bool full, bold, pre, gap, bullet, space, last_blank;
-static bool in_link, link_has_text;
+static bool in_link, link_has_text, in_button;
 static uint8_t indent;
 
 static void set_style(bool continues_link) {
@@ -23,7 +25,7 @@ static void set_style(bool continues_link) {
 
 void page_clear(void) {
     pos = 1;
-    line_start = line_w = lines = 0;
+    line_start = line_w = lines = typing_room = 0;
     hrefs = TEXT_SIZE;
     link_count = indent = 0;
     full = bold = pre = gap = bullet = space = in_link = link_has_text = false;
@@ -33,7 +35,7 @@ void page_clear(void) {
 }
 
 static void check_full(void) {
-    if (pos + 8 > hrefs || lines >= MAX_LINES) full = true;
+    if (pos + 8 + typing_room > hrefs || lines >= MAX_LINES) full = true;
 }
 
 static void new_line(void) {
@@ -139,6 +141,7 @@ void page_put(char c) {
         }
     } else if ((uint8_t)c > ' ' && (uint8_t)c < 127) {
         before_text();
+        if (in_button && page_link_is_empty()) emit(BUTTON_PAD);
         if (emit(c)) link_has_text = true;
     }
 }
@@ -209,7 +212,7 @@ void page_link(const char *href) {
     page_link_end();
     if (full) return;
     before_text();
-    if (full || link_count == MAX_LINKS || pos + (int)size + 16 > hrefs) return;
+    if (full || link_count == MAX_LINKS || pos + (int)size + 16 + typing_room > hrefs) return;
     hrefs -= (int)size;
     memcpy(text + hrefs, href, size);
     links[link_count].line = (uint16_t)lines;
@@ -218,10 +221,12 @@ void page_link(const char *href) {
     text[pos] = '\0';
     in_link = true;
     link_has_text = false;
+    in_button = page_field_type(link_count - 1) == FIELD_BUTTON;
 }
 
 void page_link_end(void) {
     if (!in_link) return;
+    if (in_button && link_has_text && line_w > 0) emit(BUTTON_PAD);
     in_link = false;
     if (!link_has_text && text[pos - 1] == LINK_START) {
         hrefs += (int)strlen(text + hrefs) + 1;
@@ -263,4 +268,145 @@ int page_link_line(int link) {
 
 const char *page_link_href(int link) {
     return text + links[link].href;
+}
+
+/* Returns NULL if there is no such part. */
+static char *find_part(int link, char part) {
+    char *p = text + links[link].href;
+    if (*p >= PART_END) return NULL;
+    while (*p && *p != part && !(part == PART_VALUE && *p == PART_CHANGED)) p++;
+    return *p ? p + 1 : NULL;
+}
+
+static int part_length(const char *part) {
+    int len = 0;
+    while ((uint8_t)part[len] >= PART_END) len++;
+    return len;
+}
+
+char page_field_type(int link) {
+    const char *type = find_part(link, PART_TYPE);
+    if (type && strchr("crsb", *type)) return *type;
+    return text[links[link].href] < PART_END ? FIELD_TEXT : 0;
+}
+
+bool page_has_fields(void) {
+    for (int i = 0; i < link_count; i++)
+        if (page_field_type(i)) return true;
+    return false;
+}
+
+int page_field_get(int link, char part, char *out) {
+    const char *p = find_part(link, part);
+    int len = p ? part_length(p) : 0;
+    int n = len < MAX_URL_LEN ? len : MAX_URL_LEN - 1;
+    if (n) memcpy(out, p, (size_t)n);
+    out[n] = '\0';
+    return p ? len : -1;
+}
+
+bool page_field_set(int link, const char *value) {
+    char *old = find_part(link, PART_VALUE);
+    int old_len = part_length(old), len = (int)strlen(value);
+    int more = len - old_len;
+    if (old_len == len && memcmp(old, value, (size_t)len) == 0) return true;
+    if (pos + 8 + more > hrefs) return false;
+    /* This link and all later ones are stored before the end of the value. */
+    memmove(text + hrefs - more, text + hrefs, (size_t)(old - (text + hrefs)));
+    hrefs -= more;
+    for (int i = link; i < link_count; i++) links[i].href = (uint16_t)(links[i].href - more);
+    old -= more;
+    old[-1] = PART_CHANGED;
+    memcpy(old, value, (size_t)len);
+    return true;
+}
+
+/* Returns NULL if there is no such option. */
+static const char *find_option(int link, int index, int *len) {
+    const char *p = find_part(link, PART_OPTIONS);
+    if (!p || index < 0) return NULL;
+    for (;; p++) {
+        *len = 0;
+        while ((uint8_t)p[*len] >= PART_END && p[*len] != '|') ++*len;
+        if (index-- == 0) return p;
+        p += *len;
+        if (*p != '|') return NULL;
+    }
+}
+
+/* The option of a select that is chosen, or -1. */
+static int chosen_option(int link) {
+    const char *value = find_part(link, PART_VALUE), *option;
+    if (value[-1] == PART_CHANGED) return (uint8_t)*value - '0';
+    int size = part_length(value), len;
+    for (int i = 0; (option = find_option(link, i, &len)); i++)
+        if (len == size && memcmp(option, value, (size_t)len) == 0) return i;
+    return -1;
+}
+
+void page_field_text(int link, char *out) {
+    int len;
+    const char *option = page_field_type(link) == FIELD_SELECT ? find_option(link, chosen_option(link), &len) : NULL;
+    if (!option) {
+        page_field_get(link, PART_VALUE, out);
+        return;
+    }
+    if (len > MAX_URL_LEN - 1) len = MAX_URL_LEN - 1;
+    memcpy(out, option, (size_t)len);
+    out[len] = '\0';
+}
+
+void page_field_choose(int link, int step) {
+    int len, index = chosen_option(link) + step;
+    char value[2] = { (char)('0' + index), '\0' };
+    if (index <= 255 - '0' && find_option(link, index, &len)) page_field_set(link, value);
+}
+
+bool page_field_is_on(int link) {
+    return *find_part(link, PART_VALUE) == '1';
+}
+
+static bool same_group(int a, int b) {
+    const char *p = find_part(a, PART_GROUP), *q = find_part(b, PART_GROUP);
+    if (!p || !q) return p == q;
+    int len = part_length(p);
+    return len == part_length(q) && memcmp(p, q, (size_t)len) == 0;
+}
+
+void page_field_toggle(int link) {
+    if (page_field_type(link) == FIELD_CHECK) {
+        page_field_set(link, page_field_is_on(link) ? "0" : "1");
+        return;
+    }
+    for (int i = 0; i < link_count; i++)
+        if (page_field_type(i) == FIELD_RADIO && same_group(i, link)) page_field_set(i, i == link ? "1" : "0");
+}
+
+void page_field(const char *parts) {
+    page_link_end();
+    const char *type = strchr(parts, PART_TYPE);
+    const char *label = strchr(parts, PART_LABEL);
+    if (type && (type[1] == FIELD_CHECK || type[1] == FIELD_RADIO)) {
+        page_link(parts);
+        if (!in_link) return;
+        link_has_text = emit(GLYPH_CHECK_OFF[0]); /* Drawn as what it is. */
+        if (label) page_put(' ');
+        while (label && (uint8_t)*++label >= PART_END) page_put(*label);
+        page_link_end();
+        /* A wider space, so that the next box does not seem to belong to this label. */
+        if (line_w > 0 && line_w + font_char_width(BUTTON_PAD, bold) <= max_line_w()) emit(BUTTON_PAD);
+        space = line_w > 0;
+        return;
+    }
+    page_break(false);
+    bullet = false;
+    if (!type || type[1] != FIELD_SELECT) typing_room = TYPING_ROOM;
+    page_link(parts);
+    if (!in_link) return;
+    text[pos++] = FIELD_BOX;
+    text[pos] = '\0';
+    link_has_text = true;
+    page_link_end();
+    new_line();
+    if (!full) new_line();
 }

@@ -7,6 +7,8 @@
 /* Icons are characters of the font, so they can be used inside strings. */
 #define GLYPH_LETTERS      "\x05"
 #define GLYPH_DIGITS       "\x06"
+#define GLYPH_CHECK_OFF    "\x07"
+#define GLYPH_CHECK_ON     "\x08"
 #define GLYPH_BACK         "\x10"
 #define GLYPH_RELOAD       "\x11"
 #define GLYPH_HOME         "\x12"
@@ -22,6 +24,8 @@
 #define GLYPH_CLOSE        "\x1c"
 #define GLYPH_TRASH        "\x1d"
 #define GLYPH_PLUS         "\x1e"
+#define GLYPH_RADIO_OFF    "\x1f"
+#define GLYPH_RADIO_ON     "\x7f"
 
 /* Rows outside top to bottom - 1 are not drawn. Applies to GraphX shapes too. */
 void font_set_clip(uint8_t top, uint8_t bottom);

@@ -110,9 +110,11 @@ lwip_error_t lwip_socket_connect(struct lwip_socket *s, const char *host, uint16
 }
 lwip_error_t lwip_socket_write(struct lwip_socket *s, const uint8_t *data, size_t len) {
     char key[800];
-    assert(len < sizeof(last_request));
-    memcpy(last_request, data, len);
-    last_request[len] = '\0';
+    size_t start = s->answer ? strlen(last_request) : 0; /* A form comes after its headers. */
+    assert(start + len < sizeof(last_request));
+    memcpy(last_request + start, data, len);
+    last_request[start + len] = '\0';
+    if (start) return LWIP_OK;
     snprintf(key, sizeof(key), "%s %s %s", s->secure ? "s" : "-", s->host, last_request);
     for (int i = 0; i < 4; i++)
         if (sites[i].start && strncmp(key, sites[i].start, strlen(sites[i].start)) == 0) {
@@ -265,9 +267,85 @@ static void test_html_details(void) {
     assert(strcmp(page_text(), "<p>&amp;|  x|") == 0);
 }
 
+static const char *part_of(int link, char part) {
+    static char out[MAX_URL_LEN];
+    return page_field_get(link, part, out) < 0 ? NULL : out;
+}
+
+static const char *shown(int link) {
+    static char out[MAX_URL_LEN];
+    page_field_text(link, out);
+    return out;
+}
+
+/* In page_text(), a field is "[\f]", a button's padding is "\v" and a checkbox is "\a". */
+static void test_fields(void) {
+    check_html("Find <netcefield n=3 type=text value=\"a &quot;b&quot; &amp;c\xC3\xA9 AT&T\" label='Search > all'>now", "Find|[\f]||now|");
+    assert(page_links() == 1 && page_link_line(0) == 1 && page_field_type(0) == FIELD_TEXT && page_has_fields());
+    assert(strcmp(shown(0), "a \"b\" &ce AT&T") == 0 && strcmp(part_of(0, PART_LABEL), "Search > all") == 0);
+    assert(strcmp(part_of(0, PART_NUMBER), "3") == 0 && !part_of(0, PART_CHANGED) && !part_of(0, PART_OPTIONS));
+
+    check_html("a <netcebutton n=9100>Go <b>now</b></netcebutton> <netcebutton n=5></netcebutton><a href=x>b</a>", "a [\vGo now\v] [b]|");
+    assert(page_links() == 2 && page_field_type(0) == FIELD_BUTTON && page_field_type(1) == 0);
+    assert(strcmp(part_of(0, PART_NUMBER), "9100") == 0 && !part_of(1, PART_NUMBER) && strcmp(page_link_href(1), "x") == 0);
+    check_html("<p>x<p><netcefield n=1 type=check value=1 label=\"Keep me\">and<netcefield n=2 type=radio value=0>y", "x||[\a Keep me]\v and[\a]\v y|");
+    check_html("<li><netcefield n=1 type=text value=''><netcefield n=2 type=select value=b opts='a|b'><p>x", "[\f]||[\f]||x|");
+
+    /* Not complete, or an address that looks like a field. */
+    check_html("<netcefield type=text value=a>x<netcefield n=1>y<netcefield><netcebutton>z</netcebutton>", "xyz|");
+    html_begin("http://a.com/", false);
+    html_take("<a href='\x02\x31\x01xyz'>x</a>", 23);
+    html_end();
+    assert(!page_has_fields());
+}
+
+static void test_field_values(void) {
+    html_begin("http://a.com/", false);
+    static const char html[] = "<a href=/first>1</a><netcefield n=1 type=text value=one label=L><a href=/mid>2</a>"
+        "<netcefield n=2 type=select value=B label=Pick opts='A|B|B|&lt;C&gt;'><netcefield n=3 type=radio value=1 group=7>"
+        "<netcefield n=4 type=radio value=0 group=7><netcefield n=5 type=radio value=1 group=8><netcefield n=6 type=check value=0>"
+        "<netcefield n=7 type=select value=? opts=''><a href=/last>3</a>";
+    html_take(html, sizeof(html) - 1);
+    html_end();
+    assert(page_links() == 10);
+    char longest[MAX_URL_LEN];
+    memset(longest, 'x', sizeof(longest) - 1);
+    longest[sizeof(longest) - 1] = '\0';
+    const char *const values[] = { "", "a", longest, "two words", "one" };
+    for (int i = 0; i < 5; i++) {
+        assert(page_field_set(1, values[i]) && strcmp(shown(1), values[i]) == 0);
+        assert(strcmp(part_of(1, PART_CHANGED), values[i]) == 0 && strcmp(part_of(1, PART_LABEL), "L") == 0);
+        assert(strcmp(page_link_href(0), "/first") == 0 && strcmp(page_link_href(2), "/mid") == 0);
+        assert(strcmp(page_link_href(9), "/last") == 0 && strcmp(shown(3), "B") == 0);
+    }
+    page_field_choose(3, -1);
+    assert(strcmp(shown(3), "A") == 0 && strcmp(part_of(3, PART_CHANGED), "0") == 0);
+    page_field_choose(3, -1);
+    for (int i = 0; i < 5; i++) page_field_choose(3, 1);
+    assert(strcmp(shown(3), "<C>") == 0 && strcmp(part_of(3, PART_CHANGED), "3") == 0);
+    page_field_toggle(5);
+    assert(!page_field_is_on(4) && page_field_is_on(5) && page_field_is_on(6) && !part_of(6, PART_CHANGED));
+    page_field_toggle(7);
+    assert(page_field_is_on(7));
+    page_field_toggle(7);
+    assert(!page_field_is_on(7));
+    page_field_choose(8, 1); /* Its value is not one of the options. */
+    page_field_choose(8, 1);
+    assert(strcmp(shown(8), "") == 0);
+
+    /* A full page keeps room for typing, but not without end. */
+    html_begin("http://a.com/", false);
+    for (int i = 0; i < 3; i++) html_take("<netcefield n=1 type=text value=''>", 35);
+    while (!page_full()) html_take("some words ", 11);
+    html_end();
+    assert(page_links() == 3 && page_field_set(0, longest) && page_field_set(2, "short"));
+    assert(!page_field_set(1, longest) && strcmp(shown(1), "") == 0 && strcmp(shown(0), longest) == 0);
+}
+
 /* Checks each line's width and each link's line in long, random pages. */
 static void test_wrapping(void) {
-    static const char *const parts[] = { "word ", "longerword ", "<a href=/l>", "</a>", "<p>", "<br>", "<li>", "<h2>", "</h2>",
+    static const char *const parts[] = { "word ", "longerword ", "<a href=/l>", "<netcebutton n=1>", "</netcebutton>", "<netcefield n=1 type=text value=v>",
+        "<netcefield n=1 type=check value=1 label='some label'>", "</a>", "<p>", "<br>", "<li>", "<h2>", "</h2>",
         "<ul>", "</ul>", "a", "verylongwordwithoutanyspacesthatmustbecutsomewherebecauseitdoesnotfitonasingleline", " ", "<pre>", "</pre>", "\n" };
     srand(1);
     for (int run = 0; run < 3000; run++) {
@@ -300,7 +378,7 @@ static void test_wrapping(void) {
             assert(w <= 304);
         }
         assert(link == page_links());
-        for (int i = 0; i < link; i++) assert(strcmp(page_link_href(i), "/l") == 0);
+        for (int i = 0; i < link; i++) assert(strcmp(page_link_href(i), "/l") == 0 || strcmp(part_of(i, PART_NUMBER), "1") == 0);
     }
 }
 
@@ -507,7 +585,7 @@ static void test_images(void) {
     assert(images_begin() && images_take(bad, 37) == -1);
 
     free_ram = 24580;
-    assert(images_room() == 4 && !images_begin());
+    assert(images_room() == 12 && !images_begin()); /* The old images make room for new ones. */
     images_clear();
     assert(images_room() == 4 && !image_var);
     free_ram = 1000;
@@ -568,6 +646,110 @@ static void test_images(void) {
     stops = 1;
 }
 
+#define OK_HTML "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n"
+
+static void open_form(void) {
+    browser_navigate(&state, "http://a.com/form");
+    web_reload(&state);
+    run(200);
+    assert(page_links() == 5 && strcmp(state.tab->url, "http://a.com/form") == 0);
+    page_field_set(0, "caf\x7f & 1+1=2");
+    page_field_choose(1, 1);
+    page_field_toggle(3);
+}
+
+static const char *body(void) {
+    assert(strncmp(last_request, "POST netce:act HTTP/1.1\r\nHost: netce\r\n", 38) == 0 && strstr(last_request, "\r\nX-NetCE-Room: 48000\r\n"));
+    const char *text = strstr(last_request, "\r\n\r\n") + 4;
+    assert(atoi(strstr(last_request, "Content-Length: ") + 16) == (int)strlen(text));
+    return text;
+}
+
+static void test_forms(void) {
+    memset(sites, 0, sizeof(sites));
+    sites[0].start = "- 10.84.0.1 GET http://a.com/form ";
+    sites[0].answer = OK_HTML "\r\n<netcefield n=1 type=text value=''><netcefield n=2 type=select value=a opts='a|b'>"
+        "<netcefield n=3 type=radio value=1 group=1><netcefield n=4 type=radio value=0 group=1><netcebutton n=300>Go</netcebutton>";
+    sites[1].start = "- 10.84.0.1 POST netce:act ";
+    sites[1].answer = OK_HTML "X-NetCE-Address: http://a.com/found?q=1#top\r\n\r\n<title>Found</title>Result";
+    helper_runs = on_bridge = true;
+    piece = 50;
+    browser_new_tab(&state, "about:help");
+    open_form();
+    int entries = state.tab->history_count;
+    web_submit(&state, 4);
+    assert(web_loading() && page_links() == 5); /* The page stays until the answer. */
+    web_submit(&state, 4);
+    assert(strstr(state.status_msg, "Wait"));
+    run(200);
+    assert(strcmp(body(), "1=caf%7F+%26+1%2B1%3D2&2=1&4=1&go=300") == 0);
+    assert(strcmp(page_text(), "Result|") == 0 && strcmp(state.tab->title, "Found") == 0 && !web_loading());
+    assert(strcmp(state.tab->url, "http://a.com/found?q=1") == 0 && state.tab->history_count == entries + 1);
+
+    /* Reload and Back only ask for the address. */
+    sites[2].start = "- 10.84.0.1 GET http://a.com/found?q=1 ";
+    sites[2].answer = OK_HTML "\r\nAgain";
+    web_reload(&state);
+    run(200);
+    assert(strcmp(page_text(), "Again|") == 0);
+    browser_go_back(&state);
+    run(200);
+    assert(page_links() == 5 && !part_of(0, PART_CHANGED));
+
+    /* The same address, or none: no new history entry, and the scroll position stays. */
+    static const char *const same[] = { OK_HTML "X-NetCE-Address: http://a.com/form\r\n\r\nSame", OK_HTML "\r\nSame" };
+    for (int i = 0; i < 2; i++) {
+        sites[1].answer = same[i];
+        open_form();
+        entries = state.tab->history_count;
+        state.tab->scroll_y = 5;
+        state.focus = FOCUS_FIELD; /* The user went on typing. */
+        web_submit(&state, -1);
+        run(200);
+        assert(strcmp(strrchr(body(), '&'), "&go=0") == 0 && strcmp(page_text(), "Same|") == 0);
+        assert(state.tab->history_count == entries && state.tab->scroll_y == 5 && state.focus == FOCUS_VIEWPORT);
+    }
+
+    /* Expired: loads the page again, without the form. */
+    sites[1].answer = "HTTP/1.1 410 Gone\r\nContent-Type: text/plain\r\n\r\nx";
+    open_form();
+    web_submit(&state, 4);
+    run(400);
+    assert(strstr(last_request, "GET http://a.com/form ") && page_links() == 5 && !part_of(0, PART_CHANGED));
+    assert(strcmp(state.status_msg, "The page had expired") == 0);
+
+    /* Without an answer the text is not lost, and nothing is sent again. */
+    sites[1].answer = "";
+    open_form();
+    web_submit(&state, 4);
+    run(400);
+    assert(!web_loading() && !web_error() && strcmp(state.status_msg, "The site did not answer") == 0);
+    assert(strcmp(part_of(0, PART_CHANGED), "caf\x7f & 1+1=2") == 0);
+    web_submit(&state, 4);
+    web_stop(&state);
+    assert(!web_loading() && page_links() == 5 && strcmp(state.status_msg, "Stopped") == 0);
+    int direct = connections;
+    helper_runs = false;
+    web_submit(&state, 4);
+    run(400);
+    assert(connections == direct && page_links() == 5 && strstr(state.status_msg, "Not sent: the helper"));
+    helper_runs = true;
+
+    /* Too much text for one form */
+    char marks[MAX_URL_LEN];
+    memset(marks, '%', sizeof(marks) - 1);
+    marks[sizeof(marks) - 1] = '\0';
+    sites[0].answer = OK_HTML "\r\n<netcefield n=9001 type=text value=''><netcefield n=9002 type=text value=''>";
+    web_reload(&state);
+    run(200);
+    assert(page_field_set(0, marks) && page_field_set(1, marks));
+    web_submit(&state, 1);
+    assert(!web_loading() && strstr(state.status_msg, "Too much text"));
+    helper_runs = false;
+    web_quit();
+    stops = 1;
+}
+
 static void test_not_installed(void) {
     lwip_installed = false;
     int before = connections;
@@ -585,11 +767,14 @@ int main(void) {
     test_http();
     test_html();
     test_html_details();
+    test_fields();
+    test_field_values();
     test_wrapping();
     test_load();
     test_helper();
     test_errors();
     test_images();
+    test_forms();
     test_not_installed();
     puts("all web tests passed");
     return 0;

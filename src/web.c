@@ -37,7 +37,9 @@ static char address[MAX_URL_LEN]; /* Of the page in memory. */
 static HttpResponse http;
 static bool getting_images; /* The connection is for the images of a complete page. */
 static bool images_asked;
-static uint8_t buffer[512];
+static bool sending; /* A form. Its page stays on screen until the answer, so that no text is lost. */
+static uint16_t form_len;
+static uint8_t buffer[512]; /* Received data, or the form until it is sent. */
 
 bool web_available(void) {
     return libload_IsLibLoaded(LWIP);
@@ -62,11 +64,17 @@ static void set_progress(BrowserState *state, int w) {
     state->needs_redraw = true;
 }
 
+static void clear_page(BrowserState *state) {
+    page_clear();
+    images_clear();
+    if (state->focus == FOCUS_FIELD || state->focus == FOCUS_OPTIONS) state->focus = FOCUS_VIEWPORT;
+}
+
 /* The connection starts in web_update(), after the page change is drawn. */
 static void load(BrowserState *state) {
     disconnect();
-    page_clear();
-    images_clear();
+    clear_page(state);
+    sending = false;
     strcpy(address, state->tab->url);
     web_state = WEB_WAITING;
     drawn_early = false;
@@ -108,8 +116,15 @@ void web_reload(BrowserState *state) {
 
 static void fail(BrowserState *state, const char *message) {
     disconnect();
-    page_clear();
-    images_clear();
+    if (sending) {
+        sending = false;
+        web_state = WEB_DONE;
+        state->loading_w = 0;
+        browser_set_status(state, message);
+        state->status_timer = 180;
+        return;
+    }
+    clear_page(state);
     web_state = WEB_FAILED;
     error = message;
     state->loading_w = 0;
@@ -173,6 +188,74 @@ static void finish(BrowserState *state, const char *message) {
     browser_redraw_page(state);
     if (message) browser_set_status(state, message);
     if (through_helper) start_images();
+}
+
+/* printf() would add 5 KB. */
+static char *append_number(char *out, uint32_t n) {
+    if (n >= 10) out = append_number(out, n / 10);
+    *out = (char)('0' + n % 10);
+    return out + 1;
+}
+
+/* Returns NULL if it does not fit. */
+static char *add_encoded(char *out, const char *text) {
+    static const char hex[] = "0123456789ABCDEF";
+    const char *end = (char *)buffer + sizeof(buffer) - 16; /* Room for the longest number and "go=". */
+    for (; *text; text++) {
+        if (out >= end) return NULL;
+        char c = *text;
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || strchr("-_.", c)) {
+            *out++ = c;
+        } else if (c == ' ') {
+            *out++ = '+';
+        } else {
+            *out++ = '%';
+            *out++ = hex[(uint8_t)c >> 4];
+            *out++ = hex[c & 15];
+        }
+    }
+    return out;
+}
+
+static bool write_form(int link) {
+    IN_PROGRAM static char text[MAX_URL_LEN];
+    char *out = (char *)buffer;
+    for (int i = 0; i < page_links(); i++) {
+        char type = page_field_type(i);
+        if (!type || page_field_get(i, PART_CHANGED, text) < 0) continue;
+        if (type == FIELD_RADIO && text[0] == '0') continue; /* The one that is on says enough. */
+        page_field_get(i, PART_NUMBER, text);
+        out = add_encoded(out, text);
+        if (!out) return false;
+        *out++ = '=';
+        page_field_get(i, PART_CHANGED, text);
+        if (type == FIELD_SELECT) out = append_number(out, (uint8_t)text[0] - '0');
+        else out = add_encoded(out, text);
+        if (!out) return false;
+        *out++ = '&';
+    }
+    memcpy(out, "go=", 3);
+    strcpy(text, "0"); /* Only reads the page again. */
+    if (link >= 0) page_field_get(link, PART_NUMBER, text);
+    out = add_encoded(out + 3, text);
+    form_len = out ? (uint16_t)(out - (char *)buffer) : 0;
+    return out != NULL;
+}
+
+void web_submit(BrowserState *state, int link) {
+    if (web_loading()) {
+        browser_set_status(state, "Wait until the page is loaded");
+        return;
+    }
+    if (!write_form(link)) {
+        browser_set_status(state, "Too much text to send at once");
+        return;
+    }
+    disconnect(); /* Images may still arrive. */
+    sending = true;
+    web_state = WEB_WAITING;
+    state->loading_w = 1;
+    set_progress(state, 40);
 }
 
 void web_stop(BrowserState *state) {
@@ -243,15 +326,18 @@ static void start(BrowserState *state) {
     open_connection(state, &url);
 }
 
-/* printf() would add 5 KB. */
-static char *append_number(char *out, uint32_t n) {
-    if (n >= 10) out = append_number(out, n / 10);
-    *out = (char)('0' + n % 10);
-    return out + 1;
-}
-
 static bool send_request(void) {
     static char request[MAX_URL_LEN + MAX_HOST_LEN + 190];
+    if (sending) {
+        strcpy(request, "POST netce:act HTTP/1.1\r\nHost: netce\r\nConnection: close\r\n"
+                        "Content-Type: application/x-www-form-urlencoded\r\nX-NetCE-Room: ");
+        *append_number(request + strlen(request), (uint32_t)images_room()) = '\0';
+        strcat(request, "\r\nContent-Length: ");
+        *append_number(request + strlen(request), form_len) = '\0';
+        strcat(request, "\r\n\r\n");
+        return lwip_socket_write(connection, (const uint8_t *)request, strlen(request)) == LWIP_OK &&
+               lwip_socket_write(connection, buffer, form_len) == LWIP_OK;
+    }
     Url url;
     if (!url_split(&url, address)) return false;
     strcpy(request, through_helper || url.path[0] == '/' ? "GET " : "GET /");
@@ -310,8 +396,14 @@ static const char *connect_error(void) {
 
 /* Called once, when the headers are complete. Returns false if the body is not wanted. */
 static bool begin_body(BrowserState *state) {
+    static char target[MAX_URL_LEN];
+    if (sending && http.status == 410) {
+        web_reload(state);
+        browser_set_status(state, "The page had expired");
+        state->status_timer = 180;
+        return false;
+    }
     if (http.status >= 300 && http.status < 400 && http.location[0]) {
-        static char target[MAX_URL_LEN];
         if (redirects++ == MAX_REDIRECTS) {
             fail(state, "Too many redirects");
         } else if (!url_resolve(target, address, http.location)) {
@@ -326,6 +418,19 @@ static bool begin_body(BrowserState *state) {
     if (http.is_encoded || !http.is_text) {
         fail(state, "NetCE can't show this type of file");
         return false;
+    }
+    if (sending) {
+        size_t len = strlen(address);
+        sending = false;
+        clear_page(state);
+        /* Chrome adds the "/" after a host. */
+        if (http.location[0] && url_resolve(target, address, http.location) &&
+            (strncmp(target, address, len) != 0 || (target[len] && strcmp(target + len, "/") != 0))) {
+            strcpy(address, target); /* First, so that this does not load it. */
+            browser_navigate(state, target);
+        } else {
+            drawn_early = state->tab->scroll_y > 0; /* Drawing half a page would scroll up. */
+        }
     }
     html_begin(address, !http.is_html);
     set_progress(state, 220);
@@ -378,6 +483,10 @@ static void step(BrowserState *state) {
         if (status == LWIP_STATUS_WAITING_SERVICES) {
             helper_deadline = lwip_now_ms() + HELPER_TIMEOUT;
         } else if (ended || !helper_may_exist() || (int32_t)(lwip_now_ms() - helper_deadline) > 0) {
+            if (sending) {
+                fail(state, "Not sent: the helper isn't running");
+                return;
+            }
             Url url;
             through_helper = false;
             if (url_split(&url, address)) open_connection(state, &url);

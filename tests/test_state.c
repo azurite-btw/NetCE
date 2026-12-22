@@ -83,6 +83,8 @@ static int reloads, web_stops;
 bool web_available(void) { return with_web; }
 void web_show(BrowserState *state) { (void)state; }
 void web_reload(BrowserState *state) { (void)state; reloads++; }
+static int submits, submitted;
+void web_submit(BrowserState *state, int link) { (void)state; submits++; submitted = link; }
 static int holds;
 void web_hold(BrowserState *s) { (void)s; holds++; }
 static bool held;
@@ -618,6 +620,85 @@ static void test_web_page_keys(void) {
     with_web = false;
 }
 
+static const char *value_of(int link) {
+    static char out[MAX_URL_LEN];
+    page_field_text(link, out);
+    return out;
+}
+
+static void test_form_keys(void) {
+    fresh();
+    with_web = true;
+    browser_navigate(&s, "https://a.com/");
+    page_clear();
+    press(4, kb_Stat); /* Nothing to update without fields. */
+    assert(submits == 0);
+    page_field("\x02\x31\x03t\x01old\x04Name"); /* Number 1, type t, value "old" */
+    page_field("\x02\x32\x03t\x01");
+    page_field("\x02\x33\x03" "c\x01\x30");
+    page_field("\x02\x34\x03s\x01one\x05one|two|three");
+    page_link("\x03" "b\x02\x35");
+    page_put('x');
+    page_link_end();
+
+    press(6, kb_Enter);
+    assert(s.focus == FOCUS_FIELD && strcmp(s.edit_url, "old") == 0 && s.cursor_pos == 3);
+    press(2, kb_Math);
+    assert(strcmp(value_of(0), "olda") == 0 && strcmp(s.tab->url, "https://a.com/") == 0);
+    hold(1, kb_Del, 100);
+    assert(value_of(0)[0] == '\0' && s.focus == FOCUS_FIELD);
+    hold(2, kb_Math, 100); /* Characters repeat. */
+    assert(strlen(value_of(0)) > 5);
+    press(6, kb_Clear);
+    press(3, kb_Apps);
+    press(7, kb_Down); /* To the next field, without sending. */
+    assert(s.focus == FOCUS_VIEWPORT && s.tab->selected_link == 1 && strcmp(value_of(0), "b") == 0 && submits == 0);
+    press(6, kb_Enter);
+    press(7, kb_Up);
+    assert(s.focus == FOCUS_VIEWPORT && s.tab->selected_link == 0);
+    press(6, kb_Enter);
+    press(1, kb_Mode); /* Any way out keeps the text. */
+    assert(s.focus == FOCUS_MENU && strcmp(value_of(0), "b") == 0);
+    press(1, kb_Mode);
+    press(6, kb_Enter);
+    press(6, kb_Enter);
+    assert(submits == 1 && submitted == 0 && s.focus == FOCUS_VIEWPORT);
+    press(6, kb_Enter);
+    press(6, kb_Clear);
+    press(6, kb_Clear); /* Leaves the empty field, and does not quit. */
+    assert(s.focus == FOCUS_VIEWPORT && !quit && value_of(0)[0] == '\0');
+
+    press(7, kb_Down);
+    press(7, kb_Down);
+    press(6, kb_Enter);
+    assert(page_field_is_on(2) && submits == 1);
+    press(7, kb_Down);
+    press(6, kb_Enter);
+    assert(s.focus == FOCUS_OPTIONS);
+    press(7, kb_Down);
+    assert(strcmp(value_of(3), "two") == 0 && s.tab->selected_link == 3);
+    hold(7, kb_Down, 100);
+    assert(strcmp(value_of(3), "three") == 0);
+    press(7, kb_Up);
+    press(6, kb_Enter);
+    assert(s.focus == FOCUS_VIEWPORT && strcmp(value_of(3), "two") == 0 && submits == 1);
+    press(7, kb_Down);
+    press(6, kb_Enter);
+    assert(submits == 2 && submitted == 4);
+    press(4, kb_Stat);
+    assert(submits == 3 && submitted == -1);
+
+    /* Text that would be cut off can't be edited. */
+    char field[220] = "\x02\x31\x01";
+    page_clear();
+    memset(field + 3, 'x', 200);
+    page_field(field);
+    s.tab->selected_link = 0;
+    press(6, kb_Enter);
+    assert(s.focus == FOCUS_VIEWPORT && strstr(s.status_msg, "too long"));
+    with_web = false;
+}
+
 int main(void) {
     test_theme_selector();
     test_theme_contrast();
@@ -638,6 +719,7 @@ int main(void) {
     test_close_all_confirmation();
     test_remove_bookmark_key();
     test_web_page_keys();
+    test_form_keys();
     test_idle_exit();
     test_long_title();
     puts("all tests passed");

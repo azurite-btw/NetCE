@@ -63,7 +63,8 @@ NetCE asks the helper for every page. The helper loads it in an invisible Chrome
 
 What to expect:
 
-- Pages show text, headings, lists, links and images. There are no colors, tables or forms. Characters outside ASCII become the closest match, or `?`.
+- Pages show text, headings, lists, links and images. There are no colors or tables. Characters outside ASCII become the closest match, or `?`.
+- Text fields, checkboxes, lists and buttons work only through the helper with Chrome, which uses them in the page it keeps open. Without it, pages have none. If the helper stops while a page is open, NetCE says that nothing was sent and keeps the page with your text.
 - Images come only through the helper with Chrome. A page shows up to 13, each with 16 colors and at most 280 x 120 pixels. Icons, background images and videos are left out. Images are gray boxes until they arrive, at about 5 KB per second. The helper leaves out what does not fit in free RAM: up to 48 KB for images, after 24 KB that stays free for saving the session.
 - Long pages are cut off after about 10 KB of text or 160 links. NetCE then stops the download.
 - Without the helper, `https://` sites need TLS 1.3 and must wait about 45 seconds for the calculator. In December 2026, sites such as chatgpt.com, tiplanet.org and example.com hung up after 15 seconds, which shows as `(16:3534)`. The calculator's clock must be right, because certificates have dates.
@@ -94,10 +95,24 @@ These keys work on every screen except the theme selector, and where noted:
 | `GRAPH` | Forward |
 | `UP` / `DOWN` | Select a link, or scroll if there are no more links in that direction. `UP` at the top of a page opens the address bar |
 | `LEFT` / `RIGHT` | Also select a link, except on Bookmarks. On web pages this scrolls to the next link |
-| `ENTER` | Open the selected link |
+| `ENTER` | Open the selected link, or use the selected field or button |
+| `STAT` | On pages with fields or buttons: apply your changes and read the page again, without pressing a button |
 | `CLEAR` | Stop loading, or quit |
 
 On the Bookmarks page, `DEL` removes the selected bookmark.
+
+### Fields on web pages
+
+`UP` and `DOWN` select fields and buttons together with the links. `ENTER` presses a button, switches a checkbox or radio button, and opens a text field or list. Changes are sent only with a button, `ENTER` in a text field, or `STAT`.
+
+| Key | In a text field |
+|---|---|
+| `ENTER` or `STAT` | Send the form |
+| `DOWN` / `UP` | Keep the text and go to the next or previous field |
+| `CLEAR` | Erase the text. If it is already empty, leave the field |
+| Others | As in the address bar |
+
+In a list, `UP` and `DOWN` choose, and `ENTER` or `CLEAR` closes it. A field takes 127 characters. Longer text on a page can't be edited, because it would be cut off.
 
 ### Address bar
 
@@ -183,7 +198,7 @@ Autosave is off by default. When it is on, NetCE saves tabs, tab history and boo
 | URL buffer | 128 bytes, including terminator | `MAX_URL_LEN` |
 | Title buffer | 32 bytes, including terminator | `MAX_TITLE_LEN` |
 | Text and link addresses of a web page | 10 KB | `TEXT_SIZE` |
-| Links on a web page | 160 | `MAX_LINKS` |
+| Links, fields and buttons on a web page | 160 | `MAX_LINKS` |
 
 ## Code guide
 
@@ -211,9 +226,10 @@ Each pass calls `input_update()`, which scans the keypad and changes `BrowserSta
 There are two kinds of redraw, because a full page takes about 35 ms and most key presses change much less:
 
 - `needs_redraw` alone redraws the header, the open menu or theme selector, and the two rows involved when the selected link changes.
+- While you type in a field of a web page or choose from its list, `needs_redraw` also redraws that field.
 - `browser_redraw_page()` also sets `page_changed`, which redraws everything. Call it after changing anything else, or the old page stays visible.
 
-`FOCUS_VIEWPORT`, `FOCUS_OMNIBAR`, `FOCUS_MENU`, `FOCUS_TABS` and `FOCUS_THEMES` decide which keys are active and what is drawn. Keys act once per press. Held arrow keys repeat everywhere. Characters and `DEL` repeat only in the address bar, because elsewhere `DEL` closes tabs or removes bookmarks. Lists repeat more slowly than text (`REPEAT_RATE_LIST`).
+The values of `UIFocusMode` decide which keys are active and what is drawn. Keys act once per press. Held arrow keys repeat everywhere. Characters and `DEL` repeat only while typing, because elsewhere `DEL` closes tabs or removes bookmarks. Lists repeat more slowly than text (`REPEAT_RATE_LIST`).
 
 ### Animations
 
@@ -236,16 +252,18 @@ The other animations never delay a key press, because each one advances a step p
 
 Data goes from the socket through `http_take()`, which leaves only the body, and `html_take()`, which calls `page.c` for each character and tag. None of them needs more than the current piece of data, so the page's HTML is never stored. `page.c` wraps lines as text arrives. Each stored line is a style byte, the text and a zero. `LINK_START` and `LINK_END` mark links in the text. Link addresses are stored as written in the page, from the end of the same buffer, and `browser_link_url()` resolves them.
 
+Fields and buttons are entries in the same list as the links. Instead of an address they store their parts, such as number, label and value, as `page.h` describes. Typed text goes into the page's own buffer after each key, so leaving a field in any way keeps it, and 256 bytes stay free for it. `web_submit()` sends the changed values to the helper as `POST netce:act`. The page stays in memory until the answer arrives. An answer with another address gets a history entry. The history only has addresses, so Back, Reload and a restored session load the address and never send a form again. If the helper no longer has the page, it answers 410 and NetCE loads the address again.
+
 `start()` first connects to `tools/web_helper.py` and sends it the full address, as to a proxy. `step()` connects directly instead if the helper refuses, does not answer within 5 seconds, or the gateway is not the bridge. In the helper, `Pages` decides who loads the page:
 
-- `chrome.py` controls Chrome through a pipe, with one tab per page. It waits for the page to load and its text to stop changing, for 15 seconds at most. Then `page.js` turns what is visible into HTML with only the tags that `html.c` knows. If the address changed, NetCE first gets a redirect to the new one, and the loaded page is kept for its next request.
+- `chrome.py` controls Chrome through a pipe, with one tab per page. The last page stays open for input: `POST netce:act` changes its fields and presses a button with real events, waits for the result for 20 seconds at most, and sends the page again. It waits for the page to load and its text to stop changing, for 15 seconds at most. Then `page.js` turns what is visible into HTML with only the tags that `html.c` knows. If the address changed, NetCE first gets a redirect to the new one, and the loaded page is kept for its next request.
 - `fetch()` loads the page without scripts if Chrome is missing, fails or gets an answer in `REFUSED`. It removes scripts, styles, drawings and comments. Its own errors are pages with status 502.
 
 `Bridge` keeps the bridge running, and waits for it to clean up at the end. `python3 tests/test_helper.py` tests all of this.
 
 A restored web page is not loaded: `browser_state_init()` calls `web_hold()`, and the page asks first. Without a network, a load fails after 10 seconds, or after 20 if the cable's link is up but no address arrives.
 
-Memory is tight. lwIP-CE takes its memory from the program's heap and needs at least 24 KB for TLS. The heap is what remains after NetCE's own variables. With 29 KB the calculator ran out of memory during a handshake, so the two largest variables are marked `IN_PROGRAM` and the heap is about 50 KB. NetCE needs about 67 KB of free RAM to run because of this. Check `___heap_low` and `___heap_high` in `bin/NETCE.map` after adding large variables. `BSSHEAP_LOW` in the Makefile keeps NetCE out of the memory that lwIP-CE reserves, and `LIBLOAD_OPTIONAL` lets NetCE start without lwIP-CE.
+Memory is tight. lwIP-CE takes its memory from the program's heap and needs at least 24 KB for TLS. The heap is what remains after NetCE's own variables. With 29 KB the calculator ran out of memory during a handshake, so the largest variables are marked `IN_PROGRAM` and the heap is about 50 KB. NetCE needs about 75 KB of free RAM to run because of this. Check `___heap_low` and `___heap_high` in `bin/NETCE.map` after adding large variables. `BSSHEAP_LOW` in the Makefile keeps NetCE out of the memory that lwIP-CE reserves, and `LIBLOAD_OPTIONAL` lets NetCE start without lwIP-CE.
 
 ### Font and icons
 
@@ -256,7 +274,7 @@ All text uses the font in `font.c`: 8 bytes per character, one per row, with the
 ### Visual design
 
 - Shades separate areas: `COL_BG_CHROME` for the header and bottom bar, `COL_BG_PRIMARY` for pages, `COL_BG_SECONDARY` for rows and cards.
-- Only tab cards, floating layers (the menu, theme selector and messages) and the field being edited have an outline.
+- Only tab cards, floating layers (the menu, theme selector and messages) and the fields of web pages have an outline. That of the field being edited has the accent color.
 - `draw_surface()` draws every row and menu item, with one selection style: a raised fill and an accent bar. Tab cards instead fill the selected card's title strip with the accent color.
 - `COL_ACCENT` marks only selected, focused or active things. The logo is the exception.
 - Text on the raised fill uses `COL_TEXT_PRIMARY`, because secondary text is too faint there.
