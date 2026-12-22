@@ -10,9 +10,9 @@
 #define MAX_IMAGES 40
 #define MAX_IMAGE_W 280
 #define MAX_IMAGE_H 120
+#define IMAGES_ROOM 16000 /* Bytes for all loaded images. lwIP-CE leaves about 36 KB, and needs some for connections. */
 
 void images_clear(void);
-int images_room(void);               /* Bytes available for images. */
 int images_add(int w, int h);        /* Returns the image's number, or -1 if it can't be shown. */
 void images_set_line(int image, int line);
 int images_count(void);
@@ -27,6 +27,5 @@ int images_take(const uint8_t *data, size_t len); /* Returns 1 if the image is c
 void images_stop(bool failed);       /* Forgets an incomplete image. A failed one is not wanted again. */
 void images_draw(int image, int x, int y, int top, int bottom); /* A box if it is not loaded. */
 void images_fade(uint16_t color);    /* One step towards a color, which it reaches. */
-bool images_delete(void);            /* Frees the memory. Returns false if there was nothing to free. */
 
 #endif

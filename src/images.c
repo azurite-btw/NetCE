@@ -1,15 +1,12 @@
 #include "images.h"
 #include "config.h"
 #include "page.h"
-#include <fileioc.h>
 #include <graphx.h>
+#include <stdlib.h>
 #include <string.h>
-#include <ti/vars.h>
 
-/* The pixels are in one AppVar per image, because the heap belongs to lwIP-CE. The OS moves AppVars when others
- * change, so never keep a pointer into them. Only images near the screen are loaded. */
-#define MAX_ROOM 48000
-#define FREE_RAM 4096 /* If saving the session needs more, browser_save() deletes the images. */
+/* The pixels are in the heap, which lwIP-CE shares. It needs most of it only for secure connections, and pages
+ * with images come through the helper. Only images near the screen are loaded. */
 #define NEAR 400      /* The largest distance_of() at which an image is loaded: up to a screen ahead. */
 #define FIRST_COLOR 48
 #define COLORS 16
@@ -18,6 +15,8 @@
 enum { NOT_LOADED = SLOTS, FAILED };
 static struct { uint16_t line, w; uint8_t h, slot; } images[MAX_IMAGES];
 static uint8_t count;
+static uint8_t *slots[SLOTS]; /* Pixels, or NULL if the slot is free. */
+static int used;          /* Bytes of all slots. */
 static int arriving = -1; /* It has a slot, but is not complete. */
 static bool settled;      /* Nothing more to load until something changes. */
 
@@ -31,12 +30,6 @@ static uint8_t low;
 
 void image_draw(uint8_t *dst, const uint8_t *src, uint8_t pairs, uint8_t rows, uint8_t color, int skip);
 
-static const char *slot_name(int slot) {
-    static char name[] = "NETCEIM0";
-    name[7] = (char)('A' + slot);
-    return name;
-}
-
 static int size_of(int image) {
     return images[image].w / 2 * images[image].h;
 }
@@ -46,43 +39,18 @@ static bool has_slot(int image) {
 }
 
 static void unload(int image) {
-    if (has_slot(image)) ti_Delete(slot_name(images[image].slot));
+    if (has_slot(image)) {
+        free(slots[images[image].slot]);
+        slots[images[image].slot] = NULL;
+        used -= size_of(image);
+    }
     images[image].slot = NOT_LOADED;
     if (arriving == image) arriving = -1;
     settled = false;
 }
 
-bool images_delete(void) {
-    bool existed = false;
-    for (int i = 0; i < count; i++) {
-        if (!has_slot(i)) continue;
-        unload(i);
-        existed = true;
-    }
-    return existed;
-}
-
 void images_clear(void) {
-    images_delete();
-    count = 0;
-    settled = false;
-}
-
-int images_room(void) {
-    size_t available = os_MemChk(NULL);
-    bool loaded = false;
-    for (int i = 0; i < count; i++) {
-        if (!has_slot(i)) continue;
-        available += (size_t)size_of(i);
-        loaded = true;
-    }
-    if (!loaded) { /* Left over if the program was interrupted. */
-        for (int i = 0; i < SLOTS; i++) ti_Delete(slot_name(i));
-        available = os_MemChk(NULL);
-    }
-    if (available < FREE_RAM) return 0;
-    available -= FREE_RAM;
-    return available > MAX_ROOM ? MAX_ROOM : (int)available;
+    while (count) unload(--count);
 }
 
 int images_add(int w, int h) {
@@ -124,22 +92,19 @@ static int distance_of(int image) {
 }
 
 static int free_slot(void) {
-    for (int slot = 0; slot < SLOTS; slot++) {
-        int i = 0;
-        while (i < count && images[i].slot != slot) i++;
-        if (i == count) return slot;
-    }
-    return SLOTS;
+    int slot = 0;
+    while (slot < SLOTS && slots[slot]) slot++;
+    return slot;
 }
 
 /* Frees images that are farther away, the farthest first, but only if that is enough. */
 static bool make_room(int image, int distance, bool *redraw) {
-    const int needed = size_of(image) + FREE_RAM / 2; /* The session may have grown since images_room(). */
-    int possible = (int)os_MemChk(NULL);
+    const int allowed = IMAGES_ROOM - size_of(image);
+    int least = used;
     for (int i = 0; i < count; i++)
-        if (has_slot(i) && distance_of(i) > distance) possible += size_of(i);
-    if (possible < needed) return false;
-    while ((int)os_MemChk(NULL) < needed || free_slot() == SLOTS) {
+        if (has_slot(i) && distance_of(i) > distance) least -= size_of(i);
+    if (least > allowed) return false;
+    while (used > allowed || free_slot() == SLOTS) {
         int farthest = -1, most = distance;
         for (int i = 0; i < count; i++) {
             if (!has_slot(i) || distance_of(i) <= most) continue;
@@ -174,21 +139,20 @@ int images_want(int scroll_y, bool *redraw) {
     return -1;
 }
 
-static uint8_t *open_pixels(int image, uint8_t *handle) {
-    *handle = ti_Open(slot_name(images[image].slot), "r+");
-    return *handle ? ti_GetDataPtr(*handle) : NULL;
-}
-
 bool images_begin(int image) {
+    int slot = free_slot();
+    uint8_t *pixels = slot < SLOTS ? malloc((size_t)size_of(image)) : NULL;
     filled = color_bytes = literals = repeat = 0;
     have_low = false;
-    images[image].slot = (uint8_t)free_slot();
+    if (!pixels) {
+        images[image].slot = FAILED;
+        return false;
+    }
+    slots[slot] = pixels;
+    used += size_of(image);
+    images[image].slot = (uint8_t)slot;
     arriving = image;
-    uint8_t handle = has_slot(image) ? ti_Open(slot_name(images[image].slot), "w") : 0;
-    bool ok = handle && ti_Resize((size_t)size_of(image), handle) == size_of(image);
-    if (handle) ti_Close(handle);
-    if (!ok) images_stop(true);
-    return ok;
+    return true;
 }
 
 void images_stop(bool failed) {
@@ -233,12 +197,10 @@ static const uint8_t *take_part(uint8_t *pixels, const uint8_t *data, size_t len
 }
 
 int images_take(const uint8_t *data, size_t len) {
-    uint8_t handle;
-    uint8_t *pixels = arriving >= 0 ? open_pixels(arriving, &handle) : NULL;
-    if (!pixels) return -1;
+    if (arriving < 0) return -1;
+    uint8_t *pixels = slots[images[arriving].slot];
     const uint8_t *end = data + len;
     while (data && data < end && arriving >= 0) data = take_part(pixels, data, (size_t)(end - data));
-    ti_Close(handle);
     return data ? arriving < 0 : -1;
 }
 
@@ -252,19 +214,15 @@ void images_draw(int image, int x, int y, int top, int bottom) {
     }
     int first = y < top ? top - y : 0;
     int rows = (y + h > bottom ? bottom - y : h) - first;
-    uint8_t handle;
-    const uint8_t *pixels = open_pixels(image, &handle);
-    if (!pixels) return;
+    const uint8_t *pixels = slots[images[image].slot];
     image_draw(&gfx_vbuffer[y + first][x], pixels + first * (w / 2), (uint8_t)(w / 2),
                (uint8_t)rows, (uint8_t)(FIRST_COLOR + images[image].slot * COLORS), SCREEN_WIDTH - w);
-    ti_Close(handle);
 }
 
 void images_fade(uint16_t color) {
-    int slots = 0;
-    for (int i = 0; i < count; i++)
-        if (has_slot(i) && images[i].slot >= slots) slots = images[i].slot + 1;
-    for (int i = FIRST_COLOR; i < FIRST_COLOR + slots * COLORS; i++) {
+    int end = SLOTS;
+    while (end && !slots[end - 1]) end--;
+    for (int i = FIRST_COLOR; i < FIRST_COLOR + end * COLORS; i++) {
         uint16_t from = gfx_palette[i], to = color & 0x8000; /* The lowest green bit. */
         for (int shift = 0; shift <= 10; shift += 5) {
             int a = from >> shift & 31, b = color >> shift & 31;

@@ -1,6 +1,5 @@
 #include "browser_state.h"
 #include "config.h"
-#include "images.h"
 #include "page.h"
 #include "themes.h"
 #include "url.h"
@@ -297,7 +296,7 @@ const char *browser_link_url(const BrowserState *state, int index) {
     return browser_fixed_links(state->page_type, &count)[index].url;
 }
 
-static bool write_save(const BrowserState *state) {
+bool browser_save(const BrowserState *state) {
     const SaveHeader header = {
         { 'N', 'C', 'E', '6' }, SAVE_VERSION, state->home_active, 0, state->tab_count, state->active_tab
     };
@@ -315,10 +314,6 @@ static bool write_save(const BrowserState *state) {
     }
     ti_Delete(SAVE_APPVAR_NAME);
     return ti_Rename(TEMP_APPVAR_NAME, SAVE_APPVAR_NAME) == 0;
-}
-
-bool browser_save(const BrowserState *state) {
-    return write_save(state) || (images_delete() && write_save(state)); /* The session matters more than images. */
 }
 
 /* A damaged save must not lead to reads or writes outside these arrays. */

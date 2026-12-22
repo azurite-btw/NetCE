@@ -14,6 +14,9 @@
 #define LINK_TIMEOUT 10000
 #define ADDRESS_TIMEOUT 20000 /* From the network, with the cable connected. */
 #define STALL_TIMEOUT 30000
+#define TEXT_OF(x) #x
+#define TEXT(x) TEXT_OF(x)
+#define IMAGES_ROOM_TEXT TEXT(IMAGES_ROOM)
 #define SCROLL_PAUSE 250 /* Images that only pass by are not loaded. */
 #define MAX_REDIRECTS 5
 #define NO_NETWORK "No network: check the cable and the bridge"
@@ -219,11 +222,6 @@ static void finish(BrowserState *state, const char *message) {
     if (html_title()[0]) browser_set_title(state->tab, html_title());
     set_progress(state, SCREEN_WIDTH);
     browser_redraw_page(state);
-    static bool warned;
-    if (!message && through_helper && !warned && images_room() < 2048) {
-        message = "Too little RAM for images";
-        warned = true;
-    }
     if (message) browser_set_status(state, message);
 }
 
@@ -360,9 +358,8 @@ static bool send_request(void) {
     static char request[MAX_URL_LEN + MAX_HOST_LEN + 190];
     if (sending) {
         strcpy(request, "POST netce:act HTTP/1.1\r\nHost: netce\r\nConnection: close\r\n"
-                        "Content-Type: application/x-www-form-urlencoded\r\nX-NetCE-Room: ");
-        *append_number(request + strlen(request), (uint32_t)images_room()) = '\0';
-        strcat(request, "\r\nContent-Length: ");
+                        "Content-Type: application/x-www-form-urlencoded\r\nX-NetCE-Room: " IMAGES_ROOM_TEXT
+                        "\r\nContent-Length: ");
         *append_number(request + strlen(request), form_len) = '\0';
         strcat(request, "\r\n\r\n");
         return lwip_socket_write(connection, (const uint8_t *)request, strlen(request)) == LWIP_OK &&
@@ -378,9 +375,7 @@ static bool send_request(void) {
     strcat(request, "\r\nUser-Agent: NetCE (TI-84 Plus CE)\r\nAccept: text/html, text/plain\r\n"
                     "Accept-Encoding: identity\r\nConnection: close\r\n");
     if (through_helper) {
-        strcat(request, "X-NetCE-Room: ");
-        *append_number(request + strlen(request), (uint32_t)images_room()) = '\0';
-        strcat(request, "\r\n");
+        strcat(request, "X-NetCE-Room: " IMAGES_ROOM_TEXT "\r\n");
     }
     strcat(request, "\r\n");
     return lwip_socket_write(connection, (const uint8_t *)request, strlen(request)) == LWIP_OK;
