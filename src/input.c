@@ -84,7 +84,7 @@ static const KeyMapEntry digit_keymap[] = {
 
 /* Key repeat timing, in input_update() calls (at least 16 ms each). */
 #define REPEAT_DELAY 24
-#define REPEAT_RATE  3
+#define REPEAT_RATE  1
 #define CLEAR_CONFIRM_TIME 180
 #define IDLE_EXIT 18750 /* About 5 minutes. */
 #define IDLE_WARN (IDLE_EXIT - 1875) /* About 30 seconds before that. */
