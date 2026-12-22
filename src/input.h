@@ -4,11 +4,7 @@
 #include <stdbool.h>
 #include "browser_state.h"
 
-typedef struct {
-    bool quit_requested;
-} InputEvents;
+void input_init(void);                   /* Ignores the keys that are held now. */
+bool input_update(BrowserState *state);  /* Returns false to quit. */
 
-void input_init(void);
-void input_update(BrowserState *state, InputEvents *events);
-
-#endif /* INPUT_H */
+#endif

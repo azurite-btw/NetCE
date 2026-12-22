@@ -126,7 +126,7 @@ Autosave is off by default. When it is on, NetCE saves tabs, tab history and boo
 
 - Turning autosave off deletes the save. So does quitting with autosave off.
 - With autosave off, bookmark changes are lost on exit.
-- Each save is written to a temporary AppVar, `NETCETMP`, which then replaces `NETCESV`. This needs about 11 KB of free RAM besides the existing save. If there is not enough, NetCE shows a message and keeps the previous save.
+- Each save is written to a temporary AppVar, `NETCETMP`, which then replaces `NETCESV`. A save takes about 0.9 KB per open tab, plus 0.2 KB per bookmark, and needs that much free RAM besides the existing save. If there is not enough, NetCE shows a message and keeps the previous save.
 - The AppVar is created in RAM and NetCE never archives it, so a RAM reset erases it.
 
 ## Limits
@@ -147,21 +147,27 @@ Autosave is off by default. When it is on, NetCE saves tabs, tab history and boo
 | `browser_state.c` | Tabs, navigation, history, bookmarks, link targets, saving and loading |
 | `input.c` | Keypad scanning and the actions for each focus mode |
 | `browser_ui.c` | All screen drawing, including built-in page content |
-| `layout.c` | Screen rectangles for the header, viewport and bottom bar |
 | `themes.c` | Theme names and color palettes |
-| `font.c` | The custom 8-pixel font, including the icons |
-| `logo.c` | The Home wordmark |
+| `font.c` | The custom 8-pixel font, including the icons, and text drawing |
+| `glyph.s` | Assembly routine that draws one character |
 | `config.h` | Screen dimensions, spacing and palette indices |
 
 ### Main loop
 
-Each pass calls `input_update()`, which scans the keypad and changes `BrowserState`. If `needs_redraw` is set, `browser_ui_draw()` redraws the full screen to the back buffer and `gfx_SwapDraw()` shows it. While an address is being edited, it redraws only the header, so typing stays fast; changes outside the header do not show in that mode. The loop then waits 16 ms. Timers such as the idle exit and key repeat count passes of this loop, so they run slightly slower than 16 ms per count. Code that changes something visible must set `needs_redraw`.
+Each pass calls `input_update()`, which scans the keypad and changes `BrowserState`. If `needs_redraw` is set, `browser_ui_draw()` draws to the back buffer and `gfx_SwapDraw()` shows it. The loop then waits 16 ms. Timers such as the idle exit and key repeat count passes of this loop, so they run slightly slower than 16 ms per count.
 
-`FOCUS_VIEWPORT`, `FOCUS_OMNIBAR`, `FOCUS_MENU`, `FOCUS_TABS` and `FOCUS_THEMES` decide which keys are active and what is drawn. Keys act once per press. Held arrow keys repeat everywhere. Characters and `DEL` repeat only in the address bar, because elsewhere `DEL` closes tabs or removes bookmarks.
+There are two kinds of redraw, because a full page takes about 35 ms and most key presses change much less:
+
+- `needs_redraw` alone redraws the header, the open menu or theme selector, and the two rows involved when the selected link changes.
+- `browser_redraw_page()` also sets `page_changed`, which redraws everything. Call it after changing anything else, or the old page stays visible.
+
+`FOCUS_VIEWPORT`, `FOCUS_OMNIBAR`, `FOCUS_MENU`, `FOCUS_TABS` and `FOCUS_THEMES` decide which keys are active and what is drawn. Keys act once per press. Held arrow keys repeat everywhere. Characters and `DEL` repeat only in the address bar, because elsewhere `DEL` closes tabs or removes bookmarks. Lists repeat more slowly than text (`REPEAT_RATE_LIST`).
 
 ### Font and icons
 
-All text uses the font in `font.c`: 8 bytes per character, one per row, with the leftmost pixel in the top bit. Icons are extra characters, so they work inside strings, as in `GLYPH_HOME " Home"`. Characters have different widths, so measure text with `gfx_GetStringWidth()` and use `print_fit()` for text of unknown length. If you change a character's width, update `font_spacing` too.
+All text uses the font in `font.c`: 8 bytes per character, one per row, with the leftmost pixel in the top bit. Icons are extra characters, so they work inside strings, as in `GLYPH_HOME " Home"`. Characters have different widths, so measure text with `font_width()` and use `print_fit()` for text of unknown length. If you change a character's width, update `font_spacing` too.
+
+`font_print()` draws only the pixels of the characters, not their background, so fill the area first. It replaces GraphX's text functions because it is about twice as fast.
 
 ### Visual design
 
@@ -182,19 +188,19 @@ Colors come from the official palettes, except where one was changed because it 
 
 ### Active tab state
 
-`BrowserState` holds a working copy of the active tab (`url`, `title`, `history`, `scroll_y` and so on) alongside the stored `tabs[]` array. `browser_sync_active_tab()` writes the working copy back to `tabs[]`. The static `load_active_tab()` does the reverse.
+`BrowserState.tab` points to what is on screen: the active entry of `tabs[]`, or the empty `home_tab` on Home. In `browser_state.c`, call `show_page()` after changing which tab that is or its URL; it updates the pointer, the page type and the selected link.
 
-The address bar edits a separate buffer, `edit_url`. `url` changes only when the address is submitted, so canceling needs no cleanup. After changing `url` in `browser_state.c`, call `refresh_page_type()`.
+The address bar edits a separate buffer, `edit_url`. The tab's URL changes only when the address is submitted, so canceling needs no cleanup.
 
 ### Save format
 
-`NETCESV` is a raw dump of C structs: a header, all 10 tab slots, the bookmark count and all 10 bookmark slots. The header starts with the magic `NCE6` and a version. NetCE writes version 7 and reads versions 6 and 7. The header field `reserved_theme_mode` now stores whether Home was active.
+`NETCESV` is a raw dump of C structs: a header, the open tabs, the bookmark count and the bookmarks. The header starts with the magic `NCE6` and a version. NetCE writes version 8. It also reads version 7, which always held all 10 tab and 10 bookmark slots.
 
-`browser_load_from_ram()` first renames a leftover `NETCETMP` if `NETCESV` is missing, which recovers a save interrupted between the delete and the rename.
+`load_save()` first renames a leftover `NETCETMP` if `NETCESV` is missing, which recovers a save interrupted between the delete and the rename.
 
 `BrowserTab` is packed because toolchain v15.0 aligns `int16_t` to 2 bytes, which would otherwise change the layout.
 
-Changing `BrowserTab`, `BookmarkItem` or any limit in the table above changes this layout. If you do, increase `SAVE_VERSION` and handle or reject older versions in `browser_load_from_ram()`.
+Changing `BrowserTab`, `BookmarkItem` or a limit in the table above changes this layout. If you do, increase `SAVE_VERSION` and handle or reject older versions in `load_save()`.
 
 `NETCESET` holds two bytes: a format version and the position of the theme in `theme_names`.
 
@@ -206,13 +212,13 @@ Add its name and a `THEME()` row at the end of both lists in `themes.c`, increas
 
 1. Add a value to `BrowserPageType` in `browser_state.h`.
 2. In `browser_state.c`, match its address in `browser_page_type()` and set its title in `browser_title_from_url()`.
-3. If it has links, add them to `browser_get_page_link_count()` and `browser_get_page_link_url()`.
-4. In `browser_ui.c`, draw it in `draw_viewport()` and set `content_h`, which controls scrolling. Keep the drawn links in the same order as step 3, and make sure a page with links fits on one screen: `show_selected_link()` only knows the Bookmarks and History row layout.
-5. Optionally, give it a display name in `format_location()` and an icon in `page_glyph()`.
+3. If it has links, add them to `browser_fixed_links()` and their position to `links_top()` in `browser_ui.c`. They are drawn automatically. A page with links must fit on one screen: `select_link()` only knows how to scroll the Bookmarks and History rows.
+4. In `browser_ui.c`, draw the rest of it in `draw_page()`.
+5. Give it an icon in `print_page_icon()`.
 
 ### Add a menu item
 
-Update `current_menu_count()` and `execute_menu_selection()` in `input.c`, and the count and labels in `draw_menu_dropdown()` in `browser_ui.c`. Home leaves out the bookmark item, and the item order must match in both files.
+Update `menu_count()` and `activate_menu_item()` in `input.c`, and the labels and height in `draw_menu()` in `browser_ui.c`. Home leaves out the bookmark item, and the item order must match in both files.
 
 ## Known issues
 

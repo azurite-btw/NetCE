@@ -86,16 +86,16 @@ static void test_navigation(void) {
     browser_go_back(&s);
     assert(s.page_type == PAGE_TIPLANET && browser_can_go_forward(&s));
     browser_navigate(&s, "https://cemetech.net");
-    assert(!browser_can_go_forward(&s) && s.history_count == 2);
+    assert(!browser_can_go_forward(&s) && s.tab->history_count == 2);
 
     char url[] = "page0";
     for (int i = 0; i < 9; i++) {
         url[4] = (char)('0' + i);
         browser_navigate(&s, url);
     }
-    assert(s.history_count == MAX_HISTORY);
-    assert(strcmp(s.history[0], "page3") == 0);
-    assert(strcmp(s.history[MAX_HISTORY - 1], "page8") == 0);
+    assert(s.tab->history_count == MAX_HISTORY);
+    assert(strcmp(s.tab->history[0], "page3") == 0);
+    assert(strcmp(s.tab->history[MAX_HISTORY - 1], "page8") == 0);
 }
 
 static void test_tabs(void) {
@@ -109,9 +109,9 @@ static void test_tabs(void) {
 
     browser_switch_tab(&s, 5);
     browser_close_tab(&s, 2);
-    assert(s.active_tab == 4 && strcmp(s.url, "tab5") == 0);
+    assert(s.active_tab == 4 && strcmp(s.tab->url, "tab5") == 0);
     browser_close_tab(&s, 4);
-    assert(s.active_tab == 4 && strcmp(s.url, "tab6") == 0);
+    assert(s.active_tab == 4 && strcmp(s.tab->url, "tab6") == 0);
     while (s.tab_count) browser_close_tab(&s, 0);
     assert(s.home_active);
 
@@ -120,15 +120,17 @@ static void test_tabs(void) {
     browser_new_tab(&s, "about:help");
     browser_go_home(&s);
     browser_close_tab(&s, 1);
-    assert(s.home_active && s.tab_count == 1 && s.url[0] == '\0');
-    assert(browser_get_page_link_count(&s) == 0);
+    assert(s.home_active && s.tab_count == 1 && s.tab->url[0] == '\0');
+    assert(browser_link_count(&s) == 0);
 }
 
 static void test_bookmarks(void) {
     fresh();
     browser_navigate(&s, "example");
-    assert(browser_toggle_bookmark(&s) && browser_is_bookmarked(&s, "example"));
-    assert(!browser_toggle_bookmark(&s) && !browser_is_bookmarked(&s, "example"));
+    browser_toggle_bookmark(&s);
+    assert(browser_is_bookmarked(&s, "example"));
+    browser_toggle_bookmark(&s);
+    assert(!browser_is_bookmarked(&s, "example"));
     char url[] = "mark0";
     for (int i = 0; i < 9; i++) {
         url[4] = (char)('0' + i);
@@ -136,7 +138,7 @@ static void test_bookmarks(void) {
         browser_toggle_bookmark(&s);
     }
     assert(s.bookmark_count == MAX_BOOKMARKS);
-    assert(!browser_is_bookmarked(&s, s.url));
+    assert(!browser_is_bookmarked(&s, s.tab->url));
     assert(strstr(s.status_msg, "Max 10 bookmarks"));
 }
 
@@ -145,8 +147,8 @@ static void test_save(void) {
     browser_navigate(&s, "https://tiplanet.org");
     browser_new_tab(&s, "about:help");
     browser_set_sync(&s, true);
-    /* Size written by the original build: 9 + 10 * 933 + 1 + 10 * 160. */
-    assert(vars[0].exists && vars[0].len == 10940 && !vars[1].exists);
+    /* Header, 2 tabs, bookmark count, 3 bookmarks. */
+    assert(vars[0].exists && vars[0].len == 9 + 2 * 933 + 1 + 3 * 160 && !vars[1].exists);
 
     browser_state_init(&s);
     assert(s.sync_enabled && s.tab_count == 2 && s.active_tab == 1);
@@ -157,14 +159,14 @@ static void test_save(void) {
     assert(save_count == 1);
 
     /* Out of space at every stage: the previous save must survive. */
-    static const size_t limits[] = { 0, 9, 5000, 9339, 9340, 10939 };
+    static const size_t limits[] = { 0, 9, 2000, 2808, 2809, 3288 };
     for (size_t i = 0; i < sizeof(limits) / sizeof(limits[0]); i++) {
         space = limits[i];
         browser_navigate(&s, i % 2 ? "y" : "w");
         assert(strstr(s.status_msg, "Autosave failed") && !vars[1].exists);
         space = sizeof(vars[0].data);
         browser_state_init(&s);
-        assert(s.sync_enabled && s.tab_count == 3 && strcmp(s.url, "x") == 0);
+        assert(s.sync_enabled && s.tab_count == 3 && strcmp(s.tab->url, "x") == 0);
     }
 
     /* Interrupted between delete and rename: only the temporary copy is left. */
@@ -192,16 +194,41 @@ static void test_save(void) {
     assert(!s.sync_enabled && s.tab_count == 0);
 }
 
+/* Version 7 always holds all 10 tab and bookmark slots. */
+static void test_old_save(void) {
+    fresh();
+    browser_navigate(&s, "https://tiplanet.org");
+    browser_new_tab(&s, "about:help");
+    browser_navigate(&s, "page");
+    browser_toggle_bookmark(&s);
+    static const uint8_t header[9] = { 'N', 'C', 'E', '6', 7, 0, 0, 2, 1 };
+    uint8_t handle = ti_Open(SAVE_APPVAR_NAME, "w");
+    ti_Write(header, sizeof(header), 1, handle);
+    ti_Write(s.tabs, sizeof(s.tabs), 1, handle);
+    ti_Write(&s.bookmark_count, 1, 1, handle);
+    ti_Write(s.bookmarks, sizeof(s.bookmarks), 1, handle);
+    assert(vars[0].len == 10940);
+
+    browser_state_init(&s);
+    assert(s.sync_enabled && s.tab_count == 2 && s.active_tab == 1 && strcmp(s.tab->url, "page") == 0);
+    assert(browser_can_go_back(&s) && s.bookmark_count == 4 && browser_is_bookmarked(&s, "page"));
+}
+
+static void test_empty_save(void) {
+    fresh();
+    while (s.bookmark_count) browser_remove_bookmark(&s, 0);
+    browser_set_sync(&s, true);
+    assert(vars[0].len == 10);
+    browser_state_init(&s);
+    assert(s.sync_enabled && s.home_active && s.tab_count == 0 && s.bookmark_count == 0);
+}
+
 uint8_t kb_Data[8];
 void kb_Scan(void) {}
 
 static bool quit;
 static void frames(int n) {
-    InputEvents events;
-    while (n--) {
-        input_update(&s, &events);
-        quit = events.quit_requested;
-    }
+    while (n--) quit = !input_update(&s);
 }
 static void hold(uint8_t group, uint8_t mask, int n) {
     kb_Data[group] |= mask;
@@ -217,7 +244,7 @@ static void test_typing(void) {
     press(2, kb_Math);
     press(4, kb_DecPnt);
     press(3, kb_Apps);
-    assert(strcmp(s.edit_url, "a.b") == 0 && s.url[0] == '\0');
+    assert(strcmp(s.edit_url, "a.b") == 0 && s.tab->url[0] == '\0');
     press(2, kb_Alpha);
     press(4, kb_DecPnt);
     press(6, kb_Div);
@@ -259,9 +286,9 @@ static void test_scroll_repeat(void) {
     browser_navigate(&s, "page");
     s.max_scroll_y = 240;
     hold(7, kb_Down, 100);
-    assert(s.scroll_y == 240);
+    assert(s.tab->scroll_y == 240);
     hold(7, kb_Up, 100); /* Stops at the top instead of opening the address bar. */
-    assert(s.scroll_y == 0 && s.focus == FOCUS_VIEWPORT);
+    assert(s.tab->scroll_y == 0 && s.focus == FOCUS_VIEWPORT);
     press(7, kb_Up);
     assert(s.focus == FOCUS_OMNIBAR);
 }
@@ -272,13 +299,13 @@ static void test_link_selection(void) {
     press(7, kb_Down);
     press(7, kb_Down);
     press(7, kb_Down);
-    assert(s.selected_link == 2);
+    assert(s.tab->selected_link == 2);
     press(7, kb_Up);
     press(6, kb_Enter);
     assert(s.page_type == PAGE_HELP);
     press(7, kb_Down);
     hold(7, kb_Up, 100); /* Stops on the first link. */
-    assert(s.selected_link == 0 && s.focus == FOCUS_VIEWPORT);
+    assert(s.tab->selected_link == 0 && s.focus == FOCUS_VIEWPORT);
     press(7, kb_Up);
     assert(s.focus == FOCUS_OMNIBAR);
 
@@ -290,7 +317,7 @@ static void test_link_selection(void) {
     browser_new_tab(&s, "https://tiplanet.org");
     browser_toggle_bookmark(&s);
     browser_switch_tab(&s, 0);
-    assert(s.bookmark_count == 2 && s.selected_link == 1);
+    assert(s.bookmark_count == 2 && s.tab->selected_link == 1);
 }
 
 /* Greyed-out buttons must not show a message or change anything. */
@@ -326,13 +353,13 @@ static void test_scroll_to_link(void) {
     s.bookmark_count = MAX_BOOKMARKS;
     s.max_scroll_y = 112;
     for (int i = 1; i < MAX_BOOKMARKS; i++) press(7, kb_Down);
-    assert(s.scroll_y == 108); /* 4 px below the last row. */
+    assert(s.tab->scroll_y == 108); /* 4 px below the last row. */
     for (int i = 1; i < 6; i++) press(7, kb_Up);
-    assert(s.selected_link == 4 && s.scroll_y == 108);
+    assert(s.tab->selected_link == 4 && s.tab->scroll_y == 108);
     press(7, kb_Up);
-    assert(s.scroll_y == 24 + 3 * 28 - 4); /* 4 px above the row. */
+    assert(s.tab->scroll_y == 24 + 3 * 28 - 4); /* 4 px above the row. */
     for (int i = 0; i < 3; i++) press(7, kb_Up);
-    assert(s.selected_link == 0 && s.scroll_y == 0); /* The heading is visible. */
+    assert(s.tab->selected_link == 0 && s.tab->scroll_y == 0); /* The heading is visible. */
 }
 
 static void test_close_all_confirmation(void) {
@@ -362,12 +389,12 @@ static void test_remove_bookmark_key(void) {
     press(7, kb_Down);
     press(7, kb_Down);
     hold(1, kb_Del, 100);
-    assert(s.bookmark_count == 2 && s.selected_link == 1);
+    assert(s.bookmark_count == 2 && s.tab->selected_link == 1);
     assert(strcmp(s.bookmarks[1].title, "Cemetech") == 0);
     press(1, kb_Del);
     press(1, kb_Del);
     press(1, kb_Del);
-    assert(s.bookmark_count == 0 && s.selected_link == 0);
+    assert(s.bookmark_count == 0 && s.tab->selected_link == 0);
 }
 
 static void test_idle_exit(void) {
@@ -391,9 +418,9 @@ static void test_idle_exit(void) {
 static void test_long_title(void) {
     fresh();
     browser_navigate(&s, "https://0123456789012345678901234567890"); /* 31 characters fit. */
-    assert(strcmp(s.title, "0123456789012345678901234567890") == 0);
+    assert(strcmp(s.tab->title, "0123456789012345678901234567890") == 0);
     browser_navigate(&s, "https://01234567890123456789012345678901");
-    assert(strcmp(s.title, "0123456789012345678901234567...") == 0);
+    assert(strcmp(s.tab->title, "0123456789012345678901234567...") == 0);
 }
 
 static void test_theme_selector(void) {
@@ -416,7 +443,7 @@ static void test_theme_selector(void) {
     press(7, kb_Down);
     press(6, kb_Enter);
     assert(s.theme == 2 && s.focus == FOCUS_VIEWPORT);
-    browser_delete_ram_save(); /* What quitting with autosave off does. */
+    browser_delete_save(); /* What quitting with autosave off does. */
     browser_state_init(&s);
     assert(s.theme == 2 && s.saved_theme == 2 && !s.sync_enabled);
 
@@ -494,6 +521,8 @@ int main(void) {
     test_tabs();
     test_bookmarks();
     test_save();
+    test_old_save();
+    test_empty_save();
     test_typing();
     test_scroll_repeat();
     test_link_selection();

@@ -1,6 +1,8 @@
 #ifndef FONT_H
 #define FONT_H
 
+#include <stdint.h>
+
 /* Icons are characters of the font, so they can be used inside strings. */
 #define GLYPH_LETTERS      "\x05"
 #define GLYPH_DIGITS       "\x06"
@@ -20,9 +22,18 @@
 #define GLYPH_TRASH        "\x1d"
 #define GLYPH_PLUS         "\x1e"
 
-/* Letters with their own bold form, which are characters 1 to 4 in this order. */
-#define BOLD_LETTERS "mwMW"
+/* Rows outside top to bottom - 1 are not drawn. Applies to GraphX shapes too. */
+void font_set_clip(uint8_t top, uint8_t bottom);
 
-void font_init(void);
+/* Draws only the characters, so fill the background first. Text is not clipped at the left and
+ * right edges. font_print() returns the x after the text. */
+int font_print(const char *text, int count, int x, int y, uint8_t color);
+void font_print_bold(const char *text, int x, int y, uint8_t color);
 
-#endif /* FONT_H */
+/* Width in pixels of the first count characters, or fewer if the text ends. */
+int font_width(const char *text, int count);
+
+/* How many characters fit in max_w pixels. */
+int font_fit(const char *text, int max_w);
+
+#endif

@@ -1,21 +1,25 @@
 #ifndef CONFIG_H
 #define CONFIG_H
 
-#include <stdint.h>
-
-/* Display Specifications (320 x 240) */
 #define SCREEN_WIDTH   320
 #define SCREEN_HEIGHT  240
 
-/* Layout Constants (Compact ~75% mobile-scaled proportions) */
+/* Header: tab number, address bar and menu button, each BAR_H high. */
 #define HEADER_HEIGHT  24
-#define NAVBAR_HEIGHT  20
-#define VIEWPORT_Y     HEADER_HEIGHT
-#define VIEWPORT_H     (SCREEN_HEIGHT - HEADER_HEIGHT - NAVBAR_HEIGHT)
+#define BAR_Y          4
+#define BAR_H          16
+#define BADGE_X        4
+#define OMNI_X         24
+#define OMNI_W         272
+#define MENU_X         300
 
-#define UI_PADDING_X   4
-#define UI_PADDING_Y   4
-#define ICON_BOX_SIZE  16
+/* Bottom bar: five buttons above the F1 to F5 keys. */
+#define NAVBAR_HEIGHT  20
+#define NAVBAR_Y       (SCREEN_HEIGHT - NAVBAR_HEIGHT)
+#define NAV_SLOT_W     (SCREEN_WIDTH / 5)
+
+#define VIEWPORT_Y     HEADER_HEIGHT
+#define VIEWPORT_H     (NAVBAR_Y - VIEWPORT_Y)
 
 /* Page content, on a 4 px grid. Lists are LIST_TOP below the viewport top. */
 #define CONTENT_X      8
@@ -26,9 +30,9 @@
 
 /* Menu and theme selector */
 #define DROPDOWN_W     156
-
-/* Consistent UI Corner Rounding Radius */
-#define UI_CORNER_RADIUS 3
+#define DROPDOWN_X     (SCREEN_WIDTH - 4 - DROPDOWN_W)
+#define DROPDOWN_Y     (HEADER_HEIGHT + 4)
+#define DROPDOWN_ROW   16
 
 /* Palette indices */
 enum {
@@ -48,4 +52,4 @@ enum {
     COL_SWATCHES = 16   /* Page, text and accent color of each theme, for the selector */
 };
 
-#endif /* CONFIG_H */
+#endif

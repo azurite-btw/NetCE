@@ -1,5 +1,7 @@
 #include "font.h"
+#include "config.h"
 #include <graphx.h>
+#include <string.h>
 
 /* 8 rows per character, leftmost pixel in the top bit. Capitals are 7 rows high. */
 static const uint8_t font_data[128][8] = {
@@ -135,7 +137,51 @@ static const uint8_t font_spacing[128] = {
     6, 6, 5, 6, 5, 6, 6, 6, 6, 6, 6, 4, 2, 4, 6, 0,
 };
 
-void font_init(void) {
-    gfx_SetFontData(font_data[0]);
-    gfx_SetFontSpacing(font_spacing);
+void glyph_draw(uint8_t *dst, const uint8_t *rows, uint8_t height, uint8_t color);
+
+static uint8_t clip_top;
+static uint8_t clip_bottom = SCREEN_HEIGHT;
+
+void font_set_clip(uint8_t top, uint8_t bottom) {
+    clip_top = top;
+    clip_bottom = bottom;
+    gfx_SetClipRegion(0, top, SCREEN_WIDTH, bottom);
+}
+
+int font_print(const char *text, int count, int x, int y, uint8_t color) {
+    int first = y < clip_top ? clip_top - y : 0;
+    int height = (y + 8 > clip_bottom ? clip_bottom - y : 8) - first;
+    if (height <= 0) return x;
+    uint8_t *start = &gfx_vbuffer[y + first][x];
+    uint8_t *dst = start;
+    for (; count-- > 0 && *text; text++) {
+        uint8_t c = (uint8_t)*text;
+        glyph_draw(dst, font_data[c] + first, (uint8_t)height, color);
+        dst += font_spacing[c];
+    }
+    return x + (int)(dst - start);
+}
+
+/* Each character drawn twice, 1 px apart, with 1 px more spacing. */
+void font_print_bold(const char *text, int x, int y, uint8_t color) {
+    static const char own_form[] = "mwMW"; /* These have a bold form at characters 1 to 4. */
+    for (; *text; text++) {
+        const char *own = strchr(own_form, *text);
+        char c = own ? (char)(own - own_form + 1) : *text;
+        int next = font_print(&c, 1, x, y, color);
+        if (!own) font_print(&c, 1, x + 1, y, color);
+        x = next + 1;
+    }
+}
+
+int font_width(const char *text, int count) {
+    int w = 0;
+    while (count-- > 0 && *text) w += font_spacing[(uint8_t)*text++];
+    return w;
+}
+
+int font_fit(const char *text, int max_w) {
+    int n = 0;
+    while (text[n] && (max_w -= font_spacing[(uint8_t)text[n]]) >= 0) n++;
+    return n;
 }

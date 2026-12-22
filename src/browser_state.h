@@ -48,39 +48,33 @@ typedef struct __attribute__((packed)) {
 } BrowserTab;
 
 typedef struct {
+    const char *label;
+    const char *url;
+} PageLink;
+
+typedef struct {
     UIFocusMode focus;
-    bool needs_redraw;
-    bool home_active; /* Home is a separate view, not a tab. */
+    bool needs_redraw; /* The header, the open menu or the selected link changed. */
+    bool page_changed; /* Anything else changed too. Set with browser_redraw_page(). */
 
-    /* Active Tab Working Fields */
-    char url[MAX_URL_LEN];
-    char title[MAX_TITLE_LEN];
+    BrowserTab *tab; /* What is on screen: the active tab, or the empty home_tab. */
     BrowserPageType page_type;
+    int16_t max_scroll_y; /* Set when drawn. */
 
-    /* Address Bar Edit Buffer (url changes only on submit) */
+    BrowserTab tabs[MAX_TABS];
+    BrowserTab home_tab;
+    bool home_active; /* Home is a separate view, not one of the tabs. */
+    uint8_t tab_count;
+    uint8_t active_tab;
+    uint8_t tab_selected; /* In the tab overview */
+    uint8_t tab_scroll_row;
+
+    /* Address bar text. The page's URL changes only on submit. */
     char edit_url[MAX_URL_LEN];
-    int16_t cursor_pos;
+    uint8_t cursor_pos;
     uint8_t edit_scroll; /* First visible character. Updated when drawn, because it depends on text width. */
     bool alpha_lock;
 
-    /* Active Tab Navigation History */
-    char history[MAX_HISTORY][MAX_URL_LEN];
-    uint8_t history_count;
-    uint8_t history_index;
-
-    /* Viewport Scroll & Link Selection */
-    int16_t scroll_y;
-    int16_t max_scroll_y;
-    uint8_t selected_link;
-
-    /* Multi-Tab State (Up to 10 Tabs) */
-    BrowserTab tabs[MAX_TABS];
-    uint8_t tab_count;
-    uint8_t active_tab;
-    uint8_t tab_selected;
-    uint8_t tab_scroll_row;
-
-    /* Universal Categorized Menu State */
     uint8_t menu_selected;
     bool sync_enabled;
 
@@ -88,47 +82,45 @@ typedef struct {
     uint8_t theme;
     uint8_t saved_theme;
 
-    /* Bookmarks */
     BookmarkItem bookmarks[MAX_BOOKMARKS];
     uint8_t bookmark_count;
 
-    /* Transient Status Toast */
-    char status_msg[40];
+    const char *status_msg; /* Not copied, so it must stay valid. */
     uint8_t status_timer;
 } BrowserState;
 
 BrowserPageType browser_page_type(const char *url);
 void browser_title_from_url(char *title, const char *url); /* title holds MAX_TITLE_LEN bytes */
+char *browser_append_number(char *out, int n);             /* 0 to 99. Returns the new end of the text. */
 
 void browser_state_init(BrowserState *state);
-void browser_sync_active_tab(BrowserState *state);
+void browser_redraw_page(BrowserState *state);
+void browser_set_status(BrowserState *state, const char *msg);
+
 bool browser_new_tab(BrowserState *state, const char *url);
 void browser_switch_tab(BrowserState *state, int index);
 void browser_close_tab(BrowserState *state, int index);
+void browser_clear_tabs(BrowserState *state);
 
-void browser_navigate(BrowserState *state, const char *new_url);
+void browser_navigate(BrowserState *state, const char *url);
 bool browser_can_go_back(const BrowserState *state);
 bool browser_can_go_forward(const BrowserState *state);
 void browser_go_back(BrowserState *state);
 void browser_go_forward(BrowserState *state);
 void browser_go_home(BrowserState *state);
-void browser_refresh(BrowserState *state);
-void browser_clear_tabs(BrowserState *state);
-void browser_set_status(BrowserState *state, const char *msg);
 
 bool browser_is_bookmarked(const BrowserState *state, const char *url);
-bool browser_toggle_bookmark(BrowserState *state);
-void browser_remove_bookmark(BrowserState *state, uint8_t index);
+void browser_toggle_bookmark(BrowserState *state);
+void browser_remove_bookmark(BrowserState *state, int index);
 
-void browser_scroll_by(BrowserState *state, int delta_y);
-int browser_get_page_link_count(const BrowserState *state);
-const char *browser_get_page_link_url(const BrowserState *state, int link_idx);
+/* Links of the built-in pages. Bookmarks and History list their own entries instead. */
+const PageLink *browser_fixed_links(BrowserPageType type, int *count);
+int browser_link_count(const BrowserState *state);
+const char *browser_link_url(const BrowserState *state, int index);
 
-/* TI-OS RAM Sync (fileioc AppVar) */
-bool browser_save_to_ram(BrowserState *state);
-bool browser_load_from_ram(BrowserState *state);
-bool browser_delete_ram_save(void);
+bool browser_save(const BrowserState *state);
+bool browser_delete_save(void);
 void browser_set_sync(BrowserState *state, bool enabled);
 void browser_save_theme(BrowserState *state); /* Kept apart from the session, so it works with autosave off. */
 
-#endif /* BROWSER_STATE_H */
+#endif

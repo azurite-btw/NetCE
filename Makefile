@@ -1,5 +1,3 @@
-# Exported from https://tiplanet.org/pb/ on Tue Dec 22 13:48:14 2026 (UTC)
-
 # ----------------------------
 # Program Options
 # ----------------------------
@@ -17,7 +15,6 @@ ARCHIVED     ?= YES
 # ----------------------------
 
 CFLAGS   ?= -Oz -W -Wall -Wwrite-strings -Wno-unknown-pragmas -Wno-incompatible-library-redeclaration -Wno-main-return-type
-CXXFLAGS ?= -Oz -W -Wall -Wwrite-strings -Wno-unknown-pragmas -Wno-incompatible-library-redeclaration -Wno-main-return-type
 
 # ----------------------------
 
