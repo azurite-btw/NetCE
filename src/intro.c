@@ -4,44 +4,154 @@
 #include "themes.h"
 #include <graphx.h>
 #include <keypadc.h>
+#include <string.h>
 
-#define PAUSE 20 /* In screen refreshes, like the fades. */
+/* All times are in screen refreshes. */
+#define FADE_TIME (THEMES_FADE_STEPS * 2)
+#define PAUSE 40
 
-/* Own palette entries, so that the title fades apart from the page. */
+/* Own palette entries, so that these fade apart from the page. */
 #define COL_NET (COL_SWATCHES + THEME_COUNT * 3)
 #define COL_CE (COL_NET + 1)
+#define COL_MESSAGE (COL_NET + 2)
+
+static bool released; /* The key that started or closed the program does not skip. */
+
+/* Returns false when a key skips the animation. */
+static bool next_refresh(void) {
+    if (!kb_AnyKey()) released = true;
+    else if (released) return false;
+    themes_wait_for_refresh();
+    return true;
+}
+
+static bool pause(void) {
+    for (int i = 0; i < PAUSE; i++)
+        if (!next_refresh()) return false;
+    return true;
+}
 
 static void set_title(uint8_t theme, int weight) {
     gfx_palette[COL_NET] = themes_blend(theme, COL_TEXT_PRIMARY, weight);
     gfx_palette[COL_CE] = themes_blend(theme, COL_ACCENT, weight);
 }
 
-void intro_play(BrowserState *state) {
-    const uint8_t theme = state->theme;
-
-    /* Everything starts in the page color. */
+static void hide_page(uint8_t theme) {
     for (int i = 0; i < COL_COUNT; i++) gfx_palette[i] = themes_blend(theme, COL_BG_PRIMARY, 0);
-    set_title(theme, 0);
+}
+
+/* Copies rows of the complete page to the screen, or clears them if there is no source. */
+static void put_rows(int y, const uint8_t *from, int count) {
+    uint8_t *to = gfx_vbuffer[0] + y * SCREEN_WIDTH;
+    if (count == 0) return;
+    if (from) memcpy(to, from, (size_t)count * SCREEN_WIDTH);
+    else memset(to, COL_BG_PRIMARY, (size_t)count * SCREEN_WIDTH);
+}
+
+/* Fades the page in or out while the bars slide. The back buffer holds the complete page, and the
+ * screen the same without the bars (opening) or with them (closing). */
+static bool slide_page(uint8_t theme, bool opening) {
+    const uint8_t *page = gfx_vbuffer[0];
+    bool finished = true;
+    gfx_SetDrawScreen();
+    for (int time = 1; time <= FADE_TIME && finished; time++) {
+        uint16_t colors[COL_COUNT];
+        int hidden = opening ? FADE_TIME - time : time;
+        for (int i = 0; i < COL_COUNT; i++)
+            colors[i] = themes_blend(theme, (uint8_t)i, (FADE_TIME - hidden) / 2);
+        /* The bars slow down on their way in and speed up on their way out. */
+        int header_h = HEADER_HEIGHT - HEADER_HEIGHT * hidden * hidden / (FADE_TIME * FADE_TIME);
+        int navbar_h = NAVBAR_HEIGHT - NAVBAR_HEIGHT * hidden * hidden / (FADE_TIME * FADE_TIME);
+
+        finished = next_refresh();
+        gfx_SetPalette(colors, sizeof(colors), 0);
+        put_rows(0, page + (HEADER_HEIGHT - header_h) * SCREEN_WIDTH, header_h);
+        put_rows(header_h, NULL, HEADER_HEIGHT - header_h);
+        put_rows(NAVBAR_Y, NULL, NAVBAR_HEIGHT - navbar_h);
+        put_rows(SCREEN_HEIGHT - navbar_h, page + NAVBAR_Y * SCREEN_WIDTH, navbar_h);
+    }
+    gfx_SetDrawBuffer();
+    return finished;
+}
+
+/* Home has the title in the same place, so there it stays while the rest fades. */
+static void draw_page(BrowserState *state) {
+    browser_redraw_page(state);
+    browser_ui_draw(state);
+    if (state->home_active) browser_ui_draw_wordmark(COL_NET, COL_CE);
+}
+
+static bool play_opening(BrowserState *state) {
+    const uint8_t theme = state->theme;
+    for (int time = 1; time <= FADE_TIME; time++) {
+        if (!next_refresh()) return false;
+        set_title(theme, time / 2);
+    }
+    if (!pause()) return false;
+    if (!state->home_active) {
+        for (int weight = THEMES_FADE_STEPS - 1; weight >= 0; weight--) {
+            if (!next_refresh()) return false;
+            set_title(theme, weight);
+        }
+    }
+
+    /* Still invisible, because every color is the page color. */
+    draw_page(state);
+    gfx_SwapDraw();
+    gfx_Wait();
+    gfx_BlitScreen();
+    return slide_page(theme, true);
+}
+
+void intro_play(BrowserState *state) {
+    hide_page(state->theme);
+    set_title(state->theme, 0);
     gfx_FillScreen(COL_BG_PRIMARY);
     browser_ui_draw_wordmark(COL_NET, COL_CE);
     gfx_SwapDraw();
+    released = false;
+    if (play_opening(state)) return;
 
-    /* On Home the title stays, because the page has it in the same place. Otherwise it fades out. */
-    const int fade_out = THEMES_FADE_STEPS + PAUSE;
-    const int end = state->home_active ? fade_out : fade_out + THEMES_FADE_STEPS / 2;
-    bool released = false; /* The key that started the program does not skip. */
-    for (int time = 1; time <= end; time++) {
-        if (!kb_AnyKey()) released = true;
-        else if (released) break;
-        themes_wait_for_refresh();
-        if (time <= THEMES_FADE_STEPS) set_title(theme, time);
-        else if (time > fade_out) set_title(theme, THEMES_FADE_STEPS - (time - fade_out) * 2);
-    }
-
-    browser_ui_draw(state);
-    if (state->home_active) {
-        browser_ui_draw_wordmark(COL_NET, COL_CE);
-        set_title(theme, THEMES_FADE_STEPS);
-    }
+    /* Skipped: themes_fade() brings in the page. */
+    draw_page(state);
+    if (state->home_active) set_title(state->theme, THEMES_FADE_STEPS);
     gfx_SwapDraw();
+}
+
+void outro_play(BrowserState *state, const char *message) {
+    const uint8_t theme = state->theme;
+    while (themes_fade(theme)) {} /* Quitting may have interrupted a fade. */
+    released = false;
+
+    state->focus = FOCUS_VIEWPORT;
+    state->status_timer = 0;
+    state->loading_w = 0;
+    set_title(theme, THEMES_FADE_STEPS);
+    draw_page(state);
+    gfx_SwapDraw();
+    gfx_Wait();
+    gfx_BlitScreen();
+    if (!slide_page(theme, false)) return;
+
+    if (!state->home_active) set_title(theme, 0);
+    gfx_palette[COL_MESSAGE] = themes_blend(theme, COL_TEXT_SECONDARY, 0);
+    gfx_FillScreen(COL_BG_PRIMARY);
+    browser_ui_draw_wordmark(COL_NET, COL_CE);
+    browser_ui_draw_message(message, COL_MESSAGE);
+    gfx_SwapDraw();
+    for (int weight = 1; weight <= THEMES_FADE_STEPS; weight++) {
+        if (!next_refresh()) return;
+        if (!state->home_active) set_title(theme, weight);
+        gfx_palette[COL_MESSAGE] = themes_blend(theme, COL_TEXT_SECONDARY, weight);
+    }
+    if (!pause()) return;
+
+    /* The same picture in the theme's colors, which themes_fade() can turn black. */
+    themes_apply(theme);
+    gfx_FillScreen(COL_BG_PRIMARY);
+    browser_ui_draw_wordmark(COL_TEXT_PRIMARY, COL_ACCENT);
+    browser_ui_draw_message(message, COL_TEXT_SECONDARY);
+    gfx_SwapDraw();
+    while (themes_fade(THEME_BLACK))
+        if (!next_refresh()) return;
 }

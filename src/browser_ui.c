@@ -299,7 +299,7 @@ void browser_ui_draw_wordmark(uint8_t net_color, uint8_t ce_color) {
 
 static void draw_home(void) {
     browser_ui_draw_wordmark(COL_TEXT_PRIMARY, COL_ACCENT);
-    print_centered("UP: address    MODE: menu", 0, SCREEN_WIDTH - 1, VIEWPORT_Y + VIEWPORT_H / 2 + 28, COL_TEXT_SECONDARY);
+    browser_ui_draw_message("UP: address    MODE: menu", COL_TEXT_SECONDARY);
 }
 
 static void draw_portal(int y, const char *heading, const char *line1, const char *line2, const char *subheading) {
@@ -510,7 +510,6 @@ void browser_ui_draw(BrowserState *state) {
     state->needs_redraw = state->loading_w > 0 || dropdown_moving;
 }
 
-void browser_ui_draw_message(const char *message) {
-    gfx_FillScreen(COL_BG_PRIMARY);
-    print_centered(message, 0, SCREEN_WIDTH - 1, (SCREEN_HEIGHT - 8) / 2, COL_TEXT_PRIMARY);
+void browser_ui_draw_message(const char *message, uint8_t color) {
+    print_centered(message, 0, SCREEN_WIDTH - 1, VIEWPORT_Y + VIEWPORT_H / 2 + 28, color);
 }

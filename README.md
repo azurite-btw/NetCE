@@ -145,7 +145,7 @@ Autosave is off by default. When it is on, NetCE saves tabs, tab history and boo
 |---|---|
 | `main.c` | Startup, main loop, save on exit, cleanup |
 | `browser_state.c` | Tabs, navigation, history, bookmarks, link targets, saving and loading |
-| `intro.c` | Startup animation |
+| `intro.c` | Startup and closing animations |
 | `input.c` | Keypad scanning and the actions for each focus mode |
 | `browser_ui.c` | All screen drawing, including built-in page content |
 | `themes.c` | Theme names and color palettes |
@@ -166,7 +166,7 @@ There are two kinds of redraw, because a full page takes about 35 ms and most ke
 
 ### Animations
 
-`intro_play()` in `intro.c` fades in the title at startup, which takes less than a second. Any key skips it. The title has its own palette entries, so it can fade while the page is still hidden.
+`intro.c` has the startup and closing animations. Any key skips them. `intro_play()` fades in the title, then slides in the two bars while the page fades in. `outro_play()` does the reverse, shows a message below the title and fades to black. The title has its own palette entries, so it can fade while the page is hidden. The bars slide by copying rows from the complete page in the back buffer.
 
 The other animations never delay a key press, because each one advances a step per redraw or per main loop pass:
 
