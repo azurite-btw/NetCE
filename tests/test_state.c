@@ -11,6 +11,9 @@
 #include "config.h"
 #include "themes.h"
 #include "input.h"
+#include "font.h"
+#include "page.h"
+#include "web.h"
 
 /* In-memory AppVars. A handle is the slot index plus one. */
 typedef struct {
@@ -70,6 +73,16 @@ uint8_t ti_Rename(const char *old_name, const char *new_name) {
 }
 
 static BrowserState s;
+
+/* test_web.c tests the real ones. */
+static bool with_web, loading;
+static int reloads, web_stops;
+bool web_available(void) { return with_web; }
+void web_show(BrowserState *state) { (void)state; }
+void web_reload(BrowserState *state) { (void)state; reloads++; }
+void web_stop(BrowserState *state) { (void)state; loading = false; web_stops++; }
+bool web_loading(void) { return loading; }
+int font_char_width(char c, bool bold) { (void)c; return 6 + bold; }
 
 static void fresh(void) {
     vars[0].exists = vars[1].exists = vars[2].exists = false;
@@ -533,6 +546,65 @@ static void test_fade_out(void) {
     for (int i = 0; i < COL_COUNT; i++) assert(gfx_palette[i] == 0);
 }
 
+/* A page of 60 lines, with links on lines 0, 1, 30 and 59. */
+static void test_web_page_keys(void) {
+    fresh();
+    with_web = true;
+    browser_navigate(&s, "https://a.com/");
+    assert(s.page_type == PAGE_WEB);
+    page_clear();
+    for (int i = 0; i < 60; i++) {
+        bool link = i < 2 || i == 30 || i == 59;
+        if (link) page_link(i == 30 ? "/thirty" : "/other");
+        page_put('x');
+        if (link) page_link_end();
+        page_break(false);
+    }
+    assert(page_lines() == 60 && page_links() == 4);
+    s.max_scroll_y = 8 + 60 * PAGE_LINE_H + 4 - VIEWPORT_H; /* As when drawn. */
+
+    press(7, kb_Down);
+    assert(s.tab->selected_link == 1 && s.tab->scroll_y == 0);
+    press(7, kb_Down);
+    assert(s.tab->selected_link == 1 && s.tab->scroll_y == 33); /* No more links on screen. */
+    press(6, kb_Enter); /* The selected link is not visible any more. */
+    assert(strcmp(s.tab->url, "https://a.com/") == 0);
+    int presses = 0;
+    while (s.tab->selected_link != 2) {
+        press(7, kb_Down);
+        assert(++presses < 10);
+    }
+    while (s.tab->selected_link != 3) press(7, kb_Down);
+    assert(s.tab->scroll_y + VIEWPORT_H >= 8 + 60 * PAGE_LINE_H);
+    press(7, kb_Down);
+    press(7, kb_Down);
+    assert(s.tab->selected_link == 3 && s.tab->scroll_y == s.max_scroll_y);
+    press(7, kb_Right); /* Wraps to the first link. */
+    assert(s.tab->selected_link == 0 && s.tab->scroll_y == 0);
+    press(7, kb_Left);
+    assert(s.tab->selected_link == 3 && s.tab->scroll_y == s.max_scroll_y);
+    while (s.tab->selected_link > 0) press(7, kb_Up);
+    while (s.tab->scroll_y > 0) press(7, kb_Up);
+    press(7, kb_Up);
+    assert(s.focus == FOCUS_OMNIBAR);
+    press(7, kb_Down);
+
+    press(1, kb_Window);
+    assert(reloads == 1);
+    loading = true;
+    press(6, kb_Clear); /* Stops loading instead of quitting. */
+    assert(web_stops == 1);
+    press(7, kb_Right);
+    press(7, kb_Right);
+    press(6, kb_Enter);
+    assert(strcmp(s.tab->url, "https://a.com/thirty") == 0 && s.tab->history_count == 2);
+    page_clear();
+    press(7, kb_Down);
+    press(7, kb_Right);
+    press(6, kb_Enter);
+    with_web = false;
+}
+
 int main(void) {
     test_theme_selector();
     test_theme_contrast();
@@ -552,6 +624,7 @@ int main(void) {
     test_scroll_to_link();
     test_close_all_confirmation();
     test_remove_bookmark_key();
+    test_web_page_keys();
     test_idle_exit();
     test_long_title();
     puts("all tests passed");

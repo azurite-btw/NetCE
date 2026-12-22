@@ -7,6 +7,7 @@
 #include "input.h"
 #include "intro.h"
 #include "themes.h"
+#include "web.h"
 
 int main(void) {
     static BrowserState state; /* Too large for the stack. */
@@ -24,9 +25,10 @@ int main(void) {
             gfx_SwapDraw();
         }
         /* Keep input polling and frame-based UI timers on a stable cadence. */
-        if (!waited) delay(16);
+        if (!web_update(&state) && !waited) delay(16);
     } while (input_update(&state));
 
+    web_quit();
     const char *message = "NetCE is closing...";
     if (!state.sync_enabled) browser_delete_save();
     else if (!browser_save(&state)) message = "Session not saved: Low RAM";

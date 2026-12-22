@@ -162,16 +162,24 @@ int font_print(const char *text, int count, int x, int y, uint8_t color) {
     return x + (int)(dst - start);
 }
 
+static const char own_form[] = "mwMW"; /* These have a bold form at characters 1 to 4. */
+
 /* Each character drawn twice, 1 px apart, with 1 px more spacing. */
-void font_print_bold(const char *text, int x, int y, uint8_t color) {
-    static const char own_form[] = "mwMW"; /* These have a bold form at characters 1 to 4. */
-    for (; *text; text++) {
+int font_print_bold(const char *text, int count, int x, int y, uint8_t color) {
+    for (; count-- > 0 && *text; text++) {
         const char *own = strchr(own_form, *text);
         char c = own ? (char)(own - own_form + 1) : *text;
         int next = font_print(&c, 1, x, y, color);
         if (!own) font_print(&c, 1, x + 1, y, color);
         x = next + 1;
     }
+    return x;
+}
+
+int font_char_width(char c, bool bold) {
+    if (!bold) return font_spacing[(uint8_t)c];
+    const char *own = strchr(own_form, c);
+    return font_spacing[own ? own - own_form + 1 : (uint8_t)c] + 1;
 }
 
 int font_width(const char *text, int count) {

@@ -1,7 +1,9 @@
 #include "browser_ui.h"
 #include "config.h"
 #include "font.h"
+#include "page.h"
 #include "themes.h"
+#include "web.h"
 #include <graphx.h>
 #include <string.h>
 
@@ -71,7 +73,7 @@ static void print_fit(const char *text, int x, int y, int max_w, uint8_t color) 
 }
 
 static void print_heading(const char *text, int y) {
-    font_print_bold(text, CONTENT_X, y, COL_TEXT_PRIMARY);
+    font_print_bold(text, MAX_TITLE_LEN, CONTENT_X, y, COL_TEXT_PRIMARY);
 }
 
 /* Some icons are narrower than 8 px; center them so they line up in lists. */
@@ -229,7 +231,11 @@ static void draw_loading_line(BrowserState *state) {
         state->loading_w = 0;
         return;
     }
-    state->loading_w += (SCREEN_WIDTH - state->loading_w) / 4 + 24;
+    if (state->loading_w < state->loading_target) {
+        state->loading_w += (state->loading_target - state->loading_w) / 4 + 24;
+        if (state->loading_target < SCREEN_WIDTH && state->loading_w > state->loading_target)
+            state->loading_w = state->loading_target;
+    }
     fill(0, HEADER_HEIGHT - 2, state->loading_w, 2, COL_ACCENT);
 }
 
@@ -386,7 +392,80 @@ static void draw_help(int y) {
     }
 }
 
+static int print_part(const char *part, int count, int x, int y, uint8_t color, bool bold) {
+    return bold ? font_print_bold(part, count, x, y, color) : font_print(part, count, x, y, color);
+}
+
+static int part_width(const char *part, int count, bool bold) {
+    int w = 0;
+    while (count--) w += font_char_width(*part++, bold);
+    return w;
+}
+
+/* link is the first link that starts on this line or later. Returns the same for the next line. */
+static int draw_web_line(const BrowserState *state, const char *line, int link, int y) {
+    uint8_t style = (uint8_t)*line++;
+    bool bold = style & LINE_BOLD;
+    bool in_link = style & LINE_IN_LINK;
+    int x = CONTENT_X + LINE_INDENT(style) * PAGE_INDENT;
+    if (in_link) link--;
+    while (*line) {
+        int n = (int)strcspn(line, "\x0e\x0f");
+        if (n && in_link) {
+            bool selected = link == state->tab->selected_link;
+            int w = part_width(line, n, bold) - 1;
+            if (selected) fill(x - 1, y - 1, w + 2, PAGE_LINE_H, COL_BG_ELEVATED);
+            gfx_SetColor(selected ? COL_ACCENT : COL_ICON_MUTED);
+            gfx_HorizLine(x, y + 9, w);
+        }
+        x = print_part(line, n, x, y, COL_TEXT_PRIMARY, bold);
+        line += n;
+        if (*line == LINK_START) {
+            in_link = true;
+            line++;
+        } else if (*line == LINK_END) {
+            in_link = false;
+            link++;
+            line++;
+        }
+    }
+    return in_link ? link + 1 : link;
+}
+
+static void draw_web_page(BrowserState *state) {
+    BrowserTab *tab = state->tab;
+    const int lines = page_lines();
+    int overflow = 8 + lines * PAGE_LINE_H + 4 - VIEWPORT_H;
+    state->max_scroll_y = (int16_t)(overflow > 0 ? overflow : 0);
+    if (tab->scroll_y > state->max_scroll_y) tab->scroll_y = state->max_scroll_y;
+
+    if (lines == 0) {
+        const char *error = web_error();
+        print_heading(error ? "Page not loaded" : "Loading...", VIEWPORT_Y + 8);
+        print_fit(tab->url, CONTENT_X, VIEWPORT_Y + 24, CONTENT_W, COL_TEXT_SECONDARY);
+        print_fit(error ? error : "CLEAR: stop", CONTENT_X, VIEWPORT_Y + 40, CONTENT_W,
+                  error ? COL_TEXT_PRIMARY : COL_TEXT_SECONDARY);
+        if (error) print("WINDOW: try again", CONTENT_X, VIEWPORT_Y + 56, COL_TEXT_SECONDARY);
+        return;
+    }
+    int line = (tab->scroll_y - 8) / PAGE_LINE_H;
+    if (line < 0) line = 0;
+    int link = 0;
+    while (link < page_links() && page_link_line(link) < line) link++;
+    const char *text = page_line(line);
+    for (int y = VIEWPORT_Y + 8 + line * PAGE_LINE_H - tab->scroll_y; line < lines && y < NAVBAR_Y; line++) {
+        link = draw_web_line(state, text, link, y);
+        text += strlen(text) + 1;
+        y += PAGE_LINE_H;
+    }
+    draw_scrollbar(4, VIEWPORT_H, VIEWPORT_H + state->max_scroll_y, tab->scroll_y);
+}
+
 static void draw_page(BrowserState *state) {
+    if (state->page_type == PAGE_WEB) {
+        draw_web_page(state);
+        return;
+    }
     BrowserTab *tab = state->tab;
     int links = browser_link_count(state);
     int overflow = links_top(state->page_type) + links * ROW_PITCH + 4 - VIEWPORT_H;
@@ -532,7 +611,8 @@ void browser_ui_draw(BrowserState *state) {
     static bool same_page;     /* Both buffers hold the current page. */
     static uint8_t drawn_link[2]; /* The selected link in the back buffer and on screen. */
     uint8_t selected = state->tab->selected_link;
-    if (drawn_link[1] != selected) link_bar_h = 0;
+    const bool has_cards = state->page_type != PAGE_WEB; /* Web pages are redrawn as a whole. */
+    if (has_cards && drawn_link[1] != selected) link_bar_h = 0;
     /* One more redraw after it is complete, for the other buffer. */
     bool link_bar_moving = link_bar_h < LINK_BAR_H;
     link_bar_h = ease(link_bar_h, LINK_BAR_H, 2, 1);
@@ -547,7 +627,8 @@ void browser_ui_draw(BrowserState *state) {
             gfx_BlitScreen();
             drawn_link[0] = drawn_link[1];
         }
-        if (state->focus == FOCUS_VIEWPORT && drawn_link[0] != selected) {
+        if (!has_cards) {
+        } else if (state->focus == FOCUS_VIEWPORT && drawn_link[0] != selected) {
             draw_link(state, drawn_link[0]);
             draw_link(state, selected);
         } else if (state->focus != FOCUS_TABS && browser_link_count(state) > 0) {
@@ -568,7 +649,7 @@ void browser_ui_draw(BrowserState *state) {
     drawn_link[1] = selected;
     state->page_changed = false;
     /* Keep drawing until the animations end. */
-    state->needs_redraw = state->loading_w > 0 || dropdown_moving || message_moving || link_bar_moving;
+    state->needs_redraw = state->loading_w >= SCREEN_WIDTH || (state->loading_w > 0 && state->loading_w < state->loading_target) || dropdown_moving || message_moving || link_bar_moving;
 }
 
 void browser_ui_draw_message(const char *message, uint8_t color) {

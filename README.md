@@ -2,11 +2,11 @@
 
 NetCE is a browser-style interface for the TI-84 Plus CE, written in C with the CE C/C++ Toolchain. It has tabs, an address bar, bookmarks, per-tab history and optional session autosave.
 
-**It does not connect to the internet.** There is no networking code or HTML renderer. The TI-Planet, Cemetech and help pages are drawn from text built into the program. Any other address opens a placeholder page that shows only its title and URL.
+With [lwIP-CE](https://cagscalclabs.github.io/lwip-ce/index.html) installed, it opens real web pages as text and links. See [Internet access](#internet-access). Without it, NetCE still runs: the TI-Planet, Cemetech and help pages are drawn from text built into the program, and any other address opens a placeholder page that shows only its title and URL.
 
 ## Build
 
-You need the [CE C/C++ Toolchain](https://ce-programming.github.io/toolchain/), with `cedev-config` on your `PATH`.
+You need the [CE C/C++ Toolchain](https://ce-programming.github.io/toolchain/), with `cedev-config` on your `PATH`. You also need `lwip.zip` from the [lwIP-CE 4.0.4 release](https://github.com/cagscalclabs/lwip-ce/releases/tag/v4.0.4). Unpack it in this folder, which creates `lwip/`. Git ignores that folder.
 
 ```bash
 make
@@ -19,7 +19,13 @@ The output is `bin/NETCE.8xp`. The Makefile sets the program name, icon (`icon.p
 `tests/test_state.c` checks tabs, history, bookmarks, saving and key handling on a PC, with `fileioc` and `keypadc` replaced by stubs. It needs `gcc`, not the calculator toolchain:
 
 ```bash
-mkdir -p obj && gcc -Wall -Wextra -g -fsanitize=address,undefined -Itests/stub -Isrc tests/test_state.c src/browser_state.c src/input.c src/themes.c -lm -o obj/test_state && obj/test_state
+mkdir -p obj && gcc -Wall -Wextra -g -fsanitize=address,undefined -Duint24_t=uint32_t -Itests/stub -Isrc tests/test_state.c src/browser_state.c src/input.c src/themes.c src/page.c src/url.c -lm -o obj/test_state && obj/test_state
+```
+
+`tests/test_web.c` checks addresses, HTTP, HTML, line wrapping and page loading, with lwIP-CE replaced by a stub that gives scripted answers:
+
+```bash
+mkdir -p obj && gcc -Wall -Wextra -g -fsanitize=address,undefined -Duint24_t=uint32_t -Itests/stub -Isrc tests/test_web.c src/browser_state.c src/web.c src/page.c src/html.c src/http.c src/url.c -o obj/test_web && obj/test_web
 ```
 
 ## Install
@@ -29,6 +35,30 @@ mkdir -p obj && gcc -Wall -Wextra -g -fsanitize=address,undefined -Itests/stub -
 3. Run `NETCE`. OS versions that block assembly programs need a workaround such as arTIfiCE.
 
 `lib/clibs.8xg` is the unmodified [v15.0 release](https://github.com/CE-Programming/libraries/releases/tag/v15.0) from CE-Programming, matching the toolchain version used to build NetCE. Its source is in the [toolchain repository](https://github.com/CE-Programming/toolchain/tree/v15.0). The license files from both repositories are in `lib/`.
+
+## Internet access
+
+NetCE uses lwIP-CE, a network stack that runs on the calculator, including TLS. It is built for version 4.0.4.
+
+1. Send these files from `lwip/` to the calculator: everything in `appinst/`, `lwip.8xv` and `lwIPCERT.8xv`. They need about 1.5 MB of free archive during the installation.
+2. Run `prgmINSTALL`. It installs lwIP-CE as an app. Afterwards the installer and its `LWIP` AppVars can be deleted, but keep `lwip.8xv` and `lwIPCERT.8xv`.
+3. Connect the calculator to a network. lwIP-CE supports a Linux or macOS computer over the normal USB cable, an ESP32 Wi-Fi bridge, or a USB Ethernet adapter. Its [documentation](https://cagscalclabs.github.io/lwip-ce/getting-started.html) covers all three.
+
+For a Linux computer, install `pyusb`, plug in the calculator and run the bridge as a normal user. It asks for your password to set up the network, and undoes its changes when you press Ctrl+C:
+
+```bash
+python3 lwip/tools/lwip-acm-bridge.py
+```
+
+Then start NetCE and open an address. An address without `http://` or `https://` uses `http://`, and most sites redirect that to `https://`.
+
+What to expect:
+
+- Pages show text, headings, lists and links. There are no images, colors, tables, forms or scripts. Characters outside ASCII become the closest match, or `?`.
+- Long pages are cut off after about 10 KB of text or 160 links. NetCE then stops the download.
+- `https://` sites need TLS 1.3. The calculator's clock must be right, because certificates have dates.
+- Only one page is kept in memory, so switching between tabs loads the page again.
+- The program does not react to keys during parts of a secure connection's setup.
 
 ## Controls
 
@@ -45,13 +75,13 @@ These keys work on every screen except the theme selector, and where noted:
 | Key | Action |
 |---|---|
 | `Y=` | Back |
-| `WINDOW` | Reload. Shows a message only, because there is nothing to fetch |
+| `WINDOW` | Reload. On built-in pages this only shows a message |
 | `ZOOM` | Home |
 | `GRAPH` | Forward |
 | `UP` / `DOWN` | Select a link, or scroll if there are no more links in that direction. `UP` at the top of a page opens the address bar |
-| `LEFT` / `RIGHT` | Also select a link, except on Bookmarks |
+| `LEFT` / `RIGHT` | Also select a link, except on Bookmarks. On web pages this scrolls to the next link |
 | `ENTER` | Open the selected link |
-| `CLEAR` | Quit |
+| `CLEAR` | Stop loading, or quit |
 
 On the Bookmarks page, `DEL` removes the selected bookmark.
 
@@ -111,8 +141,8 @@ Text that does not fit ends in `...`. While you edit an address, it scrolls inst
 | `chrome://bookmarks` | Bookmarks |
 | `chrome://history` | History of the current tab |
 | `about:help`, `help` | Controls |
-| Anything containing `tiplanet.org` | Built-in TI-Planet page |
-| Anything containing `cemetech.net` | Built-in Cemetech page |
+| Anything containing `tiplanet.org` | Built-in TI-Planet page, only without lwIP-CE |
+| Anything containing `cemetech.net` | Built-in Cemetech page, only without lwIP-CE |
 
 Home is a separate view, not a tab or an address. Opening an address from Home creates a new tab.
 
@@ -138,6 +168,8 @@ Autosave is off by default. When it is on, NetCE saves tabs, tab history and boo
 | History entries per tab | 6 | `MAX_HISTORY` |
 | URL buffer | 128 bytes, including terminator | `MAX_URL_LEN` |
 | Title buffer | 32 bytes, including terminator | `MAX_TITLE_LEN` |
+| Text and link addresses of a web page | 10 KB | `TEXT_SIZE` |
+| Links on a web page | 160 | `MAX_LINKS` |
 
 ## Code guide
 
@@ -148,6 +180,11 @@ Autosave is off by default. When it is on, NetCE saves tabs, tab history and boo
 | `intro.c` | Startup and closing animations |
 | `input.c` | Keypad scanning and the actions for each focus mode |
 | `browser_ui.c` | All screen drawing, including built-in page content |
+| `web.c` | Loading web pages through lwIP-CE, redirects and errors |
+| `http.c` | Reading HTTP responses |
+| `html.c` | Turning HTML into text and links |
+| `page.c` | The text of the current web page, line wrapping and its links |
+| `url.c` | Splitting addresses and resolving links |
 | `themes.c` | Theme names and color palettes |
 | `font.c` | The custom 8-pixel font, including the icons, and text drawing |
 | `glyph.s` | Assembly routine that draws one character |
@@ -155,7 +192,7 @@ Autosave is off by default. When it is on, NetCE saves tabs, tab history and boo
 
 ### Main loop
 
-Each pass calls `input_update()`, which scans the keypad and changes `BrowserState`. If `needs_redraw` is set, `browser_ui_draw()` draws to the back buffer and `gfx_SwapDraw()` shows it. The loop then waits 16 ms. Timers such as the idle exit and key repeat count passes of this loop, so they run slightly slower than 16 ms per count.
+Each pass calls `input_update()`, which scans the keypad and changes `BrowserState`. If `needs_redraw` is set, `browser_ui_draw()` draws to the back buffer and `gfx_SwapDraw()` shows it. The loop then waits 16 ms, or spends that time in `web_update()` while a page loads. Timers such as the idle exit and key repeat count passes of this loop, so they run slightly slower than 16 ms per count.
 
 There are two kinds of redraw, because a full page takes about 35 ms and most key presses change much less:
 
@@ -172,12 +209,20 @@ The other animations never delay a key press, because each one advances a step p
 
 - `themes_fade()` blends the palette when the theme changes, after the intro and on exit. No drawing is needed. It takes small steps at the start of a screen refresh, because the display shows large color changes as a diagonal line.
 - `draw_dropdown()` unrolls the menu and theme selector, and glides the highlight to the selected item.
-- `draw_loading_line()` sweeps under the header when a page opens. It is only for looks: pages appear at once.
+- `draw_loading_line()` sweeps under the header when a page opens. For web pages it stops at `loading_target`, which `web.c` moves forward as loading proceeds. For built-in pages it is only for looks.
 - `draw_address_or_message()` shrinks the address bar into a message, and expands it when the message ends. In the tab overview, `draw_tabs_message()` opens the message from its center.
 - `draw_link_bar()` draws the accent bar of the selected link, which grows from its middle.
 - The address bar cursor blinks after half a second without keys. `update_omnibar()` counts `blink_time`.
 
 `browser_ui_draw()` leaves `needs_redraw` set until all of these except the blinking have finished. `ease()` calculates the next step of most of them.
+
+### Web pages
+
+`show_page()` gives web addresses the type `PAGE_WEB` if lwIP-CE is installed, and calls `web_show()`. The connection starts in the next `web_update()`, after the change is drawn. From then on, `web_update()` runs once per pass of the main loop and never waits, except for lwIP-CE's own calculations.
+
+Data goes from the socket through `http_take()`, which leaves only the body, and `html_take()`, which calls `page.c` for each character and tag. None of them needs more than the current piece of data, so the page's HTML is never stored. `page.c` wraps lines as text arrives. Each stored line is a style byte, the text and a zero. `LINK_START` and `LINK_END` mark links in the text. Link addresses are stored as written in the page, from the end of the same buffer, and `browser_link_url()` resolves them.
+
+Memory is tight. lwIP-CE takes its memory from the program's heap and needs at least 24 KB for TLS. The heap is what remains after NetCE's own variables, about 29 KB, so check `___heap_low` and `___heap_high` in `bin/NETCE.map` after adding large variables. `BSSHEAP_LOW` in the Makefile keeps NetCE out of the memory that lwIP-CE reserves, and `LIBLOAD_OPTIONAL` lets NetCE start without lwIP-CE.
 
 ### Font and icons
 

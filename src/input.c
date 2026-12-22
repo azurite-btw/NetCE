@@ -1,6 +1,8 @@
 #include "input.h"
 #include "config.h"
+#include "page.h"
 #include "themes.h"
+#include "web.h"
 #include <keypadc.h>
 #include <string.h>
 
@@ -128,6 +130,64 @@ static void select_link(BrowserState *state, int index) {
     if (index == 0) y = 0; /* Show the heading too. */
     if (row_top + ROW_H > y + VIEWPORT_H - 4) y = row_top + ROW_H - (VIEWPORT_H - 4);
     scroll_to(state, y);
+}
+
+static int web_link_y(int link) {
+    return 8 + page_link_line(link) * PAGE_LINE_H;
+}
+
+static bool web_link_visible(const BrowserState *state, int link) {
+    int y = web_link_y(link) - state->tab->scroll_y;
+    return y >= 0 && y <= VIEWPORT_H - PAGE_LINE_H;
+}
+
+/* Selects the next link on screen in this direction, or scrolls if there is none. */
+static void move_on_web_page(BrowserState *state, int dir) {
+    int links = page_links();
+    int link = state->tab->selected_link;
+    if (link < links && web_link_visible(state, link)) {
+        link += dir;
+    } else { /* Scrolled away, so start at the edge of the screen. */
+        link = dir > 0 ? 0 : links - 1;
+        while (link >= 0 && link < links && !web_link_visible(state, link)) link += dir;
+    }
+    if (link >= 0 && link < links && web_link_visible(state, link)) {
+        state->tab->selected_link = (uint8_t)link;
+        browser_redraw_page(state);
+    } else {
+        scroll_to(state, state->tab->scroll_y + dir * 3 * PAGE_LINE_H);
+    }
+}
+
+/* Selects a link anywhere on the page and scrolls to it. */
+static void jump_to_web_link(BrowserState *state, int link) {
+    state->tab->selected_link = (uint8_t)link;
+    if (!web_link_visible(state, link)) scroll_to(state, web_link_y(link) - VIEWPORT_H / 3);
+    browser_redraw_page(state);
+}
+
+/* Returns false for keys that work as on other pages. */
+static bool update_web_page(BrowserState *state) {
+    int links = page_links();
+    int selected = state->tab->selected_link;
+    if (key_pressed(6, kb_Clear) && web_loading()) {
+        web_stop(state);
+    } else if (key_pressed(1, kb_Window)) {
+        web_reload(state);
+    } else if (key_pressed(7, kb_Down)) {
+        move_on_web_page(state, 1);
+    } else if (key_pressed(7, kb_Up)) {
+        if (state->tab->scroll_y == 0 && (links == 0 || selected == 0)) return false; /* To the address bar. */
+        move_on_web_page(state, -1);
+    } else if (key_pressed(7, kb_Left | kb_Right)) {
+        if (links) jump_to_web_link(state, (selected + (key_pressed(7, kb_Left) ? links - 1 : 1)) % links);
+    } else if (key_pressed(6, kb_Enter)) {
+        if (selected < links && web_link_visible(state, selected))
+            browser_navigate(state, browser_link_url(state, selected));
+    } else {
+        return false;
+    }
+    return true;
 }
 
 static void type_char(BrowserState *state) {
@@ -283,6 +343,7 @@ static void update_tabs(BrowserState *state) {
 }
 
 static bool update_page(BrowserState *state) {
+    if (state->page_type == PAGE_WEB && update_web_page(state)) return true;
     int links = browser_link_count(state);
     int selected = state->tab->selected_link;
     if (key_pressed(6, kb_Clear)) {
@@ -293,6 +354,7 @@ static bool update_page(BrowserState *state) {
         if (!state->home_active) {
             browser_set_status(state, "Reloaded");
             state->loading_w = 1;
+            state->loading_target = SCREEN_WIDTH;
         }
     } else if (key_pressed(1, kb_Zoom)) {
         if (!state->home_active) browser_go_home(state);

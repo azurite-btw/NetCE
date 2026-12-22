@@ -1,0 +1,380 @@
+/* PC test for url.c, http.c, html.c, page.c and web.c. See "Test" in README.md for the command. */
+#undef NDEBUG
+#include <assert.h>
+#include <lwip.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "browser_state.h"
+#include "font.h"
+#include "html.h"
+#include "http.h"
+#include "page.h"
+#include "url.h"
+#include "web.h"
+
+int font_char_width(char c, bool bold) { return c ? 6 + bold : 0; }
+
+/* No saved data. */
+uint8_t ti_Open(const char *name, const char *mode) { (void)name; (void)mode; return 0; }
+int ti_Close(uint8_t h) { return h; }
+size_t ti_Write(const void *d, size_t s, size_t c, uint8_t h) { (void)d; (void)s; (void)c; (void)h; return 0; }
+size_t ti_Read(void *d, size_t s, size_t c, uint8_t h) { (void)d; (void)s; (void)c; (void)h; return 0; }
+int ti_Delete(const char *name) { (void)name; return 0; }
+int ti_Rename(const char *a, const char *b) { (void)a; (void)b; return 1; }
+
+/* A network with one scripted answer per address. */
+bool lwip_installed = true;
+struct lwip_socket { char host[80]; const char *answer; size_t pos; lwip_status_t status; bool secure; };
+static struct { const char *start, *answer; } sites[4]; /* start: "s host GET /path " with s for TLS */
+static struct lwip_socket the_socket;
+static bool socket_open, link_up = true, keep_open;
+static uint32_t now;
+static int stops, connections;
+static size_t piece = 7;
+static char last_request[600];
+
+bool lwip_start(void) { return true; }
+char *lwip_get_start_errstring(void) { return "?"; }
+bool lwip_network_up(void) { return true; }
+void lwip_stop(void) { assert(!socket_open); stops++; }
+void lwip_service_events(void) { now += 5; }
+uint32_t lwip_now_ms(void) { return now; }
+bool lwip_default_netif_info(lwip_netif_info_t *info) { info->link_up = link_up; return true; }
+struct lwip_socket *lwip_socket_create(lwip_socket_type_t type, lwip_socket_bind_descriptor_t bind, const void *a, uint32_t t) {
+    (void)bind; (void)a; (void)t;
+    assert(!socket_open);
+    socket_open = true;
+    memset(&the_socket, 0, sizeof(the_socket));
+    the_socket.secure = type == LWIP_SOCKET_ALTCP_TLS;
+    return &the_socket;
+}
+lwip_error_t lwip_socket_destroy(struct lwip_socket *s) { assert(socket_open && s); socket_open = false; return LWIP_OK; }
+lwip_error_t lwip_socket_connect(struct lwip_socket *s, const char *host, uint16_t port) {
+    assert(port == (s->secure ? 443 : 80) || port == 8080);
+    strcpy(s->host, host);
+    connections++;
+    s->status = !link_up ? LWIP_STATUS_WAITING_SERVICES : strcmp(host, "missing.com") ? LWIP_STATUS_CONNECTED : LWIP_STATUS_ERROR;
+    return LWIP_OK;
+}
+lwip_error_t lwip_socket_write(struct lwip_socket *s, const uint8_t *data, size_t len) {
+    char key[800];
+    assert(len < sizeof(last_request));
+    memcpy(last_request, data, len);
+    last_request[len] = '\0';
+    snprintf(key, sizeof(key), "%s %s %s", s->secure ? "s" : "-", s->host, last_request);
+    for (int i = 0; i < 4; i++)
+        if (sites[i].start && strncmp(key, sites[i].start, strlen(sites[i].start)) == 0) s->answer = sites[i].answer;
+    assert(s->answer);
+    return LWIP_OK;
+}
+size_t lwip_socket_read(struct lwip_socket *s, uint8_t *data, size_t len) {
+    if (!s->answer) return 0;
+    size_t left = strlen(s->answer + s->pos);
+    if (len > left) len = left;
+    if (len > piece) len = piece;
+    memcpy(data, s->answer + s->pos, len);
+    s->pos += len;
+    if (left == 0 && !keep_open) s->status = LWIP_STATUS_CLOSED;
+    return len;
+}
+lwip_status_t lwip_socket_status(const struct lwip_socket *s) { return s->status; }
+lwip_error_t lwip_socket_last_error(const struct lwip_socket *s) { (void)s; return LWIP_ERR_DNS; }
+
+static void check_resolve(const char *base, const char *link, const char *expected) {
+    char out[MAX_URL_LEN];
+    bool ok = url_resolve(out, base, link);
+    if (ok != (expected != NULL) || (ok && strcmp(out, expected) != 0)) {
+        printf("%s + %s = %s, not %s\n", base, link, ok ? out : "(none)", expected ? expected : "(none)");
+        exit(1);
+    }
+}
+
+static void test_url(void) {
+    Url url;
+    assert(url_split(&url, "https://a.com:8080/x?y") && url.secure && url.port == 8080);
+    assert(strcmp(url.host, "a.com") == 0 && strcmp(url.path, "/x?y") == 0);
+    assert(url_split(&url, "a.com") && !url.secure && url.port == 80 && url.path[0] == '\0');
+    assert(!url_split(&url, "word") && !url_split(&url, "") && !url_split(&url, "http://"));
+    assert(!url_split(&url, "a.com:0") && !url_split(&url, "a.com:70000") && !url_split(&url, "a.com:8x"));
+    assert(!url_split(&url, "http://user@a.com/") && !url_split(&url, "a.com\r\nX: y"));
+
+    const char *base = "https://a.com/dir/page.html?q=1";
+    check_resolve(base, "other.html", "https://a.com/dir/other.html");
+    check_resolve(base, "../up.html#part", "https://a.com/up.html");
+    check_resolve(base, "../../../up", "https://a.com/up");
+    check_resolve(base, "./a/./b/../c", "https://a.com/dir/a/c");
+    check_resolve(base, "/root?a=../b", "https://a.com/root?a=../b");
+    check_resolve(base, "?q=2", "https://a.com/dir/page.html?q=2");
+    check_resolve(base, "//b.org/x", "https://b.org/x");
+    check_resolve(base, "HTTP://b.org", "http://b.org");
+    check_resolve(base, " a b\xC3\xA9 ", "https://a.com/dir/a%20b%C3%A9");
+    check_resolve(base, "a\r\nb", "https://a.com/dir/ab");
+    check_resolve("http://a.com:8080", "x", "http://a.com:8080/x");
+    check_resolve("http://a.com?q", "x", "http://a.com/x");
+    check_resolve(base, "#top", NULL);
+    check_resolve(base, "mailto:a@b.c", NULL);
+    check_resolve(base, "javascript:void(0)", NULL);
+    char longer[200];
+    memset(longer, 'a', sizeof(longer));
+    longer[199] = '\0';
+    check_resolve(base, longer, NULL);
+}
+
+/* Every split of the data must give the same body. */
+static void check_http(const char *data, const char *body, bool done) {
+    for (size_t size = 1; size <= strlen(data); size++) {
+        HttpResponse http;
+        char out[400] = "";
+        http_init(&http);
+        for (size_t i = 0; i < strlen(data); i += size) {
+            char part[400] = "";
+            strncpy(part, data + i, size);
+            strncat(out, part, http_take(&http, part, strlen(part)));
+        }
+        assert(!http.failed && http.in_body);
+        assert(strcmp(out, body) == 0);
+        assert(http_closed(&http) == done);
+    }
+}
+
+static void test_http(void) {
+    check_http("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhelloextra", "hello", true);
+    check_http("HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nhello", "hello", false);
+    check_http("HTTP/1.0 200 OK\nServer: x\n\nhello\r\n", "hello\r\n", true);
+    check_http("HTTP/1.1 200 OK\r\ntransfer-encoding: Chunked\r\n\r\n5;x=1\r\nhello\r\n1\r\n!\r\n0\r\nT: 1\r\n\r\n", "hello!", true);
+    check_http("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n", "hello", false);
+    check_http("HTTP/1.1 103 Early\r\nLink: x\r\n\r\nHTTP/1.1 204 None\r\n\r\n", "", true);
+    HttpResponse http;
+    http_init(&http);
+    char bad[] = "SSH-2.0-x\r\n";
+    http_take(&http, bad, strlen(bad));
+    assert(http.failed);
+}
+
+/* The page as text: lines end with "|", bold lines start with "*", indented ones with ">" and links are in []. */
+static const char *page_text(void) {
+    static char out[40000];
+    char *o = out;
+    for (int i = 0; i < page_lines(); i++) {
+        const char *line = page_line(i);
+        if (*line & LINE_BOLD) *o++ = '*';
+        for (int n = LINE_INDENT(*line); n; n--) *o++ = '>';
+        if (*line & LINE_IN_LINK) *o++ = '~';
+        while (*++line) *o++ = *line == LINK_START ? '[' : *line == LINK_END ? ']' : *line == GLYPH_DOT[0] ? '*' : *line;
+        *o++ = '|';
+    }
+    *o = '\0';
+    return out;
+}
+
+static void check_html(const char *html, const char *expected) {
+    for (size_t size = 1; size < 40; size++) {
+        html_begin("http://a.com/", false);
+        for (size_t i = 0; i < strlen(html); i += size) {
+            size_t n = strlen(html + i);
+            html_take(html + i, n < size ? n : size);
+        }
+        html_end();
+        if (strcmp(page_text(), expected) != 0) {
+            printf("%s\n got: %s\nwant: %s\n", html, page_text(), expected);
+            exit(1);
+        }
+    }
+}
+
+static void test_html(void) {
+    check_html("<!DOCTYPE html><html><head><title> My\n page </title><style>p > a {}</style></head><body><h1>Big</h1>"
+               "<p>One  <b>two</b>\n three</p><p>Four</p></body></html>", "*Big||One two three||Four|");
+    assert(strcmp(html_title(), "My page ") == 0);
+    check_html("a<br>b<br><br>c<br><br><br>d", "a|b||c||d|");
+    check_html("<div>a</div><div>b</div><!-- <p>no</p> -- > -->c", "a|b|c|");
+    check_html("<ul><li>a<li><p>b</p><ul><li>c</ul></ul>d", ">* a|>|>* b|>>|>>* c||d|");
+    check_html("x<ul><li>a<ul><li>b</ul><li>c</ul>d", "x|>|>* a|>>* b|>* c||d|");
+    check_html("x <a href='/y?a=1&amp;b=2'>link</a>, <a href=z>two</a>.", "x [link], [two].|");
+    assert(page_links() == 2 && strcmp(page_link_href(0), "/y?a=1&b=2") == 0);
+    check_html("<a href=x><h2>Title</h2></a><p>text", "*[Title||text|");
+}
+
+static void test_html_details(void) {
+    check_html("<a href='x'><img src=i alt='Logo'></a> <a href=y><img src=i></a> <a href=#z>part</a>", "[Logo] part|");
+    assert(page_links() == 1);
+    check_html("&lt;b&gt; &amp;&nbsp;x &eacute;&#233;&#xE9; \xC3\xA9 \xE9 \xE2\x80\x94 \xF0\x9F\x98\x80\xEF\x80\x81! AT&T & &unknown;", "<b> & x eee e e - ! AT&T & &unknown;|");
+    check_html("<script>if (a</b) '</scrip>' <p></script >ok<SCRIPT>x</SCRIPT>!", "ok!|");
+    check_html("1 < 2 <3 a<b class=\"x>y\" checked>c</b>", "1 < 2 <3 ac|");
+    check_html("<pre>a\n  b\n\nc</pre>d", "a|  b||c||d|");
+    check_html("<table><tr><td>a<td>b<tr><td>c</table>", "a b|c|");
+    check_html("", "");
+    html_begin("http://a.com/", true);
+    html_take("<p>&amp;\r\n  x", 13);
+    html_end();
+    assert(strcmp(page_text(), "<p>&amp;|  x|") == 0);
+}
+
+/* Checks each line's width and each link's line in long, random pages. */
+static void test_wrapping(void) {
+    static const char *const parts[] = { "word ", "longerword ", "<a href=/l>", "</a>", "<p>", "<br>", "<li>", "<h2>", "</h2>",
+        "<ul>", "</ul>", "a", "verylongwordwithoutanyspacesthatmustbecutsomewherebecauseitdoesnotfitonasingleline", " ", "<pre>", "</pre>", "\n" };
+    srand(1);
+    for (int run = 0; run < 3000; run++) {
+        html_begin("http://a.com/", false);
+        for (int i = rand() % (run % 50 ? 200 : 6000); i > 0; i--) {
+            const char *part = parts[rand() % (sizeof(parts) / sizeof(parts[0]))];
+            html_take(part, strlen(part));
+        }
+        html_end();
+        int link = 0;
+        bool open = false;
+        for (int i = 0; i < page_lines(); i++) {
+            const char *line = page_line(i);
+            int style = *line++, w = LINE_INDENT(style) * PAGE_INDENT;
+            assert(style & LINE_STYLE);
+            assert(open || !(style & LINE_IN_LINK));
+            open = style & LINE_IN_LINK;
+            for (; *line; line++) {
+                if (*line == LINK_START) {
+                    assert(!open && page_link_line(link++) == i);
+                    open = true;
+                    assert(line[1] && line[1] != LINK_END);
+                } else if (*line == LINK_END) {
+                    assert(open);
+                    open = false;
+                } else {
+                    w += font_char_width(*line, style & LINE_BOLD);
+                }
+            }
+            assert(w <= 304);
+        }
+        assert(link == page_links());
+        for (int i = 0; i < link; i++) assert(strcmp(page_link_href(i), "/l") == 0);
+    }
+}
+
+static BrowserState state;
+
+static void run(int passes) {
+    while (passes--) {
+        state.needs_redraw = false; /* As if drawn. */
+        web_update(&state);
+    }
+}
+
+static void test_load(void) {
+    browser_state_init(&state);
+    sites[0].start = "- a.com GET / HTTP/1.1\r\nHost: a.com\r\n";
+    sites[0].answer = "HTTP/1.1 301 Moved\r\nLocation: https://www.a.com/start\r\nContent-Length: 3\r\n\r\nxyz";
+    sites[1].start = "s www.a.com GET /start ";
+    sites[1].answer = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<title>A page</title>Hello <a href=next>next</a>";
+    sites[2].start = "s www.a.com GET /next ";
+    sites[2].answer = "HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\nContent-Length: 6\r\n\r\nNo one";
+    browser_navigate(&state, "a.com");
+    assert(state.page_type == PAGE_WEB && web_loading() && !socket_open);
+    run(100);
+    assert(!web_loading() && !web_error() && !socket_open);
+    assert(strcmp(page_text(), "Hello [next]|") == 0);
+    assert(strcmp(state.tab->url, "https://www.a.com/start") == 0 && strcmp(state.tab->title, "A page") == 0);
+    assert(state.tab->history_count == 1 && strcmp(state.tab->history[0], state.tab->url) == 0);
+
+    assert(browser_link_count(&state) == 1);
+    browser_navigate(&state, browser_link_url(&state, 0));
+    run(100);
+    assert(strcmp(page_text(), "No one|") == 0 && strcmp(state.status_msg, "Error 404") == 0);
+    assert(state.tab->history_count == 2);
+
+    /* A page stays in memory while built-in pages are shown. */
+    int before = connections;
+    browser_navigate(&state, "about:help");
+    browser_go_back(&state);
+    run(10);
+    assert(connections == before && !web_error() && page_lines() == 1);
+    browser_go_back(&state);
+    run(100);
+    assert(connections == before + 1 && strcmp(page_text(), "Hello [next]|") == 0);
+
+    /* Leaving stops the load. */
+    web_reload(&state);
+    run(2);
+    assert(socket_open);
+    browser_go_home(&state);
+    assert(!socket_open && !web_loading());
+}
+
+static void check_error(const char *url, const char *error) {
+    browser_navigate(&state, url);
+    run(6000);
+    assert(!web_loading() && !socket_open);
+    if (!web_error() || strcmp(web_error(), error) != 0) {
+        printf("%s: %s, not %s\n", url, web_error() ? web_error() : "(none)", error);
+        exit(1);
+    }
+}
+
+static void test_errors(void) {
+    sites[0].start = "- a.com GET /";
+    check_error("word", "This is not a web address");
+    check_error("missing.com", "Site not found");
+    sites[0].answer = "HTTP/1.1 302 Found\r\nLocation: /again\r\n\r\n";
+    check_error("a.com/1", "Too many redirects");
+    sites[0].answer = "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\n\r\nx";
+    check_error("a.com/2", "NetCE can't show this type of file");
+    sites[0].answer = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Encoding: gzip\r\n\r\nx";
+    check_error("a.com/3", "NetCE can't show this type of file");
+    sites[0].answer = "junk\r\n";
+    check_error("a.com/4", "The answer is not a web page");
+    sites[0].answer = "HTTP/1.1 500 Bad\r\nContent-Type: text/html\r\nContent-Length: 0\r\n\r\n";
+    check_error("a.com/5", "Error 500");
+    sites[0].answer = "";
+    check_error("a.com/6", "The site did not answer");
+    keep_open = true;
+    check_error("a.com/7", "The site did not answer");
+    sites[0].answer = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\npart";
+    browser_navigate(&state, "a.com/8");
+    run(6000);
+    assert(!web_loading() && !web_error() && strcmp(state.status_msg, "The connection was lost") == 0);
+    browser_navigate(&state, "a.com/9");
+    run(20);
+    assert(web_loading());
+    web_stop(&state);
+    assert(!web_loading() && strcmp(page_text(), "part|") == 0);
+    keep_open = false;
+    link_up = false;
+    check_error("a.com/10", "No network: check the USB cable");
+    link_up = true;
+
+    /* A page that is too long is cut off. */
+    static char big[60000] = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n";
+    while (strlen(big) < sizeof(big) - 100) strcat(big, "some words <a href=/x>and a link</a> ");
+    sites[0].answer = big;
+    piece = 512;
+    browser_navigate(&state, "a.com/11");
+    run(1000);
+    assert(!web_error() && page_full() && page_lines() > 50 && page_links() > 50);
+    assert(strcmp(state.status_msg, "Long page: the end is cut off") == 0);
+    web_quit();
+    assert(stops == 1);
+}
+
+static void test_not_installed(void) {
+    lwip_installed = false;
+    int before = connections;
+    browser_navigate(&state, "https://tiplanet.org");
+    assert(state.page_type == PAGE_TIPLANET && !web_loading());
+    browser_navigate(&state, "a.com");
+    assert(state.page_type == PAGE_UNKNOWN);
+    run(100);
+    web_quit();
+    assert(connections == before && stops == 1);
+}
+
+int main(void) {
+    test_url();
+    test_http();
+    test_html();
+    test_html_details();
+    test_wrapping();
+    test_load();
+    test_errors();
+    test_not_installed();
+    puts("all web tests passed");
+    return 0;
+}

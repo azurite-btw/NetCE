@@ -21,7 +21,8 @@ typedef enum {
     PAGE_HISTORY,
     PAGE_TIPLANET,
     PAGE_CEMETECH,
-    PAGE_HELP
+    PAGE_HELP,
+    PAGE_WEB /* A real page. Never returned by browser_page_type(). */
 } BrowserPageType;
 
 typedef enum {
@@ -87,7 +88,8 @@ typedef struct {
     BookmarkItem bookmarks[MAX_BOOKMARKS];
     uint8_t bookmark_count;
 
-    int16_t loading_w; /* Width of the loading line, for looks only. 0 when hidden. */
+    int16_t loading_w;      /* Width of the loading line. 0 when hidden. */
+    int16_t loading_target; /* Where it stops. SCREEN_WIDTH when loading is complete. */
 
     const char *status_msg; /* Not copied, so it must stay valid. */
     uint8_t status_timer;
@@ -99,6 +101,7 @@ char *browser_append_number(char *out, int n);             /* 0 to 99. Returns t
 
 void browser_state_init(BrowserState *state);
 void browser_redraw_page(BrowserState *state);
+void browser_set_title(BrowserTab *tab, const char *title);
 void browser_set_status(BrowserState *state, const char *msg);
 
 bool browser_new_tab(BrowserState *state, const char *url);

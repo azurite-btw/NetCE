@@ -1,0 +1,314 @@
+#include "html.h"
+#include "page.h"
+#include "url.h"
+#include <stdlib.h>
+#include <string.h>
+
+enum {
+    TEXT, ENTITY, TAG_START, TAG_NAME, ATTR_START, ATTR_NAME, VALUE_START, VALUE, DECLARATION, COMMENT, SKIP
+};
+
+static const char *base;
+static uint8_t state;
+static bool plain, in_title, closing;
+static char quote;            /* Of the attribute value. 0 if it has none. */
+static char tag[12], attr[8]; /* Longer names are cut off, and match nothing. */
+static char entity[10];
+static char href[MAX_URL_LEN * 2]; /* Before "&amp;" is decoded. */
+static char alt[48];
+static char title[64];
+static uint8_t tag_len, attr_len, entity_len, title_len, alt_len, matched;
+static uint16_t href_len;
+static uint32_t code; /* UTF-8 character so far. */
+static uint8_t code_left, first_byte;
+
+void html_begin(const char *page_url, bool is_plain) {
+    base = page_url;
+    plain = is_plain;
+    state = TEXT;
+    in_title = false;
+    title_len = code_left = 0;
+    title[0] = '\0';
+    page_clear();
+    page_set_pre(plain);
+}
+
+static void put(char c) {
+    if (!in_title) {
+        page_put(c);
+        return;
+    }
+    if (c == '\n' || c == '\r' || c == '\t') c = ' ';
+    if (c == ' ' && (title_len == 0 || title[title_len - 1] == ' ')) return;
+    if (title_len < sizeof(title) - 1) {
+        title[title_len++] = c;
+        title[title_len] = '\0';
+    }
+}
+
+static void put_text(const char *s) {
+    while (*s) put(*s++);
+}
+
+/* The font has only ASCII, so use the closest text. */
+static void put_code(uint32_t c) {
+    static const char latin[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty"; /* From U+00C0 */
+    static const struct { uint16_t code; char text[4]; } others[] = {
+        { 0xA0, " " }, { 0xA9, "(c)" }, { 0xAB, "\"" }, { 0xAD, "" }, { 0xAE, "(R)" }, { 0xB0, "deg" }, { 0xB7, "-" },
+        { 0xBB, "\"" }, { 0x152, "OE" }, { 0x153, "oe" }, { 0x2009, " " }, { 0x200B, "" }, { 0x200C, "" },
+        { 0x200D, "" }, { 0x200E, "" }, { 0x2010, "-" }, { 0x2011, "-" }, { 0x2012, "-" }, { 0x2013, "-" },
+        { 0x2014, "-" }, { 0x2018, "'" }, { 0x2019, "'" }, { 0x201C, "\"" }, { 0x201D, "\"" }, { 0x2022, "-" },
+        { 0x2026, "..." }, { 0x202F, " " }, { 0x2039, "<" }, { 0x203A, ">" }, { 0x20AC, "EUR" }, { 0x2122, "TM" },
+        { 0x2190, "<-" }, { 0x2192, "->" }, { 0x2212, "-" }, { 0xFE0F, "" }, { 0xFEFF, "" }
+    };
+    if (c < 0x80) {
+        put((char)c);
+    } else if (c >= 0xC0 && c <= 0xFF) {
+        put(latin[c - 0xC0]);
+    } else if (c < 0xE000 || (c > 0xF8FF && c <= 0xFFFF)) { /* Leaves out icon fonts and emoji. */
+        for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++) {
+            if (others[i].code == c) {
+                put_text(others[i].text);
+                return;
+            }
+        }
+        put('?');
+    }
+}
+
+/* Decodes UTF-8. Bytes that are not valid UTF-8 count as Latin-1. */
+static void put_byte(uint8_t c) {
+    if (code_left && (c & 0xC0) == 0x80) {
+        code = code << 6 | (c & 0x3F);
+        if (--code_left == 0) put_code(code);
+        return;
+    }
+    if (code_left) put_code(first_byte);
+    code_left = 0;
+    first_byte = c;
+    if (c < 0x80) {
+        put((char)c);
+    } else if (c >= 0xC2 && c < 0xF5) {
+        code_left = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : 1;
+        code = c & (0x3F >> code_left);
+    } else {
+        put_code(c);
+    }
+}
+
+static void put_entity(void) {
+    static const struct { char name[7]; uint16_t code; } names[] = {
+        { "amp", '&' }, { "lt", '<' }, { "gt", '>' }, { "quot", '"' }, { "apos", '\'' }, { "nbsp", 0xA0 },
+        { "copy", 0xA9 }, { "reg", 0xAE }, { "trade", 0x2122 }, { "laquo", 0xAB }, { "raquo", 0xBB }, { "shy", 0xAD },
+        { "middot", 0xB7 }, { "bull", 0x2022 }, { "hellip", 0x2026 }, { "ndash", 0x2013 }, { "mdash", 0x2014 },
+        { "lsquo", 0x2018 }, { "rsquo", 0x2019 }, { "ldquo", 0x201C }, { "rdquo", 0x201D }, { "euro", 0x20AC },
+        { "deg", 0xB0 }, { "times", 0xD7 }, { "larr", 0x2190 }, { "rarr", 0x2192 }, { "szlig", 0xDF }
+    };
+    entity[entity_len] = '\0';
+    if (entity[0] == '#') {
+        bool hex = entity[1] == 'x' || entity[1] == 'X';
+        uint32_t value = strtoul(entity + (hex ? 2 : 1), NULL, hex ? 16 : 10);
+        if (value) put_code(value);
+        return;
+    }
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        if (strcmp(names[i].name, entity) == 0) {
+            put_code(names[i].code);
+            return;
+        }
+    }
+    /* Letters with accents, such as "eacute". */
+    if (entity_len > 3 && strstr(" acute grave circ uml tilde cedil ring slash ", entity + 1)) {
+        put(entity[0]);
+        return;
+    }
+    put('&');
+    put_text(entity);
+    put(';');
+}
+
+static bool is_one_of(const char *names) {
+    const char *found = strstr(names, tag);
+    return found && tag_len && found[-1] == ' ' && found[tag_len] == ' ';
+}
+
+static void open_link(void) {
+    static char address[MAX_URL_LEN];
+    if (href_len >= sizeof(href)) return; /* Cut off, so it would open another page. */
+    href[href_len] = '\0';
+    for (char *p = href; (p = strstr(p, "&amp;"));) {
+        p++;
+        memmove(p, p + 4, strlen(p + 4) + 1);
+    }
+    if (url_resolve(address, base, href)) page_link(href);
+}
+
+static void end_tag(void) {
+    tag[tag_len] = '\0';
+    state = TEXT;
+    if (tag_len >= sizeof(tag) - 1) return;
+
+    if (strcmp(tag, "a") == 0) {
+        page_link_end();
+        if (!closing && href_len) open_link();
+    } else if (strcmp(tag, "title") == 0) {
+        in_title = !closing && title_len == 0;
+    } else if (strcmp(tag, "img") == 0) {
+        alt[alt_len] = '\0';
+        if (page_link_is_empty()) put_text(alt);
+    } else if (strcmp(tag, "br") == 0) {
+        page_br();
+    } else if (is_one_of(" td th ")) {
+        page_put(' ');
+    } else if (is_one_of(" script style svg template select textarea iframe ")) {
+        if (!closing) {
+            state = SKIP;
+            matched = 0;
+        }
+    } else if (tag[0] == 'h' && tag[1] >= '1' && tag[1] <= '6' && tag_len == 2) {
+        page_break(true);
+        page_set_bold(!closing);
+    } else if (strcmp(tag, "pre") == 0) {
+        page_break(true);
+        page_set_pre(!closing);
+    } else if (is_one_of(" ul ol blockquote dd ")) {
+        page_break(false);
+        /* No empty lines around a list inside another. */
+        if (page_indent(closing ? -1 : 1) == !closing && tag[0] != 'd') page_break(true);
+    } else if (strcmp(tag, "li") == 0) {
+        if (closing) page_break(false);
+        else page_bullet();
+    } else if (is_one_of(" p dl table hr form figure ")) {
+        page_break(true);
+    } else if (is_one_of(" div tr dt section article header footer nav main aside address center figcaption body ")) {
+        page_break(false);
+    }
+}
+
+static char lower(char c) {
+    return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c;
+}
+
+static bool is_space(char c) {
+    return c == ' ' || c == '\n' || c == '\r' || c == '\t';
+}
+
+static void take_value(char c) {
+    if (strcmp(attr, "href") == 0) {
+        if (href_len < sizeof(href)) href[href_len++] = c;
+    } else if (strcmp(attr, "alt") == 0) {
+        if (alt_len < sizeof(alt) - 1) alt[alt_len++] = c;
+    }
+}
+
+static void take(char c) {
+    switch (state) {
+        case TEXT:
+            if (c == '<' && !plain) state = TAG_START;
+            else if (c == '&' && !plain) {
+                state = ENTITY;
+                entity_len = 0;
+            } else put_byte((uint8_t)c);
+            break;
+        case ENTITY:
+            if (c == ';' && entity_len) {
+                state = TEXT;
+                put_entity();
+            } else if (((lower(c) >= 'a' && lower(c) <= 'z') || (c >= '0' && c <= '9') || c == '#') &&
+                       entity_len < sizeof(entity) - 1) {
+                entity[entity_len++] = c;
+            } else { /* Only a "&". */
+                entity[entity_len] = '\0';
+                state = TEXT;
+                put('&');
+                put_text(entity);
+                take(c);
+            }
+            break;
+        case TAG_START:
+            tag_len = 0;
+            href_len = alt_len = 0;
+            closing = c == '/';
+            if (closing || (lower(c) >= 'a' && lower(c) <= 'z')) {
+                state = TAG_NAME;
+                if (!closing) take(c);
+            } else if (c == '!' || c == '?') {
+                state = DECLARATION;
+                matched = 0;
+            } else {
+                state = TEXT;
+                put('<');
+                take(c);
+            }
+            break;
+        case TAG_NAME:
+            if (c == '>') end_tag();
+            else if (is_space(c) || c == '/') state = ATTR_START;
+            else if (tag_len < sizeof(tag) - 1) tag[tag_len++] = lower(c);
+            break;
+        case ATTR_START:
+            if (c == '>') end_tag();
+            else if (!is_space(c) && c != '/') {
+                attr_len = 0;
+                state = ATTR_NAME;
+                take(c);
+            }
+            break;
+        case ATTR_NAME:
+            if (c == '>') end_tag();
+            else if (c == '=') {
+                attr[attr_len] = '\0';
+                state = VALUE_START;
+            } else if (is_space(c)) state = ATTR_START;
+            else if (attr_len < sizeof(attr) - 1) attr[attr_len++] = lower(c);
+            break;
+        case VALUE_START:
+            if (is_space(c)) break;
+            state = VALUE;
+            quote = c == '"' || c == '\'' ? c : 0;
+            if (!quote) take(c);
+            break;
+        case VALUE:
+            if (quote ? c == quote : is_space(c)) state = ATTR_START;
+            else if (!quote && c == '>') end_tag();
+            else take_value(c);
+            break;
+        case DECLARATION:
+            if (c == '>') state = TEXT;
+            else if (c == '-' && matched < 2) {
+                if (++matched == 2) {
+                    state = COMMENT;
+                    matched = 0;
+                }
+            } else matched = 3; /* Not a comment. */
+            break;
+        case COMMENT:
+            if (c == '-') matched += matched < 2;
+            else if (c == '>' && matched == 2) state = TEXT;
+            else matched = 0;
+            break;
+        case SKIP: /* Until the closing tag. What is inside is not HTML. */
+            if (matched == 0) matched = c == '<';
+            else if (matched == 1) matched = c == '/' ? 2 : c == '<';
+            else if (tag[matched - 2]) matched = lower(c) == tag[matched - 2] ? (uint8_t)(matched + 1) : c == '<';
+            else {
+                closing = true;
+                state = ATTR_START;
+                take(c);
+            }
+            break;
+    }
+}
+
+void html_take(const char *data, size_t len) {
+    while (len--) take(*data++);
+}
+
+void html_end(void) {
+    if (state == ENTITY) take(' ');
+    page_link_end();
+}
+
+const char *html_title(void) {
+    return title;
+}

@@ -1,0 +1,20 @@
+#ifndef WEB_H
+#define WEB_H
+
+#include "browser_state.h"
+
+/* Loads web pages through lwIP-CE, which is a separate app. NetCE also works without it. */
+bool web_available(void);
+
+/* Call after changing what is on screen. Loads the page of the active tab if it is not in memory. */
+void web_show(BrowserState *state);
+void web_reload(BrowserState *state);
+void web_stop(BrowserState *state); /* Keeps what has arrived. */
+bool web_loading(void);
+const char *web_error(void); /* NULL if there was none. */
+
+/* Call once per pass of the main loop. Returns true if it already took a pass's time. */
+bool web_update(BrowserState *state);
+void web_quit(void);
+
+#endif

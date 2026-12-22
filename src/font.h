@@ -1,6 +1,7 @@
 #ifndef FONT_H
 #define FONT_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /* Icons are characters of the font, so they can be used inside strings. */
@@ -26,12 +27,15 @@
 void font_set_clip(uint8_t top, uint8_t bottom);
 
 /* Draws only the characters, so fill the background first. Text is not clipped at the left and
- * right edges. font_print() returns the x after the text. */
+ * right edges. Both return the x after the text. */
 int font_print(const char *text, int count, int x, int y, uint8_t color);
-void font_print_bold(const char *text, int x, int y, uint8_t color);
+int font_print_bold(const char *text, int count, int x, int y, uint8_t color);
 
 /* Width in pixels of the first count characters, or fewer if the text ends. */
 int font_width(const char *text, int count);
+
+/* Width of one character as font_print() or font_print_bold() draws it. */
+int font_char_width(char c, bool bold);
 
 /* How many characters fit in max_w pixels. */
 int font_fit(const char *text, int max_w);

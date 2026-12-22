@@ -1,5 +1,9 @@
 #include "browser_state.h"
+#include "config.h"
+#include "page.h"
 #include "themes.h"
+#include "url.h"
+#include "web.h"
 #include <fileioc.h>
 #include <string.h>
 
@@ -29,6 +33,10 @@ BrowserPageType browser_page_type(const char *url) {
     return PAGE_UNKNOWN;
 }
 
+static void copy_title(char *title, const char *text) {
+    if (strlcpy(title, text, MAX_TITLE_LEN) >= MAX_TITLE_LEN) strcpy(title + MAX_TITLE_LEN - 4, "...");
+}
+
 void browser_title_from_url(char *title, const char *url) {
     static const char *const names[] = {
         [PAGE_NEW_TAB] = "New Tab", [PAGE_BOOKMARKS] = "Bookmarks", [PAGE_HISTORY] = "History",
@@ -39,7 +47,11 @@ void browser_title_from_url(char *title, const char *url) {
         name = strstr(url, "://");
         name = name ? name + 3 : url;
     }
-    if (strlcpy(title, name, MAX_TITLE_LEN) >= MAX_TITLE_LEN) strcpy(title + MAX_TITLE_LEN - 4, "...");
+    copy_title(title, name);
+}
+
+void browser_set_title(BrowserTab *tab, const char *title) {
+    copy_title(tab->title, title);
 }
 
 char *browser_append_number(char *out, int n) {
@@ -68,6 +80,11 @@ static void autosave(BrowserState *state) {
 static void show_page(BrowserState *state) {
     BrowserTab *tab = state->tab = state->home_active ? &state->home_tab : &state->tabs[state->active_tab];
     state->page_type = browser_page_type(tab->url);
+    /* Without lwIP-CE, web addresses keep their built-in pages. */
+    if (web_available() && (state->page_type == PAGE_UNKNOWN || state->page_type == PAGE_TIPLANET ||
+                            state->page_type == PAGE_CEMETECH))
+        state->page_type = PAGE_WEB;
+    web_show(state);
     state->max_scroll_y = 0;
     /* Bookmarks may have been removed from another tab. */
     int links = browser_link_count(state);
@@ -87,6 +104,7 @@ static void open_url(BrowserState *state, const char *url) {
     tab->scroll_y = 0;
     tab->selected_link = 0;
     state->loading_w = 1;
+    state->loading_target = SCREEN_WIDTH;
     show_page(state);
 }
 
@@ -254,6 +272,7 @@ const PageLink *browser_fixed_links(BrowserPageType type, int *count) {
 int browser_link_count(const BrowserState *state) {
     if (state->page_type == PAGE_BOOKMARKS) return state->bookmark_count;
     if (state->page_type == PAGE_HISTORY) return state->tab->history_count;
+    if (state->page_type == PAGE_WEB) return page_links();
     int count;
     browser_fixed_links(state->page_type, &count);
     return count;
@@ -262,6 +281,10 @@ int browser_link_count(const BrowserState *state) {
 const char *browser_link_url(const BrowserState *state, int index) {
     if (state->page_type == PAGE_BOOKMARKS) return state->bookmarks[index].url;
     if (state->page_type == PAGE_HISTORY) return state->tab->history[state->tab->history_count - 1 - index];
+    if (state->page_type == PAGE_WEB) {
+        static char url[MAX_URL_LEN];
+        return url_resolve(url, state->tab->url, page_link_href(index)) ? url : state->tab->url;
+    }
     int count;
     return browser_fixed_links(state->page_type, &count)[index].url;
 }

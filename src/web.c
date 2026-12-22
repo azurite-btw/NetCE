@@ -1,0 +1,287 @@
+#include "web.h"
+#include "config.h"
+#include "html.h"
+#include "http.h"
+#include "page.h"
+#include "url.h"
+#include <libload.h>
+#include <lwip.h>
+#include <string.h>
+
+#define PASS_TIME 16           /* ms, as in main.c */
+#define CONNECT_TIMEOUT 60000  /* A TLS handshake takes the calculator a while. */
+#define LINK_TIMEOUT 10000
+#define STALL_TIMEOUT 30000
+#define MAX_REDIRECTS 5
+
+typedef enum { WEB_IDLE, WEB_WAITING, WEB_CONNECTING, WEB_RECEIVING, WEB_DONE, WEB_FAILED } WebState;
+
+static WebState web_state;
+static bool network_up;
+static bool drawn_early; /* The first screen of text was drawn before the end arrived. */
+static uint8_t redirects;
+static const char *error;
+static struct lwip_socket *connection;
+static uint32_t last_progress;
+static char address[MAX_URL_LEN]; /* Of the page in memory. */
+static HttpResponse http;
+
+bool web_available(void) {
+    return libload_IsLibLoaded(LWIP);
+}
+
+bool web_loading(void) {
+    return web_state >= WEB_WAITING && web_state <= WEB_RECEIVING;
+}
+
+const char *web_error(void) {
+    return web_state == WEB_FAILED ? error : NULL;
+}
+
+static void disconnect(void) {
+    if (connection) lwip_socket_destroy(connection);
+    connection = NULL;
+}
+
+static void set_progress(BrowserState *state, int w) {
+    state->loading_target = (int16_t)w;
+    state->needs_redraw = true;
+}
+
+/* The connection starts in web_update(), after the page change is drawn. */
+static void load(BrowserState *state) {
+    disconnect();
+    page_clear();
+    strcpy(address, state->tab->url);
+    web_state = WEB_WAITING;
+    drawn_early = false;
+    state->loading_w = 1;
+    set_progress(state, 40);
+    browser_redraw_page(state);
+}
+
+void web_show(BrowserState *state) {
+    if (state->page_type != PAGE_WEB) {
+        if (web_loading()) {
+            disconnect();
+            web_state = WEB_IDLE;
+        }
+    } else if ((web_state != WEB_DONE && !web_loading()) || strcmp(address, state->tab->url) != 0) {
+        redirects = 0;
+        load(state);
+    } else if (web_state == WEB_DONE && html_title()[0]) {
+        browser_set_title(state->tab, html_title());
+    }
+}
+
+void web_reload(BrowserState *state) {
+    redirects = 0;
+    state->tab->scroll_y = 0;
+    state->tab->selected_link = 0;
+    load(state);
+}
+
+static void fail(BrowserState *state, const char *message) {
+    disconnect();
+    page_clear();
+    web_state = WEB_FAILED;
+    error = message;
+    state->loading_w = 0;
+    browser_redraw_page(state);
+}
+
+/* message is shown for a moment. It may be NULL. */
+static void finish(BrowserState *state, const char *message) {
+    disconnect();
+    html_end();
+    if (page_lines() == 0) {
+        fail(state, message ? message : "The page has no text");
+        return;
+    }
+    web_state = WEB_DONE;
+    if (html_title()[0]) browser_set_title(state->tab, html_title());
+    set_progress(state, SCREEN_WIDTH);
+    browser_redraw_page(state);
+    if (message) browser_set_status(state, message);
+}
+
+void web_stop(BrowserState *state) {
+    if (web_state == WEB_RECEIVING && http.in_body) finish(state, "Stopped");
+    else fail(state, "Stopped");
+}
+
+/* The tab and its history follow redirects, so links and Back use the final address. */
+static void set_address(BrowserState *state, const char *url) {
+    BrowserTab *tab = state->tab;
+    if (url != address) strcpy(address, url);
+    strcpy(tab->url, url);
+    strcpy(tab->history[tab->history_index], url);
+}
+
+static void start(BrowserState *state) {
+    static char full[MAX_URL_LEN + 8];
+    Url url;
+    /* Add the scheme and encode what was typed. */
+    strcpy(full, strstr(address, "://") ? "" : "http://");
+    strcat(full, address);
+    if (!url_resolve(address, full, full) || !url_split(&url, address)) {
+        fail(state, "This is not a web address");
+        return;
+    }
+    set_address(state, address);
+
+    if (!network_up) {
+        if (!lwip_start()) {
+            static char message[60];
+            strcpy(message, "lwIP-CE: ");
+            strlcat(message, lwip_get_start_errstring(), sizeof(message));
+            fail(state, message);
+            return;
+        }
+        network_up = true; /* From here on, web_quit() has to stop it. */
+        if (!lwip_network_up()) {
+            lwip_stop();
+            network_up = false;
+            fail(state, "The USB network did not start");
+            return;
+        }
+    }
+    connection = lwip_socket_create(url.secure ? LWIP_SOCKET_ALTCP_TLS : LWIP_SOCKET_ALTCP, LWIP_NETIF_EXT, NULL,
+                                    CONNECT_TIMEOUT);
+    if (!connection || lwip_socket_connect(connection, url.host, url.port) != LWIP_OK) {
+        fail(state, "Could not start the connection");
+        return;
+    }
+    http_init(&http);
+    last_progress = lwip_now_ms();
+    web_state = WEB_CONNECTING;
+    set_progress(state, 90);
+}
+
+static bool send_request(void) {
+    static char request[MAX_URL_LEN + MAX_HOST_LEN + 160];
+    Url url;
+    if (!url_split(&url, address)) return false;
+    strcpy(request, url.path[0] == '/' ? "GET " : "GET /");
+    strcat(request, url.path);
+    strcat(request, " HTTP/1.1\r\nHost: ");
+    const char *host = strstr(address, "://") + 3;
+    strncat(request, host, (size_t)(url.path - host)); /* With the port, if there is one. */
+    strcat(request, "\r\nUser-Agent: NetCE (TI-84 Plus CE)\r\nAccept: text/html, text/plain\r\n"
+                    "Accept-Encoding: identity\r\nConnection: close\r\n\r\n");
+    return lwip_socket_write(connection, (const uint8_t *)request, strlen(request)) == LWIP_OK;
+}
+
+static const char *connect_error(void) {
+    lwip_netif_info_t info;
+    if (!lwip_default_netif_info(&info) || !info.link_up) return "No network: check the USB cable";
+    switch (lwip_socket_last_error(connection)) {
+        case LWIP_ERR_DNS: return "Site not found";
+        case LWIP_ERR_MEM: return "Not enough memory to connect";
+        case LWIP_ERR_NETIF:
+        case LWIP_ERR_SERVICES: return "The network is not ready";
+        default: return strncmp(address, "https", 5) == 0 ? "No secure connection to this site" : "Could not connect";
+    }
+}
+
+/* Called once, when the headers are complete. Returns false if the body is not wanted. */
+static bool begin_body(BrowserState *state) {
+    if (http.status >= 300 && http.status < 400 && http.location[0]) {
+        static char target[MAX_URL_LEN];
+        if (redirects++ == MAX_REDIRECTS) {
+            fail(state, "Too many redirects");
+        } else if (!url_resolve(target, address, http.location)) {
+            fail(state, "Redirected to an address NetCE can't open");
+        } else {
+            set_address(state, target);
+            browser_title_from_url(state->tab->title, target);
+            load(state);
+        }
+        return false;
+    }
+    if (http.is_encoded || !http.is_text) {
+        fail(state, "NetCE can't show this type of file");
+        return false;
+    }
+    html_begin(address, !http.is_html);
+    set_progress(state, 220);
+    return true;
+}
+
+static const char *status_message(void) {
+    static char message[] = "Error 000";
+    if (page_full()) return "Long page: the end is cut off";
+    if (http.status < 400) return NULL;
+    message[6] = (char)('0' + http.status / 100 % 10);
+    message[7] = (char)('0' + http.status / 10 % 10);
+    message[8] = (char)('0' + http.status % 10);
+    return message;
+}
+
+static void receive(BrowserState *state, bool ended) {
+    static char buffer[512];
+    size_t len = lwip_socket_read(connection, (uint8_t *)buffer, sizeof(buffer));
+    if (len) {
+        last_progress = lwip_now_ms();
+        bool had_headers = http.in_body;
+        len = http_take(&http, buffer, len);
+        if (http.failed) {
+            fail(state, "The answer is not a web page");
+            return;
+        }
+        if (!had_headers && http.in_body && !begin_body(state)) return;
+        html_take(buffer, len);
+        if (http.done || page_full()) {
+            finish(state, status_message());
+        } else if (!drawn_early && page_lines() > VIEWPORT_H / PAGE_LINE_H) {
+            drawn_early = true;
+            browser_redraw_page(state);
+        }
+    } else if (ended || lwip_now_ms() - last_progress > STALL_TIMEOUT) {
+        if (ended && http_closed(&http)) finish(state, status_message());
+        else if (http.in_body) finish(state, "The connection was lost");
+        else fail(state, "The site did not answer");
+    }
+}
+
+static void step(BrowserState *state) {
+    lwip_status_t status = lwip_socket_status(connection);
+    bool ended = status >= LWIP_STATUS_CLOSED;
+    if (web_state == WEB_RECEIVING) {
+        receive(state, ended);
+    } else if (ended) {
+        fail(state, connect_error());
+    } else if (status == LWIP_STATUS_CONNECTED) {
+        if (!send_request()) {
+            fail(state, "Could not send the request");
+            return;
+        }
+        last_progress = lwip_now_ms();
+        web_state = WEB_RECEIVING;
+        set_progress(state, 160);
+    } else if (status == LWIP_STATUS_WAITING_SERVICES) {
+        /* Without a cable this would otherwise take the whole timeout. */
+        lwip_netif_info_t info;
+        if (lwip_now_ms() - last_progress > LINK_TIMEOUT && (!lwip_default_netif_info(&info) || !info.link_up))
+            fail(state, "No network: check the USB cable");
+    }
+}
+
+bool web_update(BrowserState *state) {
+    if (web_state == WEB_WAITING && !state->needs_redraw) start(state);
+    if (!network_up) return false;
+    uint32_t begin = lwip_now_ms();
+    do {
+        lwip_service_events();
+        if (connection) step(state);
+    } while (connection && lwip_now_ms() - begin < PASS_TIME);
+    return lwip_now_ms() - begin >= PASS_TIME;
+}
+
+void web_quit(void) {
+    if (!network_up) return;
+    disconnect();
+    lwip_stop();
+    network_up = false;
+    web_state = WEB_IDLE;
+}
