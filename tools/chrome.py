@@ -19,7 +19,10 @@ NAMES = ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser"
          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 LOAD_TIME = 15   # Seconds until the page is taken as it is. NetCE gives up after 30.
 QUIET_TIME = 0.6  # The text must stay the same this long after loading.
-ACT_TIME = 20    # The same after input. Images may take 4 more.
+ACT_TIME = 20    # The same after input.
+IMAGE_TIME = 4
+EARLY_QUIET_TIME = 1  # For the text while something else, such as an image, is still loading,
+ENOUGH_TEXT = 1000    # if there are this many characters. With less, the page may still be about to build itself.
 PENDING_TIME = 8  # The text may stay the same this long while the page waits for an answer, as from a chatbot.
 REREAD_TIME = 2
 COMMAND_TIME = 5
@@ -39,7 +42,7 @@ class Gone(PageError):
 
 
 def is_text(kind):
-    return kind.startswith("text/") or "html" in kind
+    return kind.startswith("text/") or "html" in kind or "json" in kind  # Chrome shows JSON as text.
 
 
 def find():
@@ -65,6 +68,7 @@ class Chrome:
         self.last_id = 0
         self.events = []
         self.session = None  # Of the open page.
+        self.interrupted = False  # Set by another thread when nobody waits for the current page any more.
         self.first = 1  # The next page's first number, so that numbers from an older page don't fit.
         try:
             self.call("Browser.setDownloadBehavior", behavior="deny", timeout=20)
@@ -149,8 +153,9 @@ class Chrome:
         self.frame = self.call("Page.getFrameTree", self.session)["frameTree"]["frame"]["id"]
 
     def load(self, url, room=0):
-        """Returns the final address, the status, the content type, the visible page as HTML, and its images.
+        """Returns the final address, the status, the content type, the visible page as HTML, and a function.
 
+        The function returns the images, and must run before the next load() or act(). It is None without images.
         room is how many bytes NetCE has for images. 0 leaves them out. The page stays open for act().
         """
         self.session = None
@@ -162,7 +167,7 @@ class Chrome:
         if error := answer.get("errorText"):
             info = self.document()
             if error == "net::ERR_ABORTED" and not is_text(info["mimeType"]):  # A download.
-                return url, 200, info["mimeType"], "", b""
+                return url, 200, info["mimeType"], "", None
             raise PageError(error)
         self.settle(end)
         return self.read(room)
@@ -225,11 +230,12 @@ class Chrome:
     def settle(self, end, pending_time=0, quiet_time=QUIET_TIME):
         """Waits until the page has loaded and its text stays the same.
 
-        With pending_time, the text may also pause that long while the page waits for the network.
+        With pending_time, the text may also pause that long while the page waits for the network. Without it, text
+        changes below 1% don't count, because clocks and counters never stop.
         """
         seen, size, since = 0, None, time.monotonic()
         moving, pending = None, set()  # Requests for a new page, and by scripts.
-        while time.monotonic() < end:
+        while time.monotonic() < end and not self.interrupted:
             for event in self.events[seen:]:
                 method, params = event["method"], event["params"]
                 number = params.get("requestId")
@@ -242,7 +248,7 @@ class Chrome:
                     pending.remove(number)
                     since = time.monotonic()
                 elif method == "Page.loadEventFired" or method == "Network.loadingFailed" and number == moving:
-                    moving, since = None, time.monotonic()
+                    moving, since = None, max(since, time.monotonic() - QUIET_TIME / 2)
                     pending.clear()
             seen = len(self.events)
             if not moving and time.monotonic() - since >= max(quiet_time, pending_time if pending else 0):
@@ -251,14 +257,15 @@ class Chrome:
             while message := self.receive(tick):
                 if "method" in message:
                     self.events.append(message)
-            if moving:
-                continue
             try:
-                now = self.evaluate("document.body ? document.body.innerText.length : 0")
+                state, now = self.evaluate("[document.readyState, document.body?.innerText.length ?? 0]",
+                                           timeout=max(end - time.monotonic(), COMMAND_TIME))
             except PageError:  # The page is moving to another address.
-                now = -1
-            if now != size:
+                state, now = "", -1
+            if size is None or abs(now - size) > (0 if pending_time else size / 100):
                 size, since = now, time.monotonic()
+            if moving and state == "interactive" and now >= ENOUGH_TEXT and time.monotonic() - since >= EARLY_QUIET_TIME:
+                return
 
     def document(self):
         """The newest answer to a request for the page itself."""
@@ -274,13 +281,21 @@ class Chrome:
         if not page["url"].startswith(("http://", "https://")):  # Chrome's own error page.
             raise PageError("The page moved to an address that does not work")
         self.first = page["next"] if page["next"] < 9000 else 1
-        pictures = b""
-        if page["images"]:
-            sheet = self.call("Page.captureScreenshot", self.session, format="png")
-            pictures = images.encode_sheet(base64.b64decode(sheet["data"]), page["images"])
-        try:
-            self.netce("uncover")  # It would catch all clicks.
-        except PageError:  # The page has just moved. The next input gets Gone.
-            pass
         self.call("Network.disable", self.session)  # Nobody reads the events until the next input.
-        return page["url"], info["status"], info["mimeType"], page["html"], pictures
+        return page["url"], info["status"], info["mimeType"], page["html"], page["images"] and (
+            lambda: self.take_images(page["images"])) or None
+
+    def take_images(self, boxes):
+        try:
+            end = time.monotonic() + IMAGE_TIME
+            while not self.netce("ready") and time.monotonic() < end and not self.interrupted:
+                time.sleep(0.05)
+            if self.interrupted:
+                return b""
+            sheet = self.call("Page.captureScreenshot", self.session, format="png")
+        finally:
+            try:
+                self.netce("uncover")  # It would catch all clicks.
+            except PageError:  # The page has just moved. The next input gets Gone.
+                pass
+        return images.encode_sheet(base64.b64decode(sheet["data"]), boxes)

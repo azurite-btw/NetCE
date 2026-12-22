@@ -99,6 +99,7 @@ class Pages:
         self.browser = None
         self.moved = None  # A loaded page and its new address, which NetCE will ask for next.
         self.images = b""  # Of the last page. NetCE asks for them after the text.
+        self.worker = None  # Makes them while NetCE already gets the text.
         self.lock = threading.Lock()
         if program:
             self.start_browser()
@@ -110,34 +111,66 @@ class Pages:
             print(f"Chrome did not start: {error}", flush=True)
 
     def close(self):
+        self.interrupt()
+        self.finish_images()
         if self.browser:
             self.browser.close()
             self.browser = None
 
+    def interrupt(self):
+        """Hurries what still runs for the page before, because NetCE no longer waits for it."""
+        if self.browser:
+            self.browser.interrupted = True
+
+    def finish_images(self):
+        if self.worker:
+            self.worker.join()
+
+    def forget_page(self):
+        """Call this before using the browser."""
+        self.finish_images()
+        self.moved, self.images = None, b""
+        if self.browser:
+            self.browser.interrupted = False
+
+    def start_images(self, take):
+        def work():
+            try:
+                self.images = take()
+            except (chrome.PageError, chrome.ChromeError, OSError) as error:  # If Chrome stopped, the next page notices.
+                print(f"No images: {error}", flush=True)
+
+        if take:
+            self.worker = threading.Thread(target=work, daemon=True)
+            self.worker.start()
+
     def get(self, url, user_agent, room=0):
         """Returns who loaded the page, the status, the headers and the body. room is for images, in bytes."""
         if url == IMAGES:
+            self.finish_images()
             return "helper", 200, {"Content-Type": "application/octet-stream"}, self.images
         parts = urlsplit(url)
         if parts.scheme not in ("http", "https") or not parts.hostname:
             return "helper", 400, {"Content-Type": "text/plain"}, b"This is not a web address."
+        moved = self.moved
+        if moved and same_page(moved[0], url):
+            self.moved = None
+            return moved[1]
+        self.interrupt()
         with self.lock:
-            moved, self.moved = self.moved, None
-            if moved and same_page(moved[0], url):
-                self.images = moved[2]
-                return moved[1]
-            self.images = b""
+            self.forget_page()
             return self.browse(url, room) or ("helper", *fetch_or_explain(url, user_agent))
 
     def act(self, changes, go, room=0):
         """The same as get() for input on the last page."""
         text = {"Content-Type": "text/plain"}
+        self.interrupt()
         with self.lock:
-            self.moved, self.images = None, b""
+            self.forget_page()
             if not self.browser:
                 return "helper", 410, text, b"This page is no longer open."
             try:
-                address, _, kind, html, self.images = self.browser.act(changes, go, room if images.Image else 0)
+                address, _, kind, html, take = self.browser.act(changes, go, room if images.Image else 0)
             except chrome.Gone as error:
                 return "Chrome", 410, text, str(error).encode()
             except ValueError as error:
@@ -148,6 +181,7 @@ class Pages:
                 print(f"Chrome will start again: {error}", flush=True)
                 self.close()
                 return "Chrome", 410, text, b"This page is no longer open."
+            self.start_images(take)
         if not chrome.is_text(kind):
             return "Chrome", 200, {"Content-Type": kind}, b""
         headers = {"Content-Type": "text/html; charset=utf-8"}
@@ -163,7 +197,7 @@ class Pages:
         if not self.browser:
             return None
         try:
-            address, status, kind, html, pictures = self.browser.load(url, room if images.Image else 0)
+            address, status, kind, html, take = self.browser.load(url, room if images.Image else 0)
         except chrome.PageError:
             return None
         except chrome.ChromeError as error:
@@ -174,12 +208,12 @@ class Pages:
             return None
         if not chrome.is_text(kind):
             return "Chrome", status, {"Content-Type": kind}, b""
+        self.start_images(take)
         page = "Chrome", status, {"Content-Type": "text/html; charset=utf-8"}, html.encode("utf-8", "replace")
         address = address.split("#")[0]
         if same_page(address, url) or len(address) > MAX_URL:
-            self.images = pictures
             return page
-        self.moved = address, page, pictures
+        self.moved = address, page
         return "Chrome", 302, {"Location": address}, b""
 
 

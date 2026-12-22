@@ -53,20 +53,20 @@ class FakeChrome:
     def load(self, url, room):
         FakeChrome.loads += 1
         if "refused" in url:
-            return url, 403, "text/html", "no robots", b""
+            return url, 403, "text/html", "no robots", None
         if "broken" in url:
             raise chrome.PageError("x")
         if "crash" in url:
             raise chrome.ChromeError("test")
         if "pdf" in url:
-            return url, 200, "application/pdf", "", b""
-        return url.replace("old", "new"), 200, "text/html", "page", f"{url[-3:]} {room}".encode()
+            return url, 200, "application/pdf", "", None
+        return url.replace("old", "new"), 200, "text/html", "page", lambda: time.sleep(0.2) or f"{url[-3:]} {room}".encode()
 
     def act(self, changes, go, room):
         errors = {1: chrome.Gone, 2: ValueError, 3: chrome.PageError, 4: chrome.ChromeError}
         if go in errors:
             raise errors[go]("test")
-        return "https://a.com/" + "x" * go + "#y", 200, "text/html", repr(changes), f"{room}".encode()
+        return "https://a.com/" + "x" * go + "#y", 200, "text/html", repr(changes), lambda: f"{room}".encode()
 
     def close(self):
         pass
@@ -195,6 +195,11 @@ src=/missing width=60 height=60>b"""
 
 
 # The controlled field works like React: it ignores events unless the value differs from the last one it knows.
+# An image that takes long must not delay the text, and neither must a clock.
+SLOW_SITE = b"<p id=clock></p>" + b"text " * 400 + b"""<img src=/hang width=90 height=90><script>
+setInterval(() => { clock.textContent = "1".repeat(Date.now() / 100 % 10) }, 100)</script>"""
+LINKS = b"""<a href="#here">here</a> <a href=/b><img alt=Pic></a><a href=/c#d>c</a> <a href=mailto:x>mail</a> <img alt=no>
+<a href="http://other.org//x">o</a>""" + b"<p>word word" * 9000
 FORM_SITE = """<!DOCTYPE html><title>Form</title><form action=/result>
 <label>Name <input name=name value="a &quot;b&quot;"></label> <input name=empty value=old aria-label=Empty>
 <input type=password name=p placeholder=Secret><input type=hidden name=h value=1><input type=file>
@@ -233,6 +238,8 @@ class Site(BaseHTTPRequestHandler):
                 self.wfile.write(word.encode())
                 self.wfile.flush()
             return
+        if self.path == "/hang":
+            time.sleep(8)
         if self.path == "/slow":
             time.sleep(1.5)
         if self.path == "/old":
@@ -242,7 +249,7 @@ class Site(BaseHTTPRequestHandler):
             self.send_response(404 if self.path == "/missing" else 200)
             self.send_header("Content-Type", {"/red": "image/png", "/file": "application/zip"}.get(self.path, "text/html"))
         self.end_headers()
-        self.wfile.write({"/red": RED, "/images": IMAGE_SITE, "/form": FORM_SITE.encode(), "/chat": CHAT_SITE.encode()}.get(
+        self.wfile.write({"/red": RED, "/images": IMAGE_SITE, "/slowpage": SLOW_SITE, "/links": LINKS, "/form": FORM_SITE.encode(), "/chat": CHAT_SITE.encode()}.get(
             self.path, self.path.encode() if self.path.startswith("/result") else SITE))
 
     def log_message(self, *args):
@@ -302,15 +309,16 @@ def check_input(browser, base):
     html = browser.load(base + "form")[3]
     assert act({}, "Slow")[0] == base + "slow" and "late" in html
     html = browser.load(base + "form")[3]
-    address, _, _, _, pictures = act({}, "Window", 9000)
-    assert address == base + "images" and bool(pictures) == bool(images.Image)
+    address, _, _, _, take = act({}, "Window", 9000)
+    assert address == base + "images" and bool(take())
     assert len(browser.tabs() - browser.blank) == 1
 
     html = browser.load(base + "chat")[3]
     assert "You: hi you Bot: one two three" in act({"Ask anything": "hi you"}, "Send")[3], html
     assert "You: again Bot: one two three" in act({"Ask anything": "again"}, "Ask anything")[3], html
     # The cover for images must be gone, or this click would not be a real one.
-    html = browser.load(base + "images", 9000)[3]
+    take = browser.load(base + "images", 9000)[4]
+    assert take()
     assert browser.evaluate("document.elementFromPoint(100, 50).tagName") == "IMG"
 
 
@@ -320,17 +328,27 @@ if program := chrome.find():
     base = f"http://127.0.0.1:{site.server_port}/"
     browser = chrome.Chrome(program)
     try:
-        address, status, kind, html, pictures = browser.load(base + "old")
+        address, status, kind, html, take = browser.load(base + "old")
         assert (address, status, kind) == (base, 200, "text/html"), (address, status, kind)
-        assert html == EXPECTED and pictures == b"", html
+        assert html == EXPECTED and take is None, html
         if images.Image:
-            html, pictures = browser.load(base + "images", 9000)[3:]
+            html, take = browser.load(base + "images", 9000)[3:]
             assert re.findall("<netceimg.*?>", html) == ["<netceimg w=280 h=50>", "<netceimg w=100 h=30>"], html
-            for colors, pixels in decode(pictures, [140 * 50, 50 * 30]):
+            for colors, pixels in decode(take(), [140 * 50, 50 * 30]):
                 assert {colors[n * 2:n * 2 + 2] for byte in pixels for n in (byte >> 4, byte & 15)} == {b"\0\x7c"}
             assert "netceimg" not in browser.load(base + "images", 0)[3]
         assert browser.load(base + "missing")[1] == 404
         check_input(browser, base)
+        begin = time.monotonic()
+        html, take = browser.load(base + "slowpage", 9000)[3:]
+        assert "text" in html and time.monotonic() - begin < 4
+        threading.Timer(0.3, setattr, (browser, "interrupted", True)).start()
+        begin = time.monotonic()
+        assert take() == b"" and time.monotonic() - begin < 2  # Nobody waits for them any more.
+        browser.interrupted = False
+        html = browser.load(base + "links")[3]
+        assert re.findall('href="(.*?)"', html) == ["/b", "/c", "http://other.org//x"] and "Pic" in html and "no" not in html
+        assert 10240 < len(html) < 25000  # NetCE has room for 10240.
     finally:
         browser.close()
     assert browser.process.returncode is not None and not Path(browser.profile.name).exists()

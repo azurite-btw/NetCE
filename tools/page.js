@@ -1,17 +1,29 @@
-// Runs in the page. Returns what is visible as plain HTML with only the tags that NetCE knows. Then it covers
-// the page with a sheet of its images, in the size NetCE shows them, for a screenshot. ROOM is what they may take
+// Runs in the page. Returns what is visible as plain HTML with only the tags that NetCE knows. It also
+// covers the page with a sheet of its images, in the size NetCE shows them, for a screenshot. ROOM is what they may take
 // in NetCE's memory, at half a byte per pixel. Fields and buttons are numbered from FIRST. netce, which stays behind
 // for chrome.py, finds them again. The page can't see it, because this runs in a world of its own.
-(async () => {
+(() => {
   const MAX_IMAGES = 13, MAX_W = 280, MAX_H = 120, MAX_PIXELS = 16000, COLUMNS = 3; // As in images.h.
   const MAX_LABEL = 60, MAX_VALUE = 200, MAX_OPTIONS = 60, MAX_FIELDS = 40, MAX_BUTTONS = 40, MAX_SAME = 3;
   const images = [], controls = new Map(), same = new Map(), groups = [];
-  let room = ROOM, number = FIRST, fields = 0, buttons = 0, muted = false, host;
+  let room = ROOM, number = FIRST, fields = 0, buttons = 0, muted = false, host, sheetReady = false;
+  const MAX_USED = 10240 + 300; // The memory for a page in page.c, and a little more.
+  let used = 0; // At least this much of it.
   const KEEP = new Set("H1 H2 H3 H4 H5 H6 P UL OL DL DT DD TABLE TR TD TH PRE BLOCKQUOTE".split(" "));
   const SKIP = new Set("SCRIPT STYLE TEMPLATE SELECT TEXTAREA IFRAME NOSCRIPT HEAD".split(" "));
-  const escape = text => text.replace(/\x01/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+  const escape = text => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
   // NetCE resolves links against its own address, which can't be longer than 127 characters.
-  const fullLinks = document.querySelector("base[href]") || location.href.length > 127;
+  const fullLinks = location.href.length > 127, movedLinks = document.querySelector("base[href]");
+
+  // Returns the shortest address that means the same to NetCE, or "" if NetCE can't open it.
+  function shortLink(node) {
+    const full = node.href.split("#")[0], own = node.getAttribute("href").trim().split("#")[0];
+    if (!own || !/^https?:/.test(full)) return "";
+    if (fullLinks) return full;
+    const path = full.slice(location.origin.length);
+    const short = full.startsWith(location.origin + "/") && !path.startsWith("//") ? path : full;
+    return !movedLinks && own.length < short.length ? own : short;
+  }
 
   function isRow(style) {
     return /flex/.test(style.display) && !/column/.test(style.flexDirection);
@@ -153,6 +165,7 @@
   }
 
   globalThis.netce = {
+    ready: () => sheetReady,
     uncover: () => host?.remove(),
 
     // Returns what is wrong with a request, before anything is changed.
@@ -196,19 +209,19 @@
     },
   };
 
-  // Returns a mark that becomes a tag when the image has loaded.
   function addImage(node, style) {
     const box = node.getBoundingClientRect(), src = node.currentSrc || node.src;
-    if (!src || box.width < 40 || box.height < 24 || images.length === MAX_IMAGES) return "";
+    if (!src || node.complete && !node.naturalWidth || box.width < 40 || box.height < 24 || images.length === MAX_IMAGES) return "";
     const scale = Math.min(1, MAX_W / box.width, MAX_H / box.height, Math.sqrt(MAX_PIXELS / (box.width * box.height)));
     const w = Math.max(8, Math.floor(box.width * scale / 2) * 2), h = Math.max(8, Math.floor(box.height * scale));
     if (w / 2 * h > room) return "";
     room -= w / 2 * h;
     images.push({ src, w, h, fit: style.objectFit });
-    return `\x01${images.length - 1}\x01`;
+    return `<netceimg w=${w} h=${h}>`;
   }
 
-  async function showSheet() {
+  // An image that does not load stays empty, because NetCE has already left room for it.
+  function showSheet() {
     const colors = [document.body, document.documentElement].filter(Boolean)
       .map(element => getComputedStyle(element).backgroundColor).filter(color => !/, 0\)$/.test(color));
     host = document.createElement("div");
@@ -224,17 +237,20 @@
         height: ${image.h}px; object-fit: ${image.fit}`;
       copy.src = image.src;
       sheet.append(copy);
-      return copy.decode().then(() => { image.loaded = true; }, () => {});
+      return copy.decode().catch(() => {});
     });
     document.documentElement.append(host);
     host.showPopover();
-    await Promise.race([Promise.all(loads), new Promise(done => setTimeout(done, 4000))]);
+    Promise.all(loads).then(() => { sheetReady = true; });
   }
 
   function walk(node, parentStyle, inPre) {
+    if (used > MAX_USED) return ""; // NetCE's memory is full before this.
     if (node.nodeType === Node.TEXT_NODE) {
       if (muted || parentStyle.visibility !== "visible") return "";
-      return escape(inPre ? node.data : node.data.replace(/\s+/g, " "));
+      const text = inPre ? node.data : node.data.replace(/\s+/g, " ");
+      used += text.trim().length;
+      return escape(text);
     }
     if (node.nodeType !== Node.ELEMENT_NODE || node.namespaceURI.endsWith("svg")) return "";
     const tag = node.tagName, style = getComputedStyle(node), field = isField(node);
@@ -243,7 +259,8 @@
     if (tag === "IMG") {
       if (muted) return "";
       const place = style.visibility === "visible" ? addImage(node, style) : "";
-      const alt = node.alt.trim() || (place && "Image"); // Shown only as the text of a link without other text.
+      // Shown only as the text of a link without other text.
+      const alt = node.closest("a[href]") && (node.alt.trim() || (place && "Image"));
       return place + (alt ? `<img alt="${escape(alt)}">` : "");
     }
 
@@ -258,8 +275,11 @@
     }
 
     if (!inner.trim() && tag !== "TD" && tag !== "TH") return inner;
-    const href = tag === "A" && !isButton(node) && node.getAttribute("href");
-    if (href) inner = `<a href="${escape(fullLinks ? node.href : href)}">${inner}</a>`;
+    const href = tag === "A" && node.hasAttribute("href") && !isButton(node) && shortLink(node);
+    if (href) {
+      used += href.length;
+      inner = `<a href="${escape(href)}">${inner}</a>`;
+    }
     if (KEEP.has(tag)) return `<${tag}>${inner}</${tag}>`;
     if (style.display.startsWith("inline")) return style.display === "inline" ? inner : ` ${inner} `;
     if (style.display === "contents") return inner;
@@ -269,12 +289,11 @@
 
   const root = document.body || document.documentElement;
   const html = walk(root, getComputedStyle(root), false);
-  if (images.length) await showSheet();
+  if (images.length) showSheet();
   return {
     url: location.href,
     next: number,
-    html: `<title>${escape(document.title)}</title>` + html.replace(/\x01(\d+)\x01/g, (_, i) =>
-      images[i].loaded ? `<netceimg w=${images[i].w} h=${images[i].h}>` : ""),
-    images: images.filter(image => image.loaded).map(({ x, y, w, h }) => ({ x, y, w, h })),
+    html: `<title>${escape(document.title)}</title>${html}`,
+    images: images.map(({ x, y, w, h }) => ({ x, y, w, h })),
   };
 })()
