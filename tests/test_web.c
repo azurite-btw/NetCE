@@ -34,6 +34,10 @@ static int stops, connections;
 static size_t piece = 7;
 static char last_request[600];
 
+static struct lwip_traceback_entry trace[8];
+static uint8_t trace_count;
+static lwip_error_t socket_error = LWIP_ERR_DNS;
+const struct lwip_traceback_entry *lwip_get_traceback(uint8_t *count) { *count = trace_count; return trace; }
 bool lwip_start(void) { return true; }
 char *lwip_get_start_errstring(void) { return "?"; }
 bool lwip_network_up(void) { return true; }
@@ -79,7 +83,7 @@ size_t lwip_socket_read(struct lwip_socket *s, uint8_t *data, size_t len) {
     return len;
 }
 lwip_status_t lwip_socket_status(const struct lwip_socket *s) { return s->status; }
-lwip_error_t lwip_socket_last_error(const struct lwip_socket *s) { (void)s; return LWIP_ERR_DNS; }
+lwip_error_t lwip_socket_last_error(const struct lwip_socket *s) { (void)s; return socket_error; }
 
 static void check_resolve(const char *base, const char *link, const char *expected) {
     char out[MAX_URL_LEN];
@@ -313,6 +317,28 @@ static void test_errors(void) {
     sites[0].start = "- a.com GET /";
     check_error("word", "This is not a web address");
     check_error("missing.com", "Site not found");
+    socket_error = LWIP_ERR_CONNECT;
+    check_error("http://missing.com/2", "Could not connect");
+    check_error("https://missing.com/3", "No secure connection");
+    const struct lwip_traceback_entry errors[] = { /* Newest first */
+        { LWIP_DBG_MOD_LWIP, LWIP_EV_ERROR, 0, 0, 0 },
+        { LWIP_DBG_MOD_TLS, LWIP_EV_ERROR, LWIP_FILE_TLS, 99, 0 },
+        { LWIP_DBG_MOD_TLS, LWIP_EV_ERROR, LWIP_FILE_HANDSHAKE, 1463, 0x65 },
+        { LWIP_DBG_MOD_TLS, LWIP_EV_WARN, LWIP_FILE_HANDSHAKE, 12, 0x03 },
+        { LWIP_DBG_MOD_LWIP, LWIP_EV_ERROR, 0, 0, 0 },
+        { LWIP_DBG_MOD_TLS, LWIP_EV_ERROR, LWIP_FILE_HANDSHAKE, 5, 0 } /* An earlier connection */
+    };
+    memcpy(trace, errors, sizeof(errors));
+    trace_count = 6;
+    check_error("https://missing.com/4", "Site's certificate is not trusted (2:1463)");
+    trace[2].extra = 0x03;
+    trace[2].line = 2118;
+    trace_count = 3;
+    check_error("https://missing.com/5", "Certificate date: check the clock (2:2118)");
+    trace[2].extra = 0;
+    check_error("https://missing.com/6", "No secure connection (2:2118)");
+    trace_count = 1;
+    check_error("https://missing.com/7", "No secure connection");
     sites[0].answer = "HTTP/1.1 302 Found\r\nLocation: /again\r\n\r\n";
     check_error("a.com/1", "Too many redirects");
     sites[0].answer = "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\n\r\nx";

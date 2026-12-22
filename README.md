@@ -57,6 +57,8 @@ What to expect:
 - Pages show text, headings, lists and links. There are no images, colors, tables, forms or scripts. Characters outside ASCII become the closest match, or `?`.
 - Long pages are cut off after about 10 KB of text or 160 links. NetCE then stops the download.
 - `https://` sites need TLS 1.3. The calculator's clock must be right, because certificates have dates.
+- Some valid `https://` sites are refused as "not trusted". lwIP-CE 4.0.4 accepts a site only if the issuer of the last certificate it sends is in `lwIPCERT`. Sites that also send a cross-signed root fail if the older root behind it is missing, as on tiplanet.org and example.com in December 2026.
+- The code after a secure connection error, as in `(2:1461)`, is the file number from lwIP-CE's `logging.h` and the line in that file.
 - Only one page is kept in memory, so switching between tabs loads the page again.
 - The program does not react to keys during parts of a secure connection's setup.
 

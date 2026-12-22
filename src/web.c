@@ -172,6 +172,39 @@ static bool send_request(void) {
     return lwip_socket_write(connection, (const uint8_t *)request, strlen(request)) == LWIP_OK;
 }
 
+/* printf() would add 5 KB. */
+static char *append_number(char *out, uint32_t n) {
+    if (n >= 10) out = append_number(out, n / 10);
+    *out = (char)('0' + n % 10);
+    return out + 1;
+}
+
+/* Names the first TLS error of the last connection. lwIP-CE lists errors newest first, and ends those of
+ * a failed connection with an entry that has no file. The code is the file and line in lwIP-CE's source. */
+static const char *secure_error(void) {
+    static char message[64];
+    const char *reason = "No secure connection";
+    const struct lwip_traceback_entry *first = NULL;
+    uint8_t count = 0;
+    const struct lwip_traceback_entry *entry = lwip_get_traceback(&count);
+    if (!entry) return reason;
+    for (; count && !entry->file; count--) entry++;
+    for (; count && entry->file; count--, entry++)
+        if (entry->kind == LWIP_EV_ERROR && entry->module == LWIP_DBG_MOD_TLS) first = entry;
+    if (!first) return reason;
+
+    if (first->file == LWIP_FILE_HANDSHAKE) {
+        if (first->extra == 0x65 || first->extra == 0x66) reason = "Site's certificate is not trusted";
+        else if (first->extra == 0x03) reason = "Certificate date: check the clock";
+    }
+    strcpy(message, reason);
+    strcat(message, " (");
+    char *end = append_number(message + strlen(message), first->file);
+    *end++ = ':';
+    strcpy(append_number(end, first->line), ")");
+    return message;
+}
+
 static const char *connect_error(void) {
     lwip_netif_info_t info;
     if (!lwip_default_netif_info(&info) || !info.link_up) return "No network: check the USB cable";
@@ -180,7 +213,7 @@ static const char *connect_error(void) {
         case LWIP_ERR_MEM: return "Not enough memory to connect";
         case LWIP_ERR_NETIF:
         case LWIP_ERR_SERVICES: return "The network is not ready";
-        default: return strncmp(address, "https", 5) == 0 ? "No secure connection to this site" : "Could not connect";
+        default: return strncmp(address, "https", 5) == 0 ? secure_error() : "Could not connect";
     }
 }
 

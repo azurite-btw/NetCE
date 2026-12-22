@@ -10,6 +10,11 @@ typedef enum { LWIP_NETIF_ANY, LWIP_NETIF_LOOP, LWIP_NETIF_EXT } lwip_socket_bin
 typedef enum { LWIP_STATUS_INIT, LWIP_STATUS_WAITING_SERVICES, LWIP_STATUS_RESOLVING, LWIP_STATUS_CONNECTING,
     LWIP_STATUS_CONNECTED, LWIP_STATUS_CLOSING, LWIP_STATUS_CLOSED, LWIP_STATUS_RESET, LWIP_STATUS_ERROR } lwip_status_t;
 typedef struct { bool has_netif, up, link_up; } lwip_netif_info_t;
+enum { LWIP_EV_INFO, LWIP_EV_DEBUG, LWIP_EV_WARN, LWIP_EV_ERROR };
+enum { LWIP_DBG_MOD_LWIP = 1, LWIP_DBG_MOD_TLS = 4 };
+enum { LWIP_FILE_TLS = 1, LWIP_FILE_HANDSHAKE };
+struct lwip_traceback_entry { uint8_t module, kind, file; uint32_t line; uint16_t extra; };
+const struct lwip_traceback_entry *lwip_get_traceback(uint8_t *count);
 struct lwip_socket;
 bool lwip_start(void);
 char *lwip_get_start_errstring(void);
