@@ -729,18 +729,25 @@ static void draw_theme_selector(const BrowserState *state) {
     }
 }
 
-/* Opens from the middle of the page. On Home it just covers the title and the text below it. */
-static void draw_close_question(void) {
+/* Opens from the middle of the page, and folds up the same way. On Home it just covers the title and the text below
+ * it. Returns true if there is another step. */
+static bool draw_close_question(UIFocusMode focus) {
+    static int shown_h; /* 0 when closed. */
     const int w = 156, h = 74, center_y = VIEWPORT_Y + VIEWPORT_H / 2;
     const int x = (SCREEN_WIDTH - w) / 2, y = center_y - h / 2;
-    dropdown_h = ease(dropdown_h, h, 2, 8);
-    dropdown_moving = dropdown_h != h;
-    const int top = center_y - dropdown_h / 2;
-    draw_card(x, top, w, dropdown_h, COL_BG_SECONDARY, COL_BORDER);
-    font_set_clip((uint8_t)(top + 2), (uint8_t)(top + dropdown_h - 2));
+    if (focus == FOCUS_CLOSE) shown_h = ease(shown_h, h, 2, 8);
+    else shown_h -= h - shown_h + 8; /* The opposite: slow first, then faster. */
+    if (shown_h <= 0 || (focus != FOCUS_CLOSE && focus != FOCUS_VIEWPORT)) {
+        shown_h = 0;
+        return false;
+    }
+    const int top = center_y - shown_h / 2;
+    draw_card(x, top, w, shown_h, COL_BG_SECONDARY, COL_BORDER);
+    font_set_clip((uint8_t)(top + 2), (uint8_t)(top + shown_h - 2));
     print_centered("Close NetCE?", x, w, y + 18, COL_TEXT_PRIMARY);
     print_centered("ENTER: close", x, w, y + 36, COL_TEXT_SECONDARY);
     print_centered("CLEAR: cancel", x, w, y + 49, COL_TEXT_SECONDARY);
+    return focus != FOCUS_CLOSE || shown_h != h;
 }
 
 void browser_ui_draw(BrowserState *state) {
@@ -782,8 +789,8 @@ void browser_ui_draw(BrowserState *state) {
     draw_header(state);
     if (state->focus == FOCUS_MENU) draw_menu(state);
     else if (state->focus == FOCUS_THEMES) draw_theme_selector(state);
-    else if (state->focus == FOCUS_CLOSE) draw_close_question();
     else dropdown_h = dropdown_moving = 0;
+    bool question_moving = draw_close_question(state->focus);
     font_set_clip(0, SCREEN_HEIGHT);
 
     same_page = !state->page_changed;
@@ -791,7 +798,8 @@ void browser_ui_draw(BrowserState *state) {
     drawn_link[1] = selected;
     state->page_changed = false;
     /* Keep drawing until the animations end. */
-    state->needs_redraw = state->loading_w >= SCREEN_WIDTH || (state->loading_w > 0 && state->loading_w < state->loading_target) || dropdown_moving || message_moving || link_bar_moving;
+    state->needs_redraw = state->loading_w >= SCREEN_WIDTH || (state->loading_w > 0 && state->loading_w < state->loading_target) || dropdown_moving || message_moving || link_bar_moving || question_moving;
+    if (question_moving && state->focus != FOCUS_CLOSE) browser_redraw_page(state); /* It uncovers the page. */
 }
 
 void browser_ui_draw_message(const char *message, uint8_t color) {

@@ -113,9 +113,23 @@ static bool type_title(void) {
     return finished;
 }
 
+/* The complete title blinks twice, and comes back more slowly the second time. */
+static bool blink_title(uint8_t theme) {
+    static const int8_t steps[][2] = { { -6, 4 }, { 6, 4 }, { 0, 6 }, { -6, 4 }, { 3, 8 } }; /* Change, times */
+    int weight = THEMES_FADE_STEPS;
+    for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+        for (int n = 0; n < steps[i][1]; n++) {
+            if (!next_refresh()) return false;
+            weight += steps[i][0];
+            set_title(theme, weight);
+        }
+    }
+    return true;
+}
+
 static bool play_opening(BrowserState *state) {
     const uint8_t theme = state->theme;
-    if (!type_title()) return false;
+    if (!type_title() || !blink_title(theme)) return false;
     if (!state->home_active) {
         for (int weight = THEMES_FADE_STEPS - 1; weight >= 0; weight--) {
             if (!next_refresh()) return false;
@@ -153,6 +167,11 @@ void outro_play(BrowserState *state, const char *message) {
     state->focus = FOCUS_VIEWPORT;
     state->status_timer = 0;
     state->loading_w = 0;
+    do { /* The question whether to close folds up first. */
+        browser_redraw_page(state);
+        browser_ui_draw(state);
+        gfx_SwapDraw();
+    } while (state->page_changed);
     set_title(theme, THEMES_FADE_STEPS);
     draw_page(state);
     gfx_SwapDraw();

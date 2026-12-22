@@ -243,12 +243,13 @@ The values of `UIFocusMode` decide which keys are active and what is drawn. Keys
 
 ### Animations
 
-`intro.c` has the startup and closing animations. Any key skips them. `intro_play()` types the title with a cursor like the one in the address bar, then slides in the two bars while the page fades in. `outro_play()` slides the bars out, shows the title with a message below it and fades to black. The title has its own palette entries, so it can fade while the page is hidden. The bars slide by copying rows from the complete page in the back buffer.
+`intro.c` has the startup and closing animations. Any key skips them. `intro_play()` types the title with a cursor like the one in the address bar, lets it blink twice, then slides in the two bars while the page fades in. `outro_play()` slides the bars out, shows the title with a message below it and fades to black. The title has its own palette entries, so it can fade while the page is hidden. The bars slide by copying rows from the complete page in the back buffer.
 
 The other animations never delay a key press, because each one advances a step per redraw or per main loop pass:
 
 - `themes_fade()` blends the palette when the theme changes, after the intro and on exit. No drawing is needed. It takes small steps at the start of a screen refresh, because the display shows large color changes as a diagonal line.
 - `draw_dropdown()` unrolls the menu and theme selector, and glides the highlight to the selected item.
+- `draw_close_question()` unrolls the question whether to close from its middle, and folds it up again. While it folds, the page is redrawn as a whole for each step, because it appears from behind.
 - `draw_loading_line()` sweeps under the header when a page opens. For web pages it stops at `loading_target`, which `web.c` moves forward as loading proceeds. For built-in pages it is only for looks.
 - `draw_address_or_message()` shrinks the address bar into a message, and expands it when the message ends. In the tab overview, `draw_tabs_message()` opens the message from its center.
 - `draw_link_bar()` draws the accent bar of the selected link, which grows from its middle.
