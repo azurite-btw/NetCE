@@ -18,6 +18,9 @@
 #define GLYPH_TRASH        "\x1d"
 #define GLYPH_PLUS         "\x1e"
 
+/* Letters with their own bold form, which are characters 1 to 4 in this order. */
+#define BOLD_LETTERS "mwMW"
+
 void font_init(void);
 
 #endif /* FONT_H */

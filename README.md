@@ -151,7 +151,7 @@ Autosave is off by default. When it is on, NetCE saves tabs, tab history and boo
 
 ### Main loop
 
-Each pass calls `input_update()`, which scans the keypad and changes `BrowserState`. If `needs_redraw` is set, `browser_ui_draw()` redraws the full screen to the back buffer and `gfx_SwapDraw()` shows it. While an address is being edited, it redraws only the header, so typing stays fast; anything else that changes in that mode needs a full redraw, as messages already get. The loop then waits 16 ms. Timers such as the idle exit and key repeat count passes of this loop, so they run slightly slower than 16 ms per count. Code that changes something visible must set `needs_redraw`.
+Each pass calls `input_update()`, which scans the keypad and changes `BrowserState`. If `needs_redraw` is set, `browser_ui_draw()` redraws the full screen to the back buffer and `gfx_SwapDraw()` shows it. While an address is being edited, it redraws only the header, so typing stays fast; changes outside the header do not show in that mode. The loop then waits 16 ms. Timers such as the idle exit and key repeat count passes of this loop, so they run slightly slower than 16 ms per count. Code that changes something visible must set `needs_redraw`.
 
 `FOCUS_VIEWPORT`, `FOCUS_OMNIBAR`, `FOCUS_MENU`, `FOCUS_TABS` and `FOCUS_THEMES` decide which keys are active and what is drawn. Keys act once per press. Held arrow keys repeat everywhere. Characters and `DEL` repeat only in the address bar, because elsewhere `DEL` closes tabs or removes bookmarks.
 
@@ -168,7 +168,7 @@ All text uses the font in `font.c`: 8 bytes per character, one per row, with the
 - Text on the raised fill uses `COL_TEXT_PRIMARY`, because secondary text is too faint there.
 - Spacing follows a 4-pixel grid. List positions come from `LIST_TOP`, `ROW_H` and `ROW_PITCH` in `config.h`, which drawing and scrolling share.
 - Bottom bar buttons that would do nothing are greyed out with `COL_BORDER`, and pressing them shows no message.
-- Messages appear below the header, or inside it in the tab overview so they do not cover the cards.
+- Messages briefly replace the address bar, so they do not cover the page and menus do not cover them. In the tab overview they appear in the middle of the header.
 
 ### Themes
 

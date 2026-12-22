@@ -96,14 +96,15 @@ static void print_heading(const char *text, int x, int y) {
     char c[2] = { 0 };
     gfx_SetTextFGColor(COL_TEXT_PRIMARY);
     for (; *text; text++) {
-        c[0] = *text;
+        const char *bold = strchr(BOLD_LETTERS, *text);
+        c[0] = bold ? (char)(bold - BOLD_LETTERS + 1) : *text;
         gfx_SetTextBGColor(COL_BG_PRIMARY);
         gfx_PrintStringXY(c, x, y);
-        if (!strchr("mwMW", *text)) { /* Their 1 px gaps would fill up. */
+        if (!bold) {
             gfx_SetTextBGColor(255); /* GraphX's transparent text color. */
             gfx_PrintStringXY(c, x + 1, y);
         }
-        x += (int)gfx_GetCharWidth(*text) + 1;
+        x += (int)gfx_GetCharWidth(c[0]) + 1;
     }
 }
 
@@ -224,7 +225,7 @@ static void draw_header(const BrowserLayout *layout, const BrowserState *state) 
                 layout->tab_badge.y + (layout->tab_badge.h - 7) / 2,
                 COL_TEXT_PRIMARY, COL_BG_SECONDARY);
 
-    bool menu_focused = (state->focus == FOCUS_MENU);
+    bool menu_focused = (state->focus == FOCUS_MENU || state->focus == FOCUS_THEMES);
     uint8_t menu_fill = menu_focused ? COL_BG_ELEVATED : COL_BG_SECONDARY;
     ui_draw_rounded_card(layout->menu_btn.x, layout->menu_btn.y,
                          layout->menu_btn.w, layout->menu_btn.h,
@@ -552,17 +553,15 @@ static void draw_viewport(const BrowserLayout *layout, BrowserState *state) {
     }
 }
 
+/* Replaces the address bar for a moment, so it never covers the page and no menu covers it. */
 static void draw_status_toast(const BrowserLayout *layout, const BrowserState *state) {
-    if (state->status_timer > 0 && state->status_msg[0] != '\0') {
-        int msg_w = gfx_GetStringWidth(state->status_msg) + 15;
-        int toast_x = (SCREEN_WIDTH - msg_w) / 2;
-        /* Below the header, clear of list selections at the bottom. The overview has room in the header. */
-        int toast_y = state->focus == FOCUS_TABS ? UI_PADDING_Y : layout->viewport.y + 4;
-        ui_draw_rounded_card(toast_x, toast_y, msg_w, 16, UI_CORNER_RADIUS, COL_BG_ELEVATED, COL_BORDER);
-        gfx_SetTextFGColor(COL_TEXT_PRIMARY);
-        gfx_SetTextBGColor(COL_BG_ELEVATED);
-        gfx_PrintStringXY(state->status_msg, toast_x + 8, toast_y + 4);
-    }
+    if (state->status_timer == 0) return;
+    const UIRect *bar = &layout->omni_bar;
+    int text_w = (int)gfx_GetStringWidth(state->status_msg) - 1;
+    int w = state->focus == FOCUS_TABS ? text_w + 16 : bar->w; /* The overview has no address bar. */
+    int x = state->focus == FOCUS_TABS ? (SCREEN_WIDTH - w) / 2 : bar->x;
+    ui_draw_rounded_card(x, bar->y, w, bar->h, UI_CORNER_RADIUS, COL_BG_ELEVATED, COL_BORDER);
+    print_color(state->status_msg, x + (w - text_w) / 2, bar->y + 4, COL_TEXT_PRIMARY, COL_BG_ELEVATED);
 }
 
 static void draw_menu_dropdown(const BrowserLayout *layout, const BrowserState *state) {
@@ -631,14 +630,14 @@ static void draw_theme_selector(const BrowserLayout *layout, const BrowserState 
 }
 
 void browser_ui_draw(const BrowserLayout *layout, BrowserState *state) {
-    /* Typing changes only the address bar, so redraw just the header and keep the page.
-     * Messages are drawn over the page, so they need a full redraw. */
+    /* Typing changes only the header, so redraw just that and keep the page. */
     static uint8_t header_draws;
-    if (state->focus == FOCUS_OMNIBAR && state->status_timer == 0) {
+    if (state->focus == FOCUS_OMNIBAR) {
         if (header_draws == 1) gfx_BlitScreen(); /* The back buffer still holds an older page. */
         if (header_draws < 2) header_draws++;
         if (header_draws > 1) {
             draw_header(layout, state);
+            draw_status_toast(layout, state);
             return;
         }
     } else {

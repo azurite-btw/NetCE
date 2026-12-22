@@ -3,6 +3,11 @@
 
 /* 8 rows per character, leftmost pixel in the top bit. Capitals are 7 rows high. */
 static const uint8_t font_data[128][8] = {
+    /* Bold letters for headings, because drawing these twice would fill their gaps. */
+    [  1] = {0x00, 0x00, 0xFE, 0xDB, 0xDB, 0xDB, 0xDB, 0x00}, /* m */
+    [  2] = {0x00, 0x00, 0xDB, 0xDB, 0xDB, 0xDB, 0x7E, 0x00}, /* w */
+    [  3] = {0xC3, 0xE7, 0xFF, 0xDB, 0xC3, 0xC3, 0xC3, 0x00}, /* M */
+    [  4] = {0xC3, 0xC3, 0xC3, 0xDB, 0xFF, 0xE7, 0xC3, 0x00}, /* W */
     [ 16] = {0x10, 0x20, 0x40, 0xFE, 0x40, 0x20, 0x10, 0x00}, /* BACK */
     [ 17] = {0x3A, 0x46, 0x8E, 0x80, 0x82, 0x44, 0x38, 0x00}, /* RELOAD */
     [ 18] = {0x10, 0x38, 0x7C, 0xFE, 0x6C, 0x6C, 0x6C, 0x00}, /* HOME */
@@ -115,9 +120,9 @@ static const uint8_t font_data[128][8] = {
     [126] = {0x00, 0x00, 0x48, 0xA8, 0x90, 0x00, 0x00, 0x00}, /* ~ */
 };
 
-/* Width of each character, including one blank column. */
+/* Width of each character, including one blank column (except in the bold letters). */
 static const uint8_t font_spacing[128] = {
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 8, 8, 8, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     8, 8, 8, 8, 8, 8, 8, 8, 8, 7, 5, 6, 8, 8, 8, 0,
     3, 2, 4, 6, 6, 6, 6, 2, 3, 3, 6, 6, 3, 5, 2, 6,
     6, 4, 6, 6, 6, 6, 6, 6, 6, 6, 2, 3, 5, 5, 5, 6,

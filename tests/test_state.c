@@ -310,6 +310,16 @@ static void test_disabled_buttons(void) {
     assert(s.tab_count == MAX_TABS && s.status_timer == 0);
 }
 
+/* A message must not hide the address while it is edited. */
+static void test_message_while_editing(void) {
+    fresh();
+    browser_navigate(&s, "about:help");
+    press(1, kb_Window);
+    assert(s.status_timer > 0);
+    press(3, kb_GraphVar);
+    assert(s.focus == FOCUS_OMNIBAR && s.status_timer == 0);
+}
+
 static void test_scroll_to_link(void) {
     fresh();
     browser_navigate(&s, "chrome://bookmarks");
@@ -488,6 +498,7 @@ int main(void) {
     test_scroll_repeat();
     test_link_selection();
     test_disabled_buttons();
+    test_message_while_editing();
     test_scroll_to_link();
     test_close_all_confirmation();
     test_remove_bookmark_key();
