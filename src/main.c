@@ -5,6 +5,7 @@
 #include "browser_state.h"
 #include "browser_ui.h"
 #include "input.h"
+#include "themes.h"
 
 int main(void) {
     static BrowserState state; /* Too large for the stack. */
@@ -15,6 +16,7 @@ int main(void) {
     input_init();
 
     do {
+        themes_fade(state.theme);
         if (state.needs_redraw) {
             browser_ui_draw(&state);
             gfx_SwapDraw();

@@ -86,6 +86,7 @@ static void open_url(BrowserState *state, const char *url) {
     browser_title_from_url(tab->title, url);
     tab->scroll_y = 0;
     tab->selected_link = 0;
+    state->loading_w = 1;
     show_page(state);
 }
 

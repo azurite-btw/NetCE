@@ -85,6 +85,8 @@ typedef struct {
     BookmarkItem bookmarks[MAX_BOOKMARKS];
     uint8_t bookmark_count;
 
+    int16_t loading_w; /* Width of the loading line, for looks only. 0 when hidden. */
+
     const char *status_msg; /* Not copied, so it must stay valid. */
     uint8_t status_timer;
 } BrowserState;

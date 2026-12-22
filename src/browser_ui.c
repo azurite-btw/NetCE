@@ -171,9 +171,21 @@ static void draw_message(const BrowserState *state, int x, int w) {
     print_centered(state->status_msg, x, w, BAR_Y + 4, COL_TEXT_PRIMARY);
 }
 
+/* Sweeps along the bottom of the header, slowing down as it goes. */
+static void draw_loading_line(BrowserState *state) {
+    if (state->loading_w == 0) return;
+    if (state->loading_w >= SCREEN_WIDTH || state->focus == FOCUS_TABS) {
+        state->loading_w = 0;
+        return;
+    }
+    state->loading_w += (SCREEN_WIDTH - state->loading_w) / 4 + 24;
+    fill(0, HEADER_HEIGHT - 2, state->loading_w, 2, COL_ACCENT);
+}
+
 static void draw_header(BrowserState *state) {
     char number[12];
     fill(0, 0, SCREEN_WIDTH, HEADER_HEIGHT, COL_BG_CHROME);
+    draw_loading_line(state);
 
     if (state->focus == FOCUS_TABS) {
         strcpy(browser_append_number(number, state->tab_count), " open");
@@ -408,8 +420,14 @@ static void draw_dropdown_item(const char *label, int y, bool selected) {
     print(label, DROPDOWN_X + 12, y + 4, COL_TEXT_PRIMARY);
 }
 
+static int dropdown_h; /* How far it has unrolled. 0 when closed. */
+
+/* Draws the box and limits what follows to it. */
 static void draw_dropdown(int h) {
-    draw_card(DROPDOWN_X, DROPDOWN_Y, DROPDOWN_W, h, COL_BG_SECONDARY, COL_BORDER);
+    dropdown_h += (h - dropdown_h) / 2 + 8;
+    if (dropdown_h > h) dropdown_h = h;
+    draw_card(DROPDOWN_X, DROPDOWN_Y, DROPDOWN_W, dropdown_h, COL_BG_SECONDARY, COL_BORDER);
+    font_set_clip(DROPDOWN_Y, (uint8_t)(DROPDOWN_Y + dropdown_h - 2));
 }
 
 static void draw_menu(const BrowserState *state) {
@@ -452,7 +470,6 @@ void browser_ui_draw(BrowserState *state) {
     static bool same_page;     /* Both buffers hold the current page. */
     static uint8_t drawn_link[2]; /* The selected link in the back buffer and on screen. */
     uint8_t selected = state->tab->selected_link;
-    themes_apply(state->theme);
 
     font_set_clip(VIEWPORT_Y, NAVBAR_Y); /* Bookmarks can be taller than the page area. */
     if (state->page_changed) {
@@ -473,13 +490,18 @@ void browser_ui_draw(BrowserState *state) {
 
     if (state->page_changed) draw_navbar(state);
     draw_header(state);
+    int previous_h = dropdown_h;
     if (state->focus == FOCUS_MENU) draw_menu(state);
-    if (state->focus == FOCUS_THEMES) draw_theme_selector(state);
+    else if (state->focus == FOCUS_THEMES) draw_theme_selector(state);
+    else dropdown_h = 0;
+    font_set_clip(0, SCREEN_HEIGHT);
 
     same_page = !state->page_changed;
     drawn_link[0] = drawn_link[1];
     drawn_link[1] = selected;
-    state->needs_redraw = state->page_changed = false;
+    state->page_changed = false;
+    /* Keep drawing until the animations end. */
+    state->needs_redraw = state->loading_w > 0 || (dropdown_h > 0 && dropdown_h != previous_h);
 }
 
 void browser_ui_draw_message(const char *message) {

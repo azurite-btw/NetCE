@@ -11,7 +11,7 @@ Index into the project docs. `README.md` here is a symlink to the one in the pro
 ## Develop
 
 - Files and responsibilities: [[README#Code guide]]
-- Runtime: [[README#Main loop]], [[README#Font and icons]], [[README#Visual design]], [[README#Themes]], [[README#Active tab state]]
+- Runtime: [[README#Main loop]], [[README#Animations]], [[README#Font and icons]], [[README#Visual design]], [[README#Themes]], [[README#Active tab state]]
 - AppVar layout and versioning: [[README#Save format]]
 - Extend: [[README#Add a built-in page]], [[README#Add a menu item]], [[README#Add a theme]]
 

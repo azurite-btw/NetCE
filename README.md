@@ -163,6 +163,16 @@ There are two kinds of redraw, because a full page takes about 35 ms and most ke
 
 `FOCUS_VIEWPORT`, `FOCUS_OMNIBAR`, `FOCUS_MENU`, `FOCUS_TABS` and `FOCUS_THEMES` decide which keys are active and what is drawn. Keys act once per press. Held arrow keys repeat everywhere. Characters and `DEL` repeat only in the address bar, because elsewhere `DEL` closes tabs or removes bookmarks. Lists repeat more slowly than text (`REPEAT_RATE_LIST`).
 
+### Animations
+
+Animations never delay a key press, because each one advances a step per redraw or per main loop pass:
+
+- `themes_fade()` blends the palette when the theme changes and at startup. No drawing is needed.
+- `draw_dropdown()` unrolls the menu and theme selector.
+- `draw_loading_line()` sweeps under the header when a page opens. It is only for looks: pages appear at once.
+
+`browser_ui_draw()` leaves `needs_redraw` set until the last two have finished.
+
 ### Font and icons
 
 All text uses the font in `font.c`: 8 bytes per character, one per row, with the leftmost pixel in the top bit. Icons are extra characters, so they work inside strings, as in `GLYPH_HOME " Home"`. Characters have different widths, so measure text with `font_width()` and use `print_fit()` for text of unknown length. If you change a character's width, update `font_spacing` too.
@@ -182,7 +192,7 @@ All text uses the font in `font.c`: 8 bytes per character, one per row, with the
 
 ### Themes
 
-A theme is one row of `palettes` in `themes.c`, with a color for each role in `config.h`. Drawing code uses only these roles, so changing the palette recolors the whole screen. `browser_ui_draw()` loads the palette of `state->theme` on each redraw.
+A theme is one row of `palettes` in `themes.c`, with a color for each role in `config.h`. Drawing code uses only these roles, so changing the palette recolors the whole screen. The main loop passes `state->theme` to `themes_fade()`, which loads its palette.
 
 Colors come from the official palettes, except where one was changed because it failed the contrast test in `tests/test_state.c`. The test needs 4.5:1 for text and 3:1 for icons and markers, using colors rounded to what the screen can show.
 

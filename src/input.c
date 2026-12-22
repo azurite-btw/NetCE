@@ -285,7 +285,10 @@ static bool update_page(BrowserState *state) {
     } else if (key_pressed(1, kb_Yequ)) {
         browser_go_back(state);
     } else if (key_pressed(1, kb_Window)) {
-        if (!state->home_active) browser_set_status(state, "Reloaded");
+        if (!state->home_active) {
+            browser_set_status(state, "Reloaded");
+            state->loading_w = 1;
+        }
     } else if (key_pressed(1, kb_Zoom)) {
         if (!state->home_active) browser_go_home(state);
     } else if (key_pressed(1, kb_Graph)) {
