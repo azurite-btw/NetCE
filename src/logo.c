@@ -21,10 +21,6 @@ static void draw_glyph(int x, int y, const uint8_t rows[7], uint8_t color) {
     for (int row = 0; row < 7; row++) {
         for (int col = 0; col < 5; col++) {
             if (rows[row] & (1u << (4 - col))) {
-                /* A subtle one-pixel shadow gives the blocks definition. */
-                gfx_SetColor(COL_BG_PRIMARY);
-                gfx_FillRectangle(x + col * 4 + 1, y + row * 4 + 1, 4, 4);
-                gfx_SetColor(color);
                 gfx_FillRectangle(x + col * 4, y + row * 4, 4, 4);
             }
         }

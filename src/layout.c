@@ -17,7 +17,7 @@ void layout_init(BrowserLayout *layout) {
     layout->tab_badge = (UIRect){
         UI_PADDING_X,
         UI_PADDING_Y,
-        18,
+        ICON_BOX_SIZE,
         HEADER_HEIGHT - (UI_PADDING_Y * 2)
     };
 

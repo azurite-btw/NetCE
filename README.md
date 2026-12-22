@@ -149,6 +149,16 @@ Each pass calls `input_update()`, which scans the keypad and changes `BrowserSta
 
 All text uses the font in `font.c`: 8 bytes per character, one per row, with the leftmost pixel in the top bit. Icons are extra characters, so they work inside strings, as in `GLYPH_HOME " Home"`. Characters have different widths, so measure text with `gfx_GetStringWidth()` and use `print_fit()` for text of unknown length. If you change a character's width, update `font_spacing` too.
 
+### Visual design
+
+- Shades separate areas: `COL_BG_CHROME` for the header and bottom bar, `COL_BG_PRIMARY` for pages, `COL_BG_SECONDARY` for rows and cards.
+- Only floating layers (the menu and messages) and the field being edited have an outline.
+- `draw_surface()` draws every row, card and menu item, with one selection style: a raised fill and an accent bar.
+- `COL_ACCENT` marks only selected, focused or active things. The logo is the exception.
+- Text on the raised fill uses `COL_TEXT_PRIMARY`, because secondary text is too faint there.
+- Spacing follows a 4-pixel grid. List positions come from `LIST_TOP`, `ROW_H` and `ROW_PITCH` in `config.h`, which drawing and scrolling share.
+- Bottom bar buttons that would do nothing are hidden.
+
 ### Active tab state
 
 `BrowserState` holds a working copy of the active tab (`url`, `title`, `history`, `scroll_y` and so on) alongside the stored `tabs[]` array. `browser_sync_active_tab()` writes the working copy back to `tabs[]`. The static `load_active_tab()` does the reverse.

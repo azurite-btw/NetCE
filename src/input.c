@@ -182,11 +182,11 @@ static void update_clear_confirmation(BrowserState *state) {
 
 /* Assumes the Bookmarks/History row layout. Other link pages fit on one screen. */
 static void show_selected_link(BrowserState *state) {
-    int row_top = 28 + ((int)state->selected_link * 28);
+    int row_top = LIST_TOP + (int)state->selected_link * ROW_PITCH;
     int target_scroll = state->scroll_y;
     if (row_top < target_scroll) target_scroll = row_top;
-    if (row_top + 24 > target_scroll + VIEWPORT_H - 4)
-        target_scroll = row_top + 24 - (VIEWPORT_H - 4);
+    if (row_top + ROW_H > target_scroll + VIEWPORT_H - 4)
+        target_scroll = row_top + ROW_H - (VIEWPORT_H - 4);
     if (target_scroll < 0) target_scroll = 0;
     if (target_scroll > state->max_scroll_y) target_scroll = state->max_scroll_y;
     if (target_scroll != state->scroll_y)
@@ -589,7 +589,7 @@ void input_update(BrowserState *state, InputEvents *events) {
         if (state->page_type == PAGE_BOOKMARKS && key_pressed(1, kb_Del)) {
             browser_remove_bookmark(state, state->selected_link);
             /* The list is one row shorter; scroll before it is next drawn. */
-            state->max_scroll_y = state->max_scroll_y > 28 ? state->max_scroll_y - 28 : 0;
+            state->max_scroll_y = state->max_scroll_y > ROW_PITCH ? state->max_scroll_y - ROW_PITCH : 0;
             show_selected_link(state);
             goto save_prev;
         }

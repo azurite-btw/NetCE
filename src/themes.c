@@ -6,10 +6,10 @@ static uint16_t dark_palette[16];
 
 void themes_init(void) {
     /* Backgrounds */
-    dark_palette[COL_BG_PRIMARY]      = gfx_RGBTo1555(30, 30, 46);   // Main background / Navigation bar
-    dark_palette[COL_BG_SECONDARY]    = gfx_RGBTo1555(37, 37, 54);   // Search bar / Cards / Menu surfaces
+    dark_palette[COL_BG_PRIMARY]      = gfx_RGBTo1555(30, 30, 46);   // Page background
+    dark_palette[COL_BG_SECONDARY]    = gfx_RGBTo1555(49, 50, 68);   // Search bar / Cards / Menu surfaces
     dark_palette[COL_BG_ELEVATED]     = gfx_RGBTo1555(69, 71, 90);   // Hovered / Focused elements
-    dark_palette[COL_BG_OVERVIEW]     = gfx_RGBTo1555(37, 37, 54);   // Tab overview / Homepage background
+    dark_palette[COL_BG_CHROME]       = gfx_RGBTo1555(24, 24, 37);   // Header / Bottom bar
 
     /* Typography */
     dark_palette[COL_TEXT_PRIMARY]    = gfx_RGBTo1555(205, 214, 244); // Main text / Titles
@@ -20,7 +20,6 @@ void themes_init(void) {
 
     /* Accent */
     dark_palette[COL_ACCENT]          = gfx_RGBTo1555(203, 166, 247); // Focus indicators / Accent elements
-    dark_palette[COL_ACCENT_TEXT]     = gfx_RGBTo1555(30, 30, 46);   // Text on accent backgrounds
 
     /* Icons */
     dark_palette[COL_ICON_DEFAULT]    = gfx_RGBTo1555(205, 214, 244); // Standard icons
