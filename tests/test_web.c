@@ -19,23 +19,38 @@
 int font_char_width(char c, bool bold) { return c ? 6 + bold : 0; }
 
 /* No saved data, except the images. */
-static uint8_t *image_var;
-static size_t free_ram = 150000;
-size_t os_MemChk(void **p) { (void)p; return free_ram; }
-uint8_t ti_Open(const char *name, const char *mode) {
-    if (strcmp(name, "NETCEIMG") != 0) return 0;
-    if (mode[0] == 'w') image_var = realloc(image_var, 1);
-    return image_var != NULL;
+static uint8_t *image_vars[13];
+static size_t var_sizes[13], free_ram = 150000;
+static int var_of(const char *name) { return strncmp(name, "NETCEIM", 7) == 0 ? name[7] - 'A' : -1; }
+size_t os_MemChk(void **p) {
+    (void)p;
+    size_t left = free_ram;
+    for (int i = 0; i < 13; i++) left -= var_sizes[i];
+    return left;
 }
-int ti_Resize(size_t size, uint8_t h) { (void)h; image_var = realloc(image_var, size); return (int)size; }
-void *ti_GetDataPtr(uint8_t h) { (void)h; return image_var; }
+uint8_t ti_Open(const char *name, const char *mode) {
+    int i = var_of(name);
+    if (i < 0) return 0;
+    assert(i < 13);
+    if (mode[0] == 'w') image_vars[i] = realloc(image_vars[i], 1);
+    return image_vars[i] ? (uint8_t)(i + 1) : 0;
+}
+int ti_Resize(size_t size, uint8_t h) {
+    assert(size <= os_MemChk(NULL));
+    image_vars[h - 1] = realloc(image_vars[h - 1], size);
+    var_sizes[h - 1] = size;
+    return (int)size;
+}
+void *ti_GetDataPtr(uint8_t h) { return image_vars[h - 1]; }
 int ti_Close(uint8_t h) { return h; }
 size_t ti_Write(const void *d, size_t s, size_t c, uint8_t h) { (void)d; (void)s; (void)c; (void)h; return 0; }
 size_t ti_Read(void *d, size_t s, size_t c, uint8_t h) { (void)d; (void)s; (void)c; (void)h; return 0; }
 int ti_Delete(const char *name) {
-    if (strcmp(name, "NETCEIMG") == 0) {
-        free(image_var);
-        image_var = NULL;
+    int i = var_of(name);
+    if (i >= 0) {
+        free(image_vars[i]);
+        image_vars[i] = NULL;
+        var_sizes[i] = 0;
     }
     return 0;
 }
@@ -110,6 +125,7 @@ lwip_error_t lwip_socket_connect(struct lwip_socket *s, const char *host, uint16
 }
 lwip_error_t lwip_socket_write(struct lwip_socket *s, const uint8_t *data, size_t len) {
     char key[800];
+    if (s->pos && s->pos == s->len) s->answer = NULL, s->pos = 0; /* The next request on the same connection. */
     size_t start = s->answer ? strlen(last_request) : 0; /* A form comes after its headers. */
     assert(start + len < sizeof(last_request));
     memcpy(last_request + start, data, len);
@@ -131,7 +147,7 @@ size_t lwip_socket_read(struct lwip_socket *s, uint8_t *data, size_t len) {
     if (len > piece) len = piece;
     memcpy(data, s->answer + s->pos, len);
     s->pos += len;
-    if (left == 0 && !keep_open) s->status = LWIP_STATUS_CLOSED;
+    if (left == 0 && !keep_open && !strstr(last_request, "netce:images")) s->status = LWIP_STATUS_CLOSED;
     return len;
 }
 lwip_status_t lwip_socket_status(const struct lwip_socket *s) { return s->status; }
@@ -576,19 +592,116 @@ static void test_errors(void) {
 #define COLORS "0123456789abcdef0123456789abcdef"
 static const char image_data[] = COLORS "\x01\x12\x34\x81\x02\x00" COLORS "\x01\x56\x56";
 
+static bool is_loaded(int image) {
+    int before = boxes;
+    images_draw(image, 0, 0, 0, 240);
+    return boxes == before;
+}
+
+static bool redraw;
+
+static int loaded_vars(void) {
+    int n = 0;
+    for (int i = 0; i < 13; i++) n += image_vars[i] != NULL;
+    return n;
+}
+
+/* Loads everything that is wanted, as web.c does. Returns how many images that were. */
+static int load_wanted(int scroll_y) {
+    static uint8_t data[32 + 3 * 200];
+    int n = 0;
+    for (int image; (image = images_want(scroll_y, &redraw)) >= 0; n++) {
+        assert(!is_loaded(image) && images_begin(image) && n < 100);
+        /* 280 x 120: 1 byte, and then the same one 16799 times. */
+        size_t size = 34;
+        memset(data, 0, sizeof(data));
+        for (int left = 280 / 2 * 120 - 1; left > 0; size += 3) {
+            int part = left > 130 ? 130 : left;
+            if (left - part > 0 && left - part < 3) part -= 3;
+            data[size] = (uint8_t)(part + 125);
+            data[size + 1] = 1;
+            left -= part;
+        }
+        assert(images_take(data, size) == 1 && is_loaded(image));
+    }
+    return n;
+}
+
+static void test_culling(void) {
+    images_clear();
+    free_ram = 4096 + 2 * 16800 + 100; /* Two of the largest images. */
+    for (int i = 0; i < 6; i++) {
+        assert(images_add(280, 120) == i);
+        images_set_line(i, i * 20); /* 220 pixels apart, starting at 8. */
+    }
+    assert(load_wanted(0) == 2 && is_loaded(0) && is_loaded(1) && loaded_vars() == 2 && images_want(0, &redraw) == -1);
+    assert(images_is_visible(0) && !images_is_visible(1));
+    assert(load_wanted(440) > 0 && is_loaded(2) && !is_loaded(0) && !is_loaded(5) && loaded_vars() == 2);
+    assert(load_wanted(1000) > 0 && is_loaded(5) && !is_loaded(2) && loaded_vars() == 2);
+    assert(load_wanted(0) == 2 && is_loaded(0) && is_loaded(1));
+
+    /* Two images are visible, with memory for one: the one that is less hidden is loaded. */
+    images_clear();
+    free_ram = 4096 + 16800;
+    for (int i = 0; i < 3; i++) images_add(280, 120), images_set_line(i, i * 12);
+    assert(load_wanted(0) == 1 && is_loaded(0) && !is_loaded(1) && images_is_visible(1));
+    redraw = false;
+    assert(load_wanted(20) == 0 && load_wanted(70) == 1 && !is_loaded(0) && is_loaded(1) && images_is_visible(0) && redraw);
+    redraw = false;
+    assert(load_wanted(30) == 1 && is_loaded(0) && load_wanted(140) == 1 && is_loaded(1) && load_wanted(1000) == 0);
+
+    /* All positions, both ways: no picture is missing on the screen if the memory is enough for all there. */
+    free_ram = 4096 + 3 * 16800;
+    images_clear();
+    for (int i = 0; i < MAX_IMAGES; i++) images_add(280, 120), images_set_line(i, i * 12);
+    for (int y = 0; y < 2 * MAX_IMAGES * 132; y += 7) {
+        int scroll_y = y < MAX_IMAGES * 132 ? y : 2 * MAX_IMAGES * 132 - y;
+        load_wanted(scroll_y);
+        for (int i = 0; i < MAX_IMAGES; i++) assert(is_loaded(i) || !images_is_visible(i));
+        assert(images_room() >= 0 && loaded_vars() <= 3);
+    }
+    assert(images_delete() && !images_delete() && loaded_vars() == 0);
+
+    /* Many small ones: only 13 have colors. */
+    free_ram = 150000;
+    images_clear();
+    for (int i = 0; i < MAX_IMAGES; i++) images_add(280, 120), images_set_line(i, 0);
+    free_ram = 1000000;
+    assert(load_wanted(0) == 13 && loaded_vars() == 13);
+    images_clear();
+    assert(loaded_vars() == 0);
+    free_ram = 150000;
+}
+
+#define FIRST_LEN 38 /* image_data has two images. */
+
+static const char *image_answer(int image) {
+    static char answers[2][200];
+    const size_t size = image ? sizeof(image_data) - 1 - FIRST_LEN : FIRST_LEN;
+    int head = sprintf(answers[image], "HTTP/1.0 200 OK\r\nContent-Length: %d\r\n\r\n", (int)size);
+    memcpy(answers[image] + head, (const char *)image_data + (image ? FIRST_LEN : 0), size);
+    sites[1 + image].start = image ? "- 10.84.0.1 GET netce:images/1 " : "- 10.84.0.1 GET netce:images/0 ";
+    sites[1 + image].len = (size_t)head + size;
+    return sites[1 + image].answer = answers[image];
+}
+
 static void test_images(void) {
     static const uint8_t *data = (const uint8_t *)image_data;
     const size_t size = sizeof(image_data) - 1;
     static uint8_t bad[40];
     images_clear();
     assert(images_room() == 48000 && images_add(3, 2) == -1 && images_add(282, 2) == -1 && images_add(2, 121) == -1);
-    assert(!images_begin()); /* No images. */
-    assert(images_add(4, 3) == 0 && images_add(2, 2) == 1 && images_begin());
-    for (size_t i = 0; i < size; i++) assert(images_take(data + i, 1) == (i + 1 == size ? 2 : i >= 37));
-    assert(memcmp(image_var, "\x12\x34\x12\x34\x12\x34\x56\x56", 8) == 0);
+    assert(images_want(0, &redraw) == -1); /* No images. */
+    assert(images_add(4, 3) == 0 && images_add(2, 2) == 1);
+    images_set_line(0, 0), images_set_line(1, 1);
+    assert(images_want(0, &redraw) == 0 && images_begin(0));
+    for (size_t i = 0; i < FIRST_LEN; i++) assert(images_take(data + i, 1) == (i + 1 == FIRST_LEN));
+    assert(images_want(0, &redraw) == 1 && images_begin(1) && !is_loaded(1) && images_take(data + FIRST_LEN, size - FIRST_LEN) == 1);
+    assert(memcmp(image_vars[0], "\x12\x34\x12\x34\x12\x34", 6) == 0 && memcmp(image_vars[1], "\x56\x56", 2) == 0);
     assert(memcmp(&gfx_palette[48], COLORS, 32) == 0 && memcmp(&gfx_palette[64], COLORS, 32) == 0);
-    assert(images_take(data, size) == 2); /* More data than needed is ignored. */
+    assert(images_want(0, &redraw) == -1 && images_take(data, 1) == -1); /* Nothing is arriving. */
 
+    boxes = 0;
     memset(gfx_vbuffer, 0, sizeof(gfx_vbuffer));
     images_draw(0, 10, 19, 20, 21); /* Only the middle row is visible. */
     assert(memcmp(&gfx_vbuffer[20][9], "\0\x31\x32\x33\x34", 6) == 0 && !gfx_vbuffer[19][10] && !gfx_vbuffer[21][10]);
@@ -599,62 +712,71 @@ static void test_images(void) {
     for (int i = 0; i < 16; i++) images_fade(0x9234);
     for (int i = 48; i < 80; i++) assert(gfx_palette[i] == 0x9234);
 
-    /* Bad data: too long, and a repeat from before the start. */
-    assert(images_begin() && images_take(data, 5) == 0);
+    /* Bad data: too long, and a repeat from before the start. A failed image is not wanted again. */
+    images_delete();
+    assert(images_want(0, &redraw) == 0 && images_begin(0) && images_take(data, 5) == 0);
     images_draw(0, 10, 19, 20, 21);
     assert(boxes == 1);
+    images_stop(false);
+    assert(loaded_vars() == 0 && images_want(0, &redraw) == 0);
     memcpy(bad, COLORS, 32);
     bad[32] = 6;
-    assert(images_begin() && images_take(bad, 33) == -1);
+    assert(images_begin(0) && images_take(bad, 33) == -1);
+    images_stop(false);
     memcpy(bad + 32, "\x00\x12\x80\x02\x00", 5);
-    assert(images_begin() && images_take(bad, 37) == -1);
+    assert(images_begin(0) && images_take(bad, 37) == -1);
+    images_stop(true);
+    assert(images_want(0, &redraw) == 1 && loaded_vars() == 0);
 
     free_ram = 4100;
-    assert(images_room() == 12 && !images_begin()); /* The old images make room for new ones. */
-    images_clear();
-    assert(images_room() == 4 && !image_var);
+    assert(images_room() == 4);
     free_ram = 1000;
-    assert(images_room() == 0);
+    assert(images_room() == 0 && images_want(1, &redraw) == -1);
     free_ram = 150000;
+    images_clear();
     for (int i = 0; i < MAX_IMAGES; i++) assert(images_add(2, 2) == i);
     assert(images_add(2, 2) == -1);
     images_clear();
 
     /* Through the helper: the text first, then the images. */
-    static char answer[300] = "HTTP/1.1 200 OK\r\nContent-Length: 74\r\n\r\n";
-    size_t head = strlen(answer);
-    memcpy(answer + head, image_data, size);
-    char length[8];
-    sprintf(length, "%d", (int)size);
-    memcpy(strstr(answer, "74"), length, 2);
     memset(sites, 0, sizeof(sites));
     sites[0].start = "- 10.84.0.1 GET http://a.com/pic ";
     sites[0].answer = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\nOne<netceimg w=4 h=23>two<netceimg w=2 h=2><p>x";
-    sites[1].start = "- 10.84.0.1 GET netce:images ";
-    sites[1].answer = answer;
-    sites[1].len = head + size;
+    image_answer(0), image_answer(1);
     helper_runs = on_bridge = true;
     piece = 7;
     browser_navigate(&state, "a.com/pic");
     run(400);
-    assert(!web_loading() && !web_error() && images_count() == 2 && strstr(last_request, "netce:images"));
+    assert(!web_loading() && !web_error() && images_count() == 2 && strstr(last_request, "netce:images/1"));
     assert(images_line(0) == 1 && strstr(page_line(4), "two") && images_line(1) == 5 && strstr(page_line(6), "x"));
-    assert(!socket_open); /* It gave up, because the first image is larger than the data. */
+    assert(!is_loaded(0) && is_loaded(1)); /* The first one is larger than its data. */
 
     sites[0].answer = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<netceimg w=4 h=3><netceimg w=2 h=2>x";
     web_reload(&state);
+    int tries = helper_tries;
     run(400);
-    boxes = 0;
-    images_draw(1, 0, 0, 0, 240);
-    assert(boxes == 0 && gfx_vbuffer[1][1] == 0x46 && !socket_open);
-    assert(strstr(last_request, "netce:images"));
+    assert(is_loaded(0) && is_loaded(1) && socket_open && helper_tries == tries + 2); /* One connection for all images. */
+    the_socket.status = LWIP_STATUS_CLOSED;
+    run(1);
+    assert(!socket_open && is_loaded(0));
+    images_delete();
+    run(100);
+    assert(is_loaded(0) && is_loaded(1) && helper_tries == tries + 3);
+
+    /* An image that the helper does not have. */
+    sites[1].answer = "HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n";
+    sites[1].len = 0;
+    images_delete();
+    run(100);
+    assert(!is_loaded(0) && is_loaded(1) && images_want(0, &redraw) == -1);
+    image_answer(0);
 
     /* Too little memory: the page says so once, and has no images. */
     images_clear();
     free_ram = 4000;
     web_reload(&state);
     run(400);
-    assert(images_count() == 2 && strstr(last_request, "GET http") && strcmp(state.status_msg, "Too little RAM for images") == 0);
+    assert(images_count() == 2 && strcmp(state.status_msg, "Too little RAM for images") == 0);
     free_ram = 150000;
 
     /* A link starts below its image. */
@@ -667,9 +789,9 @@ static void test_images(void) {
     web_reload(&state);
     while (!strstr(last_request, "netce:images")) web_update(&state), state.needs_redraw = false;
     browser_navigate(&state, "a.com/pic");
-    assert(images_count() == 0 && !image_var);
+    assert(images_count() == 0 && loaded_vars() == 0);
     run(400);
-    assert(images_count() == 2 && !socket_open);
+    assert(images_count() == 2 && is_loaded(0) && is_loaded(1));
     web_reload(&state);
     assert(strcmp(web_error() ? web_error() : "", "") == 0);
     run(2);
@@ -807,6 +929,7 @@ int main(void) {
     test_load();
     test_helper();
     test_errors();
+    test_culling();
     test_images();
     test_forms();
     test_not_installed();

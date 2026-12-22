@@ -1,12 +1,14 @@
 // Runs in the page. Returns what is visible as plain HTML with only the tags that NetCE knows. It also
-// covers the page with a sheet of its images, in the size NetCE shows them, for a screenshot. ROOM is what they may take
-// in NetCE's memory, at half a byte per pixel. Fields and buttons are numbered from FIRST. netce, which stays behind
+// covers the page with a sheet of its images, in the size NetCE shows them, for screenshots. ROOM is NetCE's memory for
+// them, at half a byte per pixel. It loads only those near its screen, so each one may take all of it. Fields and buttons are numbered from FIRST. netce, which stays behind
 // for chrome.py, finds them again. The page can't see it, because this runs in a world of its own.
 (() => {
-  const MAX_IMAGES = 13, MAX_W = 280, MAX_H = 120, MAX_PIXELS = 16000, COLUMNS = 3; // As in images.h.
+  const MAX_IMAGES = 40, MAX_W = 280, MAX_H = 120; // As in images.h.
+  const room = ROOM, MIN_ROOM = 2048, MAX_PIXELS = Math.min(16000, room * 2), COLUMNS = 3, ROWS = Math.max(1, Math.floor(innerHeight / (MAX_H + 4)));
   const MAX_LABEL = 60, MAX_VALUE = 200, MAX_OPTIONS = 60, MAX_FIELDS = 40, MAX_BUTTONS = 40, MAX_SAME = 3;
+  const MAX_ALT = 40; // Longer texts only describe what the image shows.
   const images = [], controls = new Map(), same = new Map(), groups = [];
-  let room = ROOM, number = FIRST, fields = 0, buttons = 0, muted = false, host, sheetReady = false;
+  let number = FIRST, fields = 0, buttons = 0, muted = false, host, sheet, sheetReady = false;
   const MAX_USED = 10240 + 300; // The memory for a page in page.c, and a little more.
   let used = 0; // At least this much of it.
   const done = new Set(), menus = []; // What is shown already, and what waits until the article has ended.
@@ -172,6 +174,7 @@
   globalThis.netce = {
     ready: () => sheetReady,
     uncover: () => host?.remove(),
+    turn: page => { sheet.style.top = `${-page * ROWS * (MAX_H + 4)}px`; },
 
     // Returns what is wrong with a request, before anything is changed.
     problem(changes, go) {
@@ -216,16 +219,15 @@
 
   function addImage(node, style) {
     const box = node.getBoundingClientRect(), src = node.currentSrc || node.src;
-    if (!src || node.complete && !node.naturalWidth || box.width < 40 || box.height < 24 || images.length === MAX_IMAGES) return "";
+    if (!src || node.complete && !node.naturalWidth || box.width < 40 || box.height < 24 || room < MIN_ROOM || images.length === MAX_IMAGES) return "";
     const scale = Math.min(1, MAX_W / box.width, MAX_H / box.height, Math.sqrt(MAX_PIXELS / (box.width * box.height)));
     const w = Math.max(8, Math.floor(box.width * scale / 2) * 2), h = Math.max(8, Math.floor(box.height * scale));
     if (w / 2 * h > room) return "";
-    room -= w / 2 * h;
     images.push({ src, w, h, fit: style.objectFit });
     return `<netceimg w=${w} h=${h}>`;
   }
 
-  // An image that does not load stays empty, because NetCE has already left room for it.
+  // Has several pages if not all images fit in the window. An image that does not load stays empty, because NetCE has already left room for it.
   function showSheet() {
     const colors = [document.body, document.documentElement].filter(Boolean)
       .map(element => getComputedStyle(element).backgroundColor).filter(color => !/, 0\)$/.test(color));
@@ -233,7 +235,9 @@
     host.style.cssText = `all: initial; position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 2147483647;
       background: ${colors[0] || "white"}`;
     host.popover = "manual"; // Above everything else.
-    const sheet = host.attachShadow({ mode: "closed" }); // Out of reach of the page's styles.
+    sheet = document.createElement("div");
+    sheet.style.cssText = "position: absolute; left: 0; top: 0";
+    host.attachShadow({ mode: "closed" }).append(sheet); // Out of reach of the page's styles.
     const loads = images.map((image, i) => {
       image.x = i % COLUMNS * (MAX_W + 8);
       image.y = Math.floor(i / COLUMNS) * (MAX_H + 4);
@@ -344,7 +348,7 @@
       if (muted) return "";
       const place = style.visibility === "visible" ? addImage(node, style) : "";
       // Shown only as the text of a link without other text.
-      const alt = node.closest("a[href]") && (node.alt.trim() || (place && "Image"));
+      const text = node.alt.trim(), alt = node.closest("a[href]") && (place && (!text || text.length > MAX_ALT) ? "Image" : text);
       return place + (alt ? `<img alt="${escape(alt)}">` : "");
     }
 
@@ -368,7 +372,8 @@
     if (KEEP.has(tag)) return `<${tag}>${inner}</${tag}>`;
     if (style.display.startsWith("inline")) return style.display === "inline" ? inner : ` ${inner} `;
     if (style.display === "contents") return inner;
-    if (isRow(parentStyle)) return ` ${inner} `;
+    // Such short labels are placed next to each other, as in a time scale.
+    if (isRow(parentStyle) || style.position === "absolute" && !/<netce/.test(inner) && textOf(inner).length < 20) return ` ${inner} `;
     return tag === "LI" ? `<li>${inner}</li>` : `<div>${inner}</div>`;
   }
 
@@ -394,6 +399,9 @@
     url: location.href,
     next: number,
     html: `<title>${escape(document.title)}</title>${html}`,
-    images: images.map(({ x, y, w, h }) => ({ x, y, w, h })),
+    images: images.map(({ x, y, w, h }, i) => {
+      const page = Math.floor(i / COLUMNS / ROWS);
+      return { page, x, y: y - page * ROWS * (MAX_H + 4), w, h };
+    }),
   };
 })()

@@ -1,6 +1,6 @@
 """Turns pictures into what NetCE can show: 16 colors each, two pixels per byte, compressed.
 
-For each image: 16 colors of 2 bytes, then packets until width / 2 * height bytes are complete. A first byte n
+An image is 16 colors of 2 bytes, then packets until width / 2 * height bytes are complete. A first byte n
 below 128 is followed by n + 1 bytes to copy. Otherwise n - 125 bytes repeat earlier ones of the same image, and
 2 bytes say how far back.
 """
@@ -65,7 +65,8 @@ def encode(picture):
     return colors + compress(bytes((pixels[i] & 15) << 4 | pixels[i + 1] & 15 for i in range(0, len(pixels), 2)))
 
 
-def encode_sheet(png, boxes):
-    """boxes are the places of the images in the picture. Their widths are even."""
-    sheet = Image.open(io.BytesIO(png)).convert("RGB")
-    return b"".join(encode(sheet.crop((b["x"], b["y"], b["x"] + b["w"], b["y"] + b["h"]))) for b in boxes)
+def encode_sheets(sheets, boxes):
+    """Returns the data of one image after the other. boxes are their places in the pictures. Their widths are even."""
+    sheets = [Image.open(io.BytesIO(png)).convert("RGB") for png in sheets]
+    for b in boxes:
+        yield encode(sheets[b["page"]].crop((b["x"], b["y"], b["x"] + b["w"], b["y"] + b["h"])))

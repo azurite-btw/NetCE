@@ -155,8 +155,8 @@ class Chrome:
     def load(self, url, room=0):
         """Returns the final address, the status, the content type, the visible page as HTML, and a function.
 
-        The function returns the images, and must run before the next load() or act(). It is None without images.
-        room is how many bytes NetCE has for images. 0 leaves them out. The page stays open for act().
+        The function gives one image after the other, and must end before the next load() or act(). It is None without
+        images. room is how many bytes NetCE has for images. Below 2048, they are left out. The page stays open for act().
         """
         self.session = None
         self.close_tabs(self.tabs() - self.blank)
@@ -286,16 +286,23 @@ class Chrome:
             lambda: self.take_images(page["images"])) or None
 
     def take_images(self, boxes):
+        sheets = []
         try:
             end = time.monotonic() + IMAGE_TIME
             while not self.netce("ready") and time.monotonic() < end and not self.interrupted:
                 time.sleep(0.05)
-            if self.interrupted:
-                return b""
-            sheet = self.call("Page.captureScreenshot", self.session, format="png")
+            for page in range(boxes[-1]["page"] + 1):
+                if self.interrupted:
+                    return
+                self.netce("turn", page)
+                answer = self.call("Page.captureScreenshot", self.session, format="png")
+                sheets.append(base64.b64decode(answer["data"]))
         finally:
             try:
                 self.netce("uncover")  # It would catch all clicks.
             except PageError:  # The page has just moved. The next input gets Gone.
                 pass
-        return images.encode_sheet(base64.b64decode(sheet["data"]), boxes)
+        for data in images.encode_sheets(sheets, boxes):
+            if self.interrupted:
+                return
+            yield data

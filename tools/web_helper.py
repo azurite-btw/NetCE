@@ -27,7 +27,7 @@ MAX_BODY = 4 << 20
 CONNECT_TIMEOUT = 5  # Seconds. NetCE gives up after 30 without an answer, and Chrome may have used 15.
 LOAD_TIME = 8
 MAX_URL = 127  # In NetCE.
-IMAGES = "netce:images"  # NetCE asks for this after a page.
+IMAGES = "netce:images/"  # NetCE asks for these after a page, with the number of an image.
 ACT = "netce:act"  # NetCE sends input for the last page here.
 MAX_INPUT = 4096
 REFUSED = (403, 429, 503)  # Typical answers to automated browsers.
@@ -98,7 +98,7 @@ class Pages:
         self.program = program  # None to do without Chrome.
         self.browser = None
         self.moved = None  # A loaded page and its new address, which NetCE will ask for next.
-        self.images = b""  # Of the last page. NetCE asks for them after the text.
+        self.images = []  # Of the last page, as far as they are ready. NetCE asks for them after the text.
         self.worker = None  # Makes them while NetCE already gets the text.
         self.lock = threading.Lock()
         if program:
@@ -129,14 +129,15 @@ class Pages:
     def forget_page(self):
         """Call this before using the browser."""
         self.finish_images()
-        self.moved, self.images = None, b""
+        self.moved, self.images = None, []
         if self.browser:
             self.browser.interrupted = False
 
     def start_images(self, take):
         def work():
             try:
-                self.images = take()
+                for data in take():
+                    self.images.append(data)
             except (chrome.PageError, chrome.ChromeError, OSError) as error:  # If Chrome stopped, the next page notices.
                 print(f"No images: {error}", flush=True)
 
@@ -146,9 +147,8 @@ class Pages:
 
     def get(self, url, user_agent, room=0):
         """Returns who loaded the page, the status, the headers and the body. room is for images, in bytes."""
-        if url == IMAGES:
-            self.finish_images()
-            return "helper", 200, {"Content-Type": "application/octet-stream"}, self.images
+        if url.startswith(IMAGES):
+            return self.get_image(url[len(IMAGES):])
         parts = urlsplit(url)
         if parts.scheme not in ("http", "https") or not parts.hostname:
             return "helper", 400, {"Content-Type": "text/plain"}, b"This is not a web address."
@@ -160,6 +160,13 @@ class Pages:
         with self.lock:
             self.forget_page()
             return self.browse(url, room) or ("helper", *fetch_or_explain(url, user_agent))
+
+    def get_image(self, number):
+        number = int(number) if re.fullmatch("[0-9]{1,3}", number) else 999
+        while self.worker and self.worker.is_alive() and len(self.images) <= number:
+            time.sleep(0.02)
+        found = self.images[number:number + 1]
+        return "helper", 200 if found else 404, {"Content-Type": "application/octet-stream"}, b"".join(found)
 
     def act(self, changes, go, room=0):
         """The same as get() for input on the last page."""
@@ -253,8 +260,11 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             self.wfile.flush()
-            while self.connection.recv(1024):  # Until NetCE has everything and hangs up.
-                pass
+            if self.path.startswith(IMAGES):
+                self.close_connection = False  # NetCE asks for the next image on the same connection.
+            else:
+                while self.connection.recv(1024):  # Until NetCE has everything and hangs up.
+                    pass
         except OSError:
             pass  # NetCE always ends connections this way, also when its page is full.
         print(f"{status} {self.path}: {loader} took {loaded - start:.1f} s, "

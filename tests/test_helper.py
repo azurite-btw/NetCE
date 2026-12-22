@@ -4,6 +4,7 @@ import http.client
 import os
 import re
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -60,13 +61,13 @@ class FakeChrome:
             raise chrome.ChromeError("test")
         if "pdf" in url:
             return url, 200, "application/pdf", "", None
-        return url.replace("old", "new"), 200, "text/html", "page", lambda: time.sleep(0.2) or f"{url[-3:]} {room}".encode()
+        return url.replace("old", "new"), 200, "text/html", "page", lambda: (time.sleep(0.2) or f"{url[-3:]} {room} {n}".encode() for n in range(2))
 
     def act(self, changes, go, room):
         errors = {1: chrome.Gone, 2: ValueError, 3: chrome.PageError, 4: chrome.ChromeError}
         if go in errors:
             raise errors[go]("test")
-        return "https://a.com/" + "x" * go + "#y", 200, "text/html", repr(changes), lambda: f"{room}".encode()
+        return "https://a.com/" + "x" * go + "#y", 200, "text/html", repr(changes), lambda: iter([f"{room}".encode()])
 
     def close(self):
         pass
@@ -84,11 +85,20 @@ assert ask(server, "https://a.com/new") == (200, None, b"page") and FakeChrome.l
 assert ask(server, "https://a.com/new") == (200, None, b"page") and FakeChrome.loads == 2
 assert ask(server, "https://a.com/old", "99") == (302, "https://a.com/new", b"")
 assert ask(server, "https://a.com/new", "99")[2] == b"page"
-assert ask(server, helper.IMAGES) == (200, None, b"old 99" if images.Image else b"old 0")
-assert ask(server, "https://a.com/new", "x")[2] == b"page" and ask(server, helper.IMAGES)[2] == b"new 0"
+assert ask(server, helper.IMAGES + "1") == (200, None, b"old 99 1" if images.Image else b"old 0 1")
+assert ask(server, "https://a.com/new", "x")[2] == b"page" and ask(server, helper.IMAGES + "0")[2] == b"new 0 0"
 assert helper.parse_input(b"3=a+%26%C3%A9%0Ab&4=&go=12") == ([(3, "a &\u00e9\nb"), (4, "")], 12)
 assert post(server, "3=new+text&go=5", room="99") == (200, "https://a.com/xxxxx", b"[(3, 'new text')]")
-assert ask(server, helper.IMAGES)[2] == (b"99" if images.Image else b"0")
+assert ask(server, helper.IMAGES + "0")[2] == (b"99" if images.Image else b"0")
+for number in ("1", "", "x", "-1", "0/", "9999"):
+    assert ask(server, helper.IMAGES + number)[0::2] == (404, b""), number
+with socket.create_connection(("127.0.0.1", server.server_port), timeout=5) as connection:  # Two on one connection.
+    for _ in range(2):
+        connection.sendall(b"GET netce:images/0 HTTP/1.1\r\nHost: netce\r\n\r\n")
+        answer = b""
+        while not re.search(rb"\r\n\r\n.", answer):
+            answer += connection.recv(1000)
+        assert b" 200 " in answer and b"Content-Length: " in answer
 assert post(server, "go=200")[:2] == (200, None)  # Too long for NetCE.
 for bad in ("", "3=a", "go=5&3=a", "go=x", "go=-1", "x=1&go=5", "3&go=5", "3=%FF&go=5", "3=\u00e9&go=5".encode(),
             "go=5&go=5", "go=123456", "1=a&" * 60 + "go=5", "3=" + "a" * 5000 + "&go=5"):
@@ -101,7 +111,7 @@ pages.browser = FakeChrome()
 assert ask(server, "https://a.com/pdf") == (200, None, b"")
 for name in ("refused", "broken", "crash"):
     assert ask(server, "https://a.com/" + name)[2] == b"plain"
-assert ask(server, helper.IMAGES)[2] == b""
+assert ask(server, helper.IMAGES + "0")[2] == b""
 assert pages.browser is None  # It is started again for the next page.
 try:
     ask(start("127.0.0.2", pages), "https://a.com/")
@@ -198,6 +208,9 @@ src=/missing width=60 height=60>b"""
 # An image that takes long must not delay the text, and neither must a clock.
 SLOW_SITE = b"<p id=clock></p>" + b"text " * 400 + b"""<img src=/hang width=90 height=90><script>
 setInterval(() => { clock.textContent = "1".repeat(Date.now() / 100 % 10) }, 100)</script>"""
+# 45 images of different colors.
+MANY_SITE = "".join(f"""<img width=100 height=100 src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'>
+<rect width='100' height='100' fill='rgb({n * 6 % 256},0,{(255 - n * 6) % 256})'/></svg>">""" for n in range(45))
 LINKS = b"""<a href="#here">here</a> <a href=/b><img alt=Pic></a><a href=/c#d>c</a> <a href=mailto:x>mail</a> <img alt=no>
 <a href="http://other.org//x">o</a>""" + b"<p>word word" * 9000
 FORM_SITE = """<!DOCTYPE html><title>Form</title><form action=/result>
@@ -222,10 +235,10 @@ STRUCTURE_SITE = f"""<!DOCTYPE html><title>T</title><header>Site <nav><a href=/m
 <h1>Head</h1><p>{"word " * 50}</p><table><caption>Cap</caption><tr><th>Name<th>Year<tr><td rowspan=2>A &amp; B<td><p>2004</p>
 <tr><td><a href=/x>2005</a><tr><td colspan=2>Both</table>
 <table><tr>{"".join(f"<th>Column {i}" for i in range(7))}<tr>{"".join(f"<td>value {i}" for i in range(7))}</table>
-<table><tr><td><h2>Layout</h2><td>right</table></main><footer>End</footer>"""
+<table><tr><td><h2>Layout</h2><td>right</table><div><div style="position: absolute">Jan</div><div style="position: absolute; left: 50px">Feb</div></div></main><footer>End</footer>"""
 STRUCTURE = ("<TABLE><CAPTION>Cap</CAPTION><TR><NETCEHEAD><TD>Name</TD><TD x=40>Year</TD></TR><TR><TD>A &amp; B</TD><TD x=40>2004</TD></TR>"
              '<TR><TD x=40><a href="/x">2005</a></TD></TR><TR>Both</TR></TABLE>', "<TR><NETCEHEAD>value 0</TR><DD>Column 1: value 1</DD>",
-             "<TD><H2>Layout</H2></TD><TD>right</TD>")
+             "<TD><H2>Layout</H2></TD><TD>right</TD>", "<div> Jan  Feb </div>")
 # The answer starts late and has a pause, both longer than QUIET_TIME.
 CHAT_SITE = """<!DOCTYPE html><title>Chat</title><div id=log>Hello</div><form onsubmit="return false">
 <div id=box contenteditable data-placeholder="Ask anything" style="min-height: 20px"></div><button id=send disabled>Send</button></form>
@@ -258,7 +271,7 @@ class Site(BaseHTTPRequestHandler):
             self.send_header("Content-Type", {"/red": "image/png", "/file": "application/zip"}.get(self.path, "text/html"))
         self.end_headers()
         self.wfile.write({"/red": RED, "/images": IMAGE_SITE, "/slowpage": SLOW_SITE, "/links": LINKS, "/form": FORM_SITE.encode(), "/chat": CHAT_SITE.encode(),
-            "/structure": STRUCTURE_SITE.encode()}.get(
+            "/structure": STRUCTURE_SITE.encode(), "/many": MANY_SITE.encode()}.get(
             self.path, self.path.encode() if self.path.startswith("/result") else SITE))
 
     def log_message(self, *args):
@@ -319,7 +332,7 @@ def check_input(browser, base):
     assert act({}, "Slow")[0] == base + "slow" and "late" in html
     html = browser.load(base + "form")[3]
     address, _, _, _, take = act({}, "Window", 9000)
-    assert address == base + "images" and bool(take())
+    assert address == base + "images" and len(list(take())) == 2
     assert len(browser.tabs() - browser.blank) == 1
 
     html = browser.load(base + "chat")[3]
@@ -327,7 +340,7 @@ def check_input(browser, base):
     assert "You: again Bot: one two three" in act({"Ask anything": "again"}, "Ask anything")[3], html
     # The cover for images must be gone, or this click would not be a real one.
     take = browser.load(base + "images", 9000)[4]
-    assert take()
+    assert list(take())
     assert browser.evaluate("document.elementFromPoint(100, 50).tagName") == "IMG"
 
 
@@ -343,9 +356,15 @@ if program := chrome.find():
         if images.Image:
             html, take = browser.load(base + "images", 9000)[3:]
             assert re.findall("<netceimg.*?>", html) == ["<netceimg w=280 h=50>", "<netceimg w=100 h=30>"], html
-            for colors, pixels in decode(take(), [140 * 50, 50 * 30]):
+            for colors, pixels in decode(b"".join(take()), [140 * 50, 50 * 30]):
                 assert {colors[n * 2:n * 2 + 2] for byte in pixels for n in (byte >> 4, byte & 15)} == {b"\0\x7c"}
             assert "netceimg" not in browser.load(base + "images", 0)[3]
+            # They don't fit in one window, and are smaller than usual to fit in NetCE's memory.
+            html, take = browser.load(base + "many", 3000)[3:]
+            assert html.count("<netceimg w=76 h=77>") == 40, html
+            for n, (colors, pixels) in enumerate(decode(b"".join(take()), [38 * 77] * 40)):
+                first = pixels[len(pixels) // 2] >> 4
+                assert colors[first * 2:first * 2 + 2] == images.color(n * 6, 0, 255 - n * 6).to_bytes(2, "little"), n
         assert browser.load(base + "missing")[1] == 404
         check_input(browser, base)
         html = browser.load(base + "structure")[3]
@@ -357,7 +376,7 @@ if program := chrome.find():
         assert "text" in html and time.monotonic() - begin < 4
         threading.Timer(0.3, setattr, (browser, "interrupted", True)).start()
         begin = time.monotonic()
-        assert take() == b"" and time.monotonic() - begin < 2  # Nobody waits for them any more.
+        assert list(take()) == [] and time.monotonic() - begin < 2  # Nobody waits for them any more.
         browser.interrupted = False
         html = browser.load(base + "links")[3]
         assert re.findall('href="(.*?)"', html) == ["/b", "/c", "http://other.org//x"] and "Pic" in html and "no" not in html
