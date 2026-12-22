@@ -50,7 +50,7 @@ For a Linux computer, install `pyusb` and, to run the scripts of pages, Google C
 python3 tools/web_helper.py
 ```
 
-It runs lwIP-CE's bridge and a helper that loads web pages. The bridge asks for your password to set up the network. It stops whenever NetCE closes, so the program starts it again and may ask again. Ctrl+C stops everything and undoes the changes. `--no-bridge` runs only the helper.
+It runs lwIP-CE's bridge and a helper that loads web pages. The bridge asks for your password to set up the network. It stops whenever NetCE closes. The program shows whether it sees the calculator, starts the bridge again when NetCE is back, and may ask again. Run it only once: a second one stops by itself. After its terminal was closed without Ctrl+C, the bridge's network settings stay until the computer restarts, and the next start uses them again. Ctrl+C stops everything and undoes the changes. `--no-bridge` runs only the helper.
 
 Then start NetCE and open an address. An address without `http://` or `https://` uses `http://`, and most sites redirect that to `https://`.
 

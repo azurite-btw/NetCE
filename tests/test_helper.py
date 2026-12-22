@@ -141,7 +141,8 @@ MAIN = """
 import sys; sys.path.insert(0, sys.argv[1])
 import web_helper as helper
 real, fake = helper.Bridge, [sys.executable, "-c", sys.argv[2], sys.argv[3]]
-helper.Bridge = lambda command: real(fake)
+helper.Bridge = lambda command, host_ip: real(fake, host_ip)
+helper.find_calculator = lambda: (helper.NETCE, None)
 helper.BRIDGE = helper.Path(sys.argv[1])
 sys.argv = ["x", "--no-chrome", "--host-ip", "127.0.0.1", "--port", sys.argv[4]]
 helper.main()
@@ -163,9 +164,59 @@ def check_bridge(port, stop):
 
 check_bridge(18084, lambda pid: os.killpg(pid, signal.SIGINT))  # As Ctrl+C does.
 check_bridge(18085, lambda pid: os.kill(pid, signal.SIGTERM))
-failing = helper.Bridge([sys.executable, "-c", "raise SystemExit(2)"])
-failing.thread.join(20)
-assert not failing.thread.is_alive()
+
+# How the calculator and the network of an earlier bridge are found. The files are like those of Linux.
+with tempfile.TemporaryDirectory() as folder:
+    real, helper.SYS = (helper.SYS, helper.find_calculator, helper.address_of), Path(folder)
+
+    def add(path, **files):
+        (helper.SYS / path).mkdir(parents=True, exist_ok=True)
+        for name, text in files.items():
+            (helper.SYS / path / name).write_text(text + "\n")
+
+    if sys.platform == "linux":
+        add("bus/usb/devices/usb3", idVendor="1d6b", idProduct="0002", busnum="3", devnum="1")
+        add("bus/usb/devices/3-1:1.0")
+        assert helper.find_calculator() == (None, None)
+        add("bus/usb/devices/3-1", idVendor="0451", idProduct="e008", busnum="3", devnum="50")
+        assert helper.find_calculator() == (helper.CALCULATOR, "/dev/bus/usb/003/050")
+        add("bus/usb/devices/3-2", idVendor="16c0", idProduct="05e1", busnum="3", devnum="51")
+        assert helper.find_calculator() == (helper.NETCE, "/dev/bus/usb/003/051")
+    helper.address_of = {"wlan0": "10.84.0.1", "lwipce0": "10.84.0.1", "tap1": "10.0.0.1"}.get
+    add("class/net/wlan0", carrier="1")
+    add("class/net/tap1", carrier="1", tun_flags="0x1802")
+    assert helper.find_interface("10.84.0.1") == (None, False)
+    add("class/net/lwipce0", carrier="0", tun_flags="0x1802")
+    assert helper.find_interface("10.84.0.1") == ("lwipce0", False)
+
+    # Nothing starts without NetCE. A bridge that fails three times waits for the next connection.
+    device = [helper.CALCULATOR, None]
+    helper.find_calculator = lambda: tuple(device)
+    record = Path(folder) / "record"
+    failing = helper.Bridge([sys.executable, "-c", "import sys; print(*sys.argv[2:], file=open(sys.argv[1], 'a')); sys.exit(2)",
+                             str(record)], "10.84.0.1")
+
+    def runs(seconds):
+        time.sleep(seconds)
+        return record.read_text().splitlines() if record.exists() else []
+
+    assert runs(1.5) == []
+    device[0] = helper.NETCE
+    assert runs(6) == ["--tap lwipce0"] * 3
+    add("class/net/lwipce0", carrier="1")  # Now another bridge runs.
+    device[0] = None
+    time.sleep(0.3)
+    device[0] = helper.NETCE
+    assert len(runs(2)) == 3
+    add("class/net/lwipce0", carrier="0")
+    assert len(runs(0.8)) == 4
+    failing.stop(False)
+    helper.SYS, helper.find_calculator, helper.address_of = real
+
+# A second helper would only get in the way.
+second = subprocess.run([sys.executable, helper.__file__, "--no-chrome", "--no-bridge", "--host-ip", "127.0.0.1", "--port",
+                         str(server.server_port)], capture_output=True, text=True, timeout=10)
+assert second.returncode == 1 and "already running" in second.stderr, second
 
 
 

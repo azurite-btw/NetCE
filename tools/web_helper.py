@@ -6,11 +6,15 @@ its scripts and sends back only the visible text and links, and then small copie
 program loads the page itself, without scripts. The bridge stops whenever NetCE closes, so it is started again.
 """
 import argparse
+import errno
 import http.client
+import os
 import re
+import shutil
 import signal
 import socket
 import ssl
+import struct
 import subprocess
 import sys
 import threading
@@ -30,6 +34,9 @@ MAX_URL = 127  # In NetCE.
 IMAGES = "netce:images/"  # NetCE asks for these after a page, with the number of an image.
 ACT = "netce:act"  # NetCE sends input for the last page here.
 MAX_INPUT = 4096
+SYS = Path("/sys")
+CALCULATOR = "0451:e008"  # While NetCE does not use the network.
+NETCE = "16c0:05e1"  # lwIP-CE on the calculator.
 REFUSED = (403, 429, 503)  # Typical answers to automated browsers.
 
 # NetCE ignores these, so they would only take time on the USB cable.
@@ -299,32 +306,100 @@ class Server(ThreadingHTTPServer):
         return client_address[0] == self.client  # Nobody else on the network may use this.
 
 
-class Bridge:
-    """Keeps the bridge running. It may ask for the user's password in this terminal."""
+def find_calculator():
+    """Returns its USB ID and device file, which changes with every connection, or two times None."""
+    if sys.platform != "linux":
+        return NETCE, None  # The bridge itself waits for it.
+    found = {}
+    for device in (SYS / "bus/usb/devices").glob("*"):
+        try:
+            kind = ":".join((device / name).read_text().strip() for name in ("idVendor", "idProduct"))
+            found[kind] = "/dev/bus/usb/{:03}/{:03}".format(
+                *(int((device / name).read_text()) for name in ("busnum", "devnum")))
+        except OSError:  # Not a device, or just unplugged.
+            pass
+    return next(((kind, found[kind]) for kind in (NETCE, CALCULATOR) if kind in found), (None, None))
 
-    def __init__(self, command):
+
+def address_of(interface):
+    import fcntl  # Not on Windows.
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            return socket.inet_ntoa(fcntl.ioctl(s, 0x8915, struct.pack("256s", interface.encode()))[20:24])
+        except OSError:
+            return None
+
+
+def find_interface(host_ip):
+    """Returns the name of a bridge's network interface, and whether a bridge is using it, or None and False.
+
+    One without a bridge is left behind when the terminal is closed. It would get in the way of a new one.
+    """
+    for interface in (SYS / "class/net").glob("*"):
+        try:
+            if (interface / "tun_flags").exists() and address_of(interface.name) == host_ip:
+                return interface.name, (interface / "carrier").read_text().strip() == "1"
+        except OSError:  # It is switched off, or just gone.
+            pass
+    return None, False
+
+
+class Bridge:
+    """Keeps the bridge running while NetCE is connected. It may ask for the user's password in this terminal."""
+
+    def __init__(self, command, host_ip):
         self.command = command
+        self.host_ip = host_ip
         self.process = None
         self.stopping = False
+        self.said = None
         self.lock = threading.Lock()
         self.thread = threading.Thread(target=self.run)
         self.thread.start()
 
+    def say(self, message):
+        if message != self.said:
+            print(message, flush=True)
+        self.said = message
+
+    def execute(self, command):
+        """Returns whether it ended well or ran for a while."""
+        with self.lock:
+            if self.stopping:
+                return True
+            self.process = subprocess.Popen(command)
+        start = time.monotonic()
+        return self.process.wait() == 0 or time.monotonic() - start >= 5
+
     def run(self):
-        failures = 0
-        while failures < 3:
-            with self.lock:
-                if self.stopping:
-                    return
-                self.process = subprocess.Popen(self.command)
-            start = time.monotonic()
-            self.process.wait()
-            failures = failures + 1 if time.monotonic() - start < 5 else 0
-            for _ in range(20):  # The calculator leaves the USB port for a moment.
-                if self.stopping:
-                    return
-                time.sleep(0.1)
-        print("The bridge does not start, so it was given up. Pages still load if you start it yourself.", flush=True)
+        failures, device, since, asked = 0, None, time.monotonic(), False
+        while not self.stopping:
+            time.sleep(0.1)
+            kind, now = find_calculator()
+            if (kind, now) != device:
+                failures, device, since, asked = 0, (kind, now), time.monotonic(), False
+            if time.monotonic() - since < 1:  # The calculator may connect several times in a row.
+                continue
+            interface, used = find_interface(self.host_ip)
+            if kind is None:
+                self.say("Waiting for the calculator. Connect its USB cable and open a website in NetCE.")
+            elif kind == CALCULATOR:
+                self.say("The calculator is connected. Open a website in NetCE.")
+            elif used:
+                self.say("Another bridge is already running, so it is used.")
+            elif failures == 3:
+                self.say("The bridge does not start. Reconnect the calculator to try again.")
+            elif now and not asked and os.geteuid() and shutil.which("sudo") and not (interface and os.access(now, os.W_OK)) and (
+                    subprocess.run(["sudo", "-n", "-v"], stderr=subprocess.DEVNULL).returncode):
+                # Before the bridge starts, because the calculator may connect again while it waits for the password.
+                self.say("NetCE is connected. Setting up the network needs your password.")
+                asked = self.execute(["sudo", "-v"])
+                failures += not asked
+            else:
+                self.say("NetCE is connected.")
+                failures = 0 if self.execute(self.command + (["--tap", interface] if interface else [])) else failures + 1
+                since = time.monotonic()
+                self.said = None
 
     def stop(self, interrupted):
         """Waits until the bridge has undone its network changes. Ctrl+C has already reached it."""
@@ -351,26 +426,31 @@ def main():
         sys.exit(f"{BRIDGE} is missing. Unpack lwip.zip first, or use --no-bridge.")
     signal.signal(signal.SIGTERM, terminate)
     bridge, interrupted = None, False
-    pages = Pages(None if args.no_chrome else chrome.find())
+    try:  # Before starting Chrome, because this fails if another helper is running.
+        server = Server((args.host_ip, args.port), args.client_ip, None)
+    except OSError as error:
+        if error.errno == errno.EADDRINUSE:
+            sys.exit("Another helper is already running. Use that one, or stop it first.")
+        sys.exit(f"Could not use {args.host_ip}:{args.port}: {error.strerror}. On macOS, start the bridge first.")
+    pages = None
     try:
-        server = Server((args.host_ip, args.port), args.client_ip, pages)
+        server.pages = pages = Pages(None if args.no_chrome else chrome.find())
         print(f"Ready to load pages for NetCE {'with' if pages.browser else 'without'} Chrome. Press Ctrl+C to stop.",
               flush=True)
         if not args.no_bridge:
-            bridge = Bridge([sys.executable, str(BRIDGE), "--quiet", "--host-ip", args.host_ip,
-                             "--client-ip", args.client_ip])
+            bridge = Bridge([sys.executable, str(BRIDGE), "--quiet", "--once", "--host-ip", args.host_ip,
+                             "--client-ip", args.client_ip], args.host_ip)
         if pages.browser and not images.Image:
             print("Pages will have no images, because Pillow (python-pillow) is not installed.", flush=True)
         server.serve_forever()
     except KeyboardInterrupt:
         interrupted = True
-    except OSError as error:
-        sys.exit(f"Could not use {args.host_ip}:{args.port}: {error.strerror}. On macOS, start the bridge first.")
     finally:
         signal.signal(signal.SIGINT, signal.SIG_IGN)  # A second Ctrl+C must not leave network changes behind.
         if bridge:
             bridge.stop(interrupted)
-        pages.close()
+        if pages:
+            pages.close()
 
 
 if __name__ == "__main__":
