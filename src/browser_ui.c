@@ -132,7 +132,7 @@ static void print_fit(const char *text, int x, int y, int max_w) {
 }
 
 /* Wraps the URL. The card has room for 6 lines; a full-length URL needs about that many. */
-static void draw_tab_card_url(const char *url, int x, int y, int w, uint8_t fg, uint8_t bg) {
+static void draw_tab_card_url(const char *url, int x, int y, int w) {
     char line[48];
     for (int row = 0; row < 6 && *url; row++, y += 9) {
         size_t n = 0;
@@ -144,7 +144,7 @@ static void draw_tab_card_url(const char *url, int x, int y, int w, uint8_t fg, 
             n++;
         }
         line[n] = '\0';
-        print_color(line, x, y, fg, bg);
+        print_color(line, x, y, COL_TEXT_SECONDARY, COL_BG_PRIMARY);
         url += n;
     }
 }
@@ -306,30 +306,28 @@ static void draw_navbar(const BrowserLayout *layout, const BrowserState *state) 
     char tabs_label[14];
     snprintf(tabs_label, sizeof(tabs_label), GLYPH_TABS " Tabs (%u)", (unsigned)state->tab_count);
 
-    /* Buttons that would do nothing are hidden. */
-    const char *labels[5] = { NULL, NULL, NULL, tabs_label, NULL };
-    if (in_tabs) {
-        if (state->tab_count > 0) {
-            labels[0] = GLYPH_CLOSE " Close";
-            labels[1] = GLYPH_TRASH " Clear";
-        }
-        labels[2] = GLYPH_HOME " Home";
-        if (state->tab_count < MAX_TABS) labels[4] = GLYPH_PLUS " New";
-    } else {
-        if (browser_can_go_back(state)) labels[0] = GLYPH_BACK " Back";
-        if (!state->home_active) {
-            labels[1] = GLYPH_RELOAD " Reload";
-            labels[2] = GLYPH_HOME " Home";
-        }
-        if (browser_can_go_forward(state)) labels[4] = "Forward " GLYPH_FORWARD;
-    }
+    const char *labels[5] = {
+        in_tabs ? GLYPH_CLOSE " Close" : GLYPH_BACK " Back",
+        in_tabs ? GLYPH_TRASH " Clear" : GLYPH_RELOAD " Reload",
+        GLYPH_HOME " Home",
+        tabs_label,
+        in_tabs ? GLYPH_PLUS " New" : "Forward " GLYPH_FORWARD
+    };
+    /* Buttons that would do nothing are greyed out. */
+    const bool enabled[5] = {
+        in_tabs ? state->tab_count > 0 : browser_can_go_back(state),
+        in_tabs ? state->tab_count > 0 : !state->home_active,
+        in_tabs || !state->home_active,
+        true,
+        in_tabs ? state->tab_count < MAX_TABS : browser_can_go_forward(state)
+    };
 
     for (int i = 0; i < 5; i++) {
-        if (!labels[i]) continue;
         const UIRect *slot = &layout->nav_slots[i];
         int label_w = (int)gfx_GetStringWidth(labels[i]) - 1;
+        uint8_t color = !enabled[i] ? COL_BORDER : (in_tabs && i == 3) ? COL_ACCENT : COL_ICON_DEFAULT;
         print_color(labels[i], slot->x + (slot->w - label_w) / 2, slot->y + (slot->h - 8) / 2,
-                    (in_tabs && i == 3) ? COL_ACCENT : COL_ICON_DEFAULT, COL_BG_CHROME);
+                    color, COL_BG_CHROME);
     }
 }
 
@@ -361,6 +359,7 @@ static void draw_tabs_overview(const BrowserLayout *layout, const BrowserState *
     int right_margin = gap_x;
     int card_w = (SCREEN_WIDTH - gap_x - gap_x - right_margin) / cols;
     int card_h = (vh - (gap_y * 3)) / 2;
+    const int header_h = 15;
 
     int total_rows = (limit + 1) / 2;
     int start_row = (int)state->tab_scroll_row;
@@ -379,22 +378,28 @@ static void draw_tabs_overview(const BrowserLayout *layout, const BrowserState *
             int cx = gap_x + col * (card_w + gap_x);
             bool is_selected = (i == (int)state->tab_selected);
 
-            uint8_t fill = is_selected ? COL_BG_ELEVATED : COL_BG_SECONDARY;
-            draw_surface(cx, cy, card_w, card_h, is_selected);
+            uint8_t border   = is_selected ? COL_ACCENT : COL_BORDER;
+            uint8_t hdr_fill = is_selected ? COL_ACCENT : COL_BG_SECONDARY;
+            uint8_t hdr_text = is_selected ? COL_BG_PRIMARY : COL_TEXT_PRIMARY;
+
+            /* A title strip on a page-colored card. The strip's rounded bottom is painted over. */
+            ui_draw_rounded_card(cx, cy, card_w, card_h, UI_CORNER_RADIUS, COL_BG_PRIMARY, border);
+            ui_draw_rounded_card(cx, cy, card_w, header_h + UI_CORNER_RADIUS, UI_CORNER_RADIUS, hdr_fill, border);
+            gfx_SetColor(COL_BG_PRIMARY);
+            gfx_FillRectangle(cx + 1, cy + header_h, card_w - 2, UI_CORNER_RADIUS);
+            gfx_SetColor(border);
+            gfx_HorizLine(cx + 1, cy + header_h - 1, card_w - 2);
 
             char num_buf[4];
             snprintf(num_buf, sizeof(num_buf), "%d", i + 1);
             int num_w = (int)gfx_GetStringWidth(num_buf);
 
-            int hdr_y = cy + 6;
-            print_color(page_glyph(state->tabs[i].url), cx + 8, hdr_y,
-                        is_selected ? COL_ACCENT : COL_TEXT_SECONDARY, fill);
-            gfx_SetTextFGColor(COL_TEXT_PRIMARY);
-            print_fit(state->tabs[i].title, cx + 20, hdr_y, card_w - 32 - num_w);
-            gfx_PrintStringXY(num_buf, cx + card_w - 7 - num_w, hdr_y);
+            int hdr_y = cy + (header_h - 7) / 2;
+            print_color(page_glyph(state->tabs[i].url), cx + 6, hdr_y, hdr_text, hdr_fill);
+            print_fit(state->tabs[i].title, cx + 17, hdr_y, card_w - 28 - num_w);
+            gfx_PrintStringXY(num_buf, cx + card_w - 5 - num_w, hdr_y);
 
-            draw_tab_card_url(state->tabs[i].url, cx + 8, cy + 20, card_w - 14,
-                              is_selected ? COL_TEXT_PRIMARY : COL_TEXT_SECONDARY, fill);
+            draw_tab_card_url(state->tabs[i].url, cx + 6, cy + header_h + 6, card_w - 11);
         }
     }
 

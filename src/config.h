@@ -34,7 +34,7 @@ enum {
     COL_BG_ELEVATED,    /* Selected item, messages */
     COL_TEXT_PRIMARY,
     COL_TEXT_SECONDARY,
-    COL_BORDER,         /* Outline of floating layers: menu and messages */
+    COL_BORDER,         /* Outlines of tab cards and floating layers; disabled buttons */
     COL_ACCENT,         /* Only for selected, focused or active things */
     COL_ICON_DEFAULT,
     COL_ICON_MUTED,

@@ -432,6 +432,10 @@ static void test_theme_contrast(void) {
             if (i < 3) ok &= check_contrast(t, COL_TEXT_SECONDARY, backgrounds[i], 4.5);
             if (i < 2) ok &= check_contrast(t, COL_ICON_MUTED, backgrounds[i], 3);
         }
+        ok &= check_contrast(t, COL_BG_PRIMARY, COL_ACCENT, 4.5); /* Title of the selected tab card. */
+        /* Disabled buttons: visible, but clearly weaker than enabled ones. */
+        ok &= check_contrast(t, COL_BORDER, COL_BG_CHROME, 2);
+        ok &= check_contrast(t, COL_BORDER, COL_TEXT_PRIMARY, 2);
         /* Neighboring areas must not blend together. */
         ok &= check_contrast(t, COL_BG_CHROME, COL_BG_PRIMARY, 1.07);
         ok &= check_contrast(t, COL_BG_CHROME, COL_BG_SECONDARY, 1.06);

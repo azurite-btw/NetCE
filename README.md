@@ -162,12 +162,12 @@ All text uses the font in `font.c`: 8 bytes per character, one per row, with the
 ### Visual design
 
 - Shades separate areas: `COL_BG_CHROME` for the header and bottom bar, `COL_BG_PRIMARY` for pages, `COL_BG_SECONDARY` for rows and cards.
-- Only floating layers (the menu, theme selector and messages) and the field being edited have an outline.
-- `draw_surface()` draws every row, card and menu item, with one selection style: a raised fill and an accent bar.
+- Only tab cards, floating layers (the menu, theme selector and messages) and the field being edited have an outline.
+- `draw_surface()` draws every row and menu item, with one selection style: a raised fill and an accent bar. Tab cards instead fill the selected card's title strip with the accent color.
 - `COL_ACCENT` marks only selected, focused or active things. The logo is the exception.
 - Text on the raised fill uses `COL_TEXT_PRIMARY`, because secondary text is too faint there.
 - Spacing follows a 4-pixel grid. List positions come from `LIST_TOP`, `ROW_H` and `ROW_PITCH` in `config.h`, which drawing and scrolling share.
-- Bottom bar buttons that would do nothing are hidden.
+- Bottom bar buttons that would do nothing are greyed out with `COL_BORDER`.
 
 ### Themes
 
