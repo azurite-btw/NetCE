@@ -167,7 +167,7 @@ There are two kinds of redraw, because a full page takes about 35 ms and most ke
 
 Animations never delay a key press, because each one advances a step per redraw or per main loop pass:
 
-- `themes_fade()` blends the palette when the theme changes and at startup. No drawing is needed.
+- `themes_fade()` blends the palette when the theme changes and at startup. No drawing is needed. It takes small steps at the start of a screen refresh, because the display shows large color changes as a diagonal line.
 - `draw_dropdown()` unrolls the menu and theme selector.
 - `draw_loading_line()` sweeps under the header when a page opens. It is only for looks: pages appear at once.
 

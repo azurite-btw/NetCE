@@ -1,6 +1,7 @@
 #include "themes.h"
 #include "config.h"
 #include <graphx.h>
+#include <sys/lcd.h>
 
 /* Rounds to the display's 5-6-5 bits. gfx_RGBTo1555() rounds down and leaves out the lowest
  * green bit (bit 15), which visibly shifts pale and dark colors. */
@@ -55,7 +56,15 @@ void themes_apply(uint8_t theme) {
     }
 }
 
-void themes_fade(uint8_t theme) {
+/* Colors changed while the screen refreshes show as a line across it. */
+static void wait_for_refresh(void) {
+    const uint8_t vertical_compare = 1 << 3;
+    lcd_IntAcknowledge = vertical_compare;
+    /* Limited, so that a missed signal cannot freeze the program. */
+    for (uint16_t i = 0; i < 20000 && !(lcd_IntStatus & vertical_compare); i++) {}
+}
+
+bool themes_fade(uint8_t theme) {
     static uint16_t from[COL_COUNT]; /* Black at first. */
     static uint8_t target = THEME_COUNT;
     static uint8_t weight;
@@ -65,8 +74,12 @@ void themes_fade(uint8_t theme) {
         target = theme;
         weight = 0;
     }
-    if (weight == MIX_MAX) return;
-    weight += MIX_MAX / 8;
+    if (weight == MIX_MAX) return false;
+    weight++;
+    uint16_t next[COL_COUNT]; /* Prepared first, so that all colors change at once. */
+    for (int i = 0; i < COL_COUNT; i++) next[i] = mix(palettes[theme][i], from[i], weight);
+    wait_for_refresh();
     if (weight == MIX_MAX) themes_apply(theme);
-    else for (int i = 0; i < COL_COUNT; i++) gfx_palette[i] = mix(palettes[theme][i], from[i], weight);
+    else gfx_SetPalette(next, sizeof(next), 0);
+    return true;
 }

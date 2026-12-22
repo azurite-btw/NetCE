@@ -16,13 +16,13 @@ int main(void) {
     input_init();
 
     do {
-        themes_fade(state.theme);
+        bool waited = themes_fade(state.theme);
         if (state.needs_redraw) {
             browser_ui_draw(&state);
             gfx_SwapDraw();
         }
         /* Keep input polling and frame-based UI timers on a stable cadence. */
-        delay(16);
+        if (!waited) delay(16);
     } while (input_update(&state));
 
     const char *message = "NetCE is closing...";
