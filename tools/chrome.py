@@ -3,6 +3,7 @@
 Chrome gets an empty, temporary profile, so it never sees the user's own logins. It is controlled through a
 pipe (Chrome DevTools Protocol), so no other program can connect to it.
 """
+import base64
 import json
 import os
 import select
@@ -11,6 +12,8 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
+
+import images
 
 NAMES = ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser",
          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
@@ -42,7 +45,7 @@ class Chrome:
             ["sh", "-c", f'exec "$0" "$@" 3<&{read_end} 4>&{write_end}', program, "--headless=new",
              "--remote-debugging-pipe", f"--user-data-dir={self.profile.name}", "--no-first-run",
              "--no-default-browser-check", "--disable-extensions", "--disable-sync", "--mute-audio",
-             "--window-size=1024,768", "--blink-settings=imagesEnabled=false", "about:blank"],
+             "--window-size=1024,900", "--force-device-scale-factor=1", "about:blank"],
             pass_fds=(read_end, write_end), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, start_new_session=True)
         os.close(read_end)
@@ -107,24 +110,27 @@ class Chrome:
         raise ChromeError(f"Chrome did not answer {method}")
 
     def evaluate(self, session, script):
-        result = self.call("Runtime.evaluate", session, expression=script, returnByValue=True)
+        result = self.call("Runtime.evaluate", session, expression=script, returnByValue=True, awaitPromise=True)
         if "exceptionDetails" in result:
             raise PageError("The page could not be read")
         return result["result"].get("value")
 
-    def load(self, url):
-        """Returns the final address, the status, the content type and the visible page as HTML."""
+    def load(self, url, room=0):
+        """Returns the final address, the status, the content type, the visible page as HTML, and its images.
+
+        room is how many bytes NetCE has for images. 0 leaves them out.
+        """
         self.events.clear()
         target = self.call("Target.createTarget", url="about:blank")["targetId"]
         try:
             session = self.call("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
             self.call("Page.enable", session)
             self.call("Network.enable", session)
-            return self.load_in(session, url)
+            return self.load_in(session, url, room)
         finally:
             self.call("Target.closeTarget", targetId=target)
 
-    def load_in(self, session, url):
+    def load_in(self, session, url, room):
         end = time.monotonic() + LOAD_TIME
         answer = self.call("Page.navigate", session, timeout=LOAD_TIME, url=url)
         frame = answer["frameId"]
@@ -138,7 +144,7 @@ class Chrome:
         if error := answer.get("errorText"):
             kind = document()["mimeType"]
             if error == "net::ERR_ABORTED" and not kind.startswith("text/"):  # A download.
-                return url, 200, kind, ""
+                return url, 200, kind, "", b""
             raise PageError(error)
 
         while not any(e["method"] == "Page.loadEventFired" for e in self.events):
@@ -156,8 +162,12 @@ class Chrome:
                 now = -1
             if now != size:
                 size, since = now, time.monotonic()
-        page = self.evaluate(session, READ_PAGE)
+        page = self.evaluate(session, READ_PAGE.replace("ROOM;", f"{room};"))
         if not page["url"].startswith(("http://", "https://")):  # Chrome's own error page.
             raise PageError("The page moved to an address that does not work")
+        pictures = b""
+        if page["images"]:
+            sheet = self.call("Page.captureScreenshot", session, format="png")
+            pictures = images.encode_sheet(base64.b64decode(sheet["data"]), page["images"])
         info = document()
-        return page["url"], info["status"], info["mimeType"], page["html"]
+        return page["url"], info["status"], info["mimeType"], page["html"], pictures

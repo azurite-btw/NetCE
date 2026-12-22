@@ -1,4 +1,5 @@
 #include "intro.h"
+#include "images.h"
 #include "browser_ui.h"
 #include "config.h"
 #include "themes.h"
@@ -65,6 +66,7 @@ static bool slide_page(uint8_t theme, bool opening) {
 
         finished = next_refresh();
         gfx_SetPalette(colors, sizeof(colors), 0);
+        images_fade(colors[COL_BG_PRIMARY]);
         put_rows(0, page + (HEADER_HEIGHT - header_h) * SCREEN_WIDTH, header_h);
         put_rows(header_h, NULL, HEADER_HEIGHT - header_h);
         put_rows(NAVBAR_Y, NULL, NAVBAR_HEIGHT - navbar_h);

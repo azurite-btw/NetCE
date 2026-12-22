@@ -2,7 +2,7 @@
 
 NetCE is a browser-style interface for the TI-84 Plus CE, written in C with the CE C/C++ Toolchain. It has tabs, an address bar, bookmarks, per-tab history and optional session autosave.
 
-With [lwIP-CE](https://cagscalclabs.github.io/lwip-ce/index.html) installed, it opens real web pages as text and links. See [Internet access](#internet-access). Without it, NetCE still runs: the TI-Planet, Cemetech and help pages are drawn from text built into the program, and any other address opens a placeholder page that shows only its title and URL.
+With [lwIP-CE](https://cagscalclabs.github.io/lwip-ce/index.html) installed, it opens real web pages as text, links and small images. See [Internet access](#internet-access). Without it, NetCE still runs: the TI-Planet, Cemetech and help pages are drawn from text built into the program, and any other address opens a placeholder page that shows only its title and URL.
 
 ## Build
 
@@ -22,10 +22,10 @@ The output is `bin/NETCE.8xp`. The Makefile sets the program name, icon (`icon.p
 mkdir -p obj && gcc -Wall -Wextra -g -fsanitize=address,undefined -Duint24_t=uint32_t -Itests/stub -Isrc tests/test_state.c src/browser_state.c src/input.c src/themes.c src/page.c src/url.c -lm -o obj/test_state && obj/test_state
 ```
 
-`tests/test_web.c` checks addresses, HTTP, HTML, line wrapping and page loading, with lwIP-CE replaced by a stub that gives scripted answers:
+`tests/test_web.c` checks addresses, HTTP, HTML, line wrapping, images and page loading, with lwIP-CE replaced by a stub that gives scripted answers:
 
 ```bash
-mkdir -p obj && gcc -Wall -Wextra -g -fsanitize=address,undefined -Duint24_t=uint32_t -Itests/stub -Isrc tests/test_web.c src/browser_state.c src/web.c src/page.c src/html.c src/http.c src/url.c -o obj/test_web && obj/test_web
+mkdir -p obj && gcc -Wall -Wextra -g -fsanitize=address,undefined -Duint24_t=uint32_t -Itests/stub -Isrc tests/test_web.c src/browser_state.c src/web.c src/page.c src/images.c src/html.c src/http.c src/url.c -o obj/test_web && obj/test_web
 ```
 
 ## Install
@@ -44,7 +44,7 @@ NetCE uses lwIP-CE, a network stack that runs on the calculator, including TLS. 
 2. Run `prgmINSTALL`. It installs lwIP-CE as an app. Afterwards the installer and its `LWIP` AppVars can be deleted, but keep `lwip.8xv` and `lwIPCERT.8xv`.
 3. Connect the calculator to a network. lwIP-CE supports a Linux or macOS computer over the normal USB cable, an ESP32 Wi-Fi bridge, or a USB Ethernet adapter. Its [documentation](https://cagscalclabs.github.io/lwip-ce/getting-started.html) covers all three.
 
-For a Linux computer, install `pyusb` and, to run the scripts of pages, Google Chrome or Chromium. Plug in the calculator and run this as a normal user:
+For a Linux computer, install `pyusb` and, to run the scripts of pages, Google Chrome or Chromium. Images also need `python-pillow`. Plug in the calculator and run this as a normal user:
 
 ```bash
 python3 tools/web_helper.py
@@ -54,7 +54,7 @@ It runs lwIP-CE's bridge and a helper that loads web pages. The bridge asks for 
 
 Then start NetCE and open an address. An address without `http://` or `https://` uses `http://`, and most sites redirect that to `https://`.
 
-NetCE asks the helper for every page. The helper loads it in an invisible Chrome, waits for its scripts, and sends back only the visible text and links. It prints how long each page took to load and to send. Good to know:
+NetCE asks the helper for every page. The helper loads it in an invisible Chrome, waits for its scripts, and sends back only the visible text and links. The images follow, while you can already read and scroll. It prints how long each page took to load and to send. Good to know:
 
 - Chrome starts with an empty profile, which is deleted when the helper stops. It never sees your own logins.
 - Some sites refuse automated browsers, such as chatgpt.com and cemetech.net in December 2026. The helper then loads the page itself, without scripts. `--no-chrome` does this for every page.
@@ -63,7 +63,8 @@ NetCE asks the helper for every page. The helper loads it in an invisible Chrome
 
 What to expect:
 
-- Pages show text, headings, lists and links. There are no images, colors, tables or forms. Characters outside ASCII become the closest match, or `?`.
+- Pages show text, headings, lists, links and images. There are no colors, tables or forms. Characters outside ASCII become the closest match, or `?`.
+- Images come only through the helper with Chrome. A page shows up to 13, each with 16 colors and at most 280 x 120 pixels. Icons, background images and videos are left out. Images are gray boxes until they arrive, at about 5 KB per second. The helper leaves out what does not fit in free RAM: up to 48 KB for images, after 24 KB that stays free for saving the session.
 - Long pages are cut off after about 10 KB of text or 160 links. NetCE then stops the download.
 - Without the helper, `https://` sites need TLS 1.3 and must wait about 45 seconds for the calculator. In December 2026, sites such as chatgpt.com, tiplanet.org and example.com hung up after 15 seconds, which shows as `(16:3534)`. The calculator's clock must be right, because certificates have dates.
 - Without the helper, some valid `https://` sites are refused as "not trusted". lwIP-CE 4.0.4 accepts a site only if the issuer of the last certificate it sends is in `lwIPCERT`. Sites that also send a cross-signed root fail if the older root behind it is missing, as on tiplanet.org and example.com in December 2026.

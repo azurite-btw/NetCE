@@ -1,6 +1,7 @@
 #include "page.h"
 #include "config.h"
 #include "font.h"
+#include "images.h"
 #include <string.h>
 
 #define TEXT_SIZE 10240
@@ -176,6 +177,31 @@ int page_indent(int change) {
     indent = (uint8_t)(indent + change);
     update_style();
     return indent;
+}
+
+void page_image(int w, int h) {
+    if (full) return;
+    int image = images_add(w, h);
+    if (image < 0) return;
+    bool move_link = page_link_is_empty() && text[pos - 1] == LINK_START; /* Below the image. */
+    if (move_link) {
+        text[--pos] = '\0';
+        in_link = false;
+    }
+    page_break(false);
+    if (gap && !last_blank) new_line();
+    gap = false;
+    images_set_line(image, lines);
+    for (h += 4; h > 0 && !full; h -= PAGE_LINE_H) new_line(); /* With a margin. */
+    if (!move_link) return;
+    if (full) {
+        link_count--;
+        return;
+    }
+    links[link_count - 1].line = (uint16_t)lines;
+    text[pos++] = LINK_START;
+    text[pos] = '\0';
+    in_link = true;
 }
 
 void page_link(const char *href) {

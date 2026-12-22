@@ -72,6 +72,9 @@ uint8_t ti_Rename(const char *old_name, const char *new_name) {
     return 0;
 }
 
+int images_add(int w, int h) { (void)w; (void)h; return -1; }
+void images_set_line(int image, int line) { (void)image; (void)line; }
+
 static BrowserState s;
 
 /* test_web.c tests the real ones. */

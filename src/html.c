@@ -19,6 +19,7 @@ static char alt[48];
 static char title[64];
 static uint8_t tag_len, attr_len, entity_len, title_len, alt_len, matched;
 static uint16_t href_len;
+static int image_w, image_h;
 static uint32_t code; /* UTF-8 character so far. */
 static uint8_t code_left, first_byte;
 
@@ -156,6 +157,8 @@ static void end_tag(void) {
     } else if (strcmp(tag, "img") == 0) {
         alt[alt_len] = '\0';
         if (page_link_is_empty()) put_text(alt);
+    } else if (strcmp(tag, "netceimg") == 0) { /* From tools/page.js */
+        page_image(image_w, image_h);
     } else if (strcmp(tag, "br") == 0) {
         page_br();
     } else if (is_one_of(" td th ")) {
@@ -193,11 +196,19 @@ static bool is_space(char c) {
     return c == ' ' || c == '\n' || c == '\r' || c == '\t';
 }
 
+static void take_digit(int *number, char c) {
+    if (c >= '0' && c <= '9' && *number < 1000) *number = *number * 10 + c - '0';
+}
+
 static void take_value(char c) {
     if (strcmp(attr, "href") == 0) {
         if (href_len < sizeof(href)) href[href_len++] = c;
     } else if (strcmp(attr, "alt") == 0) {
         if (alt_len < sizeof(alt) - 1) alt[alt_len++] = c;
+    } else if (strcmp(attr, "w") == 0) {
+        take_digit(&image_w, c);
+    } else if (strcmp(attr, "h") == 0) {
+        take_digit(&image_h, c);
     }
 }
 
@@ -228,6 +239,7 @@ static void take(char c) {
         case TAG_START:
             tag_len = 0;
             href_len = alt_len = 0;
+            image_w = image_h = 0;
             closing = c == '/';
             if (closing || (lower(c) >= 'a' && lower(c) <= 'z')) {
                 state = TAG_NAME;

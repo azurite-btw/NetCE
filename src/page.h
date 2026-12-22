@@ -26,6 +26,7 @@ void page_bullet(void);
 void page_set_bold(bool bold);  /* Bold and indent apply to whole lines, so call page_break() first. */
 void page_set_pre(bool pre);    /* Keeps spaces and line ends. */
 int page_indent(int change);     /* Returns the new level. */
+void page_image(int w, int h);  /* Leaves empty lines for an image, and adds it to images.c. */
 void page_link(const char *href);
 void page_link_end(void);       /* Removes the link if it has no text. */
 bool page_link_is_empty(void);  /* Inside a link without text so far. */

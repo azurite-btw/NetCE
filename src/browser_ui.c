@@ -1,6 +1,7 @@
 #include "browser_ui.h"
 #include "config.h"
 #include "font.h"
+#include "images.h"
 #include "page.h"
 #include "themes.h"
 #include "web.h"
@@ -465,6 +466,8 @@ static void draw_web_page(BrowserState *state) {
         text += strlen(text) + 1;
         y += PAGE_LINE_H;
     }
+    for (int i = 0; i < images_count(); i++)
+        images_draw(i, CONTENT_X, VIEWPORT_Y + 8 + images_line(i) * PAGE_LINE_H - tab->scroll_y, VIEWPORT_Y, NAVBAR_Y);
     draw_scrollbar(4, VIEWPORT_H, VIEWPORT_H + state->max_scroll_y, tab->scroll_y);
 }
 

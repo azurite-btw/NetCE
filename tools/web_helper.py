@@ -2,7 +2,7 @@
 """Connects NetCE to the internet through this computer: runs lwIP-CE's USB bridge, and loads web pages.
 
 NetCE sends the address here, without encryption over the USB cable. An invisible Chrome loads the page, runs
-its scripts and sends back only the visible text and links. Without Chrome, or when a site refuses it, this
+its scripts and sends back only the visible text and links, and then small copies of the images. Without Chrome, or when a site refuses it, this
 program loads the page itself, without scripts. The bridge stops whenever NetCE closes, so it is started again.
 """
 import argparse
@@ -20,12 +20,14 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 import chrome
+import images
 
 BRIDGE = Path(__file__).resolve().parent.parent / "lwip/tools/lwip-acm-bridge.py"
 MAX_BODY = 4 << 20
 CONNECT_TIMEOUT = 5  # Seconds. NetCE gives up after 30 without an answer, and Chrome may have used 15.
 LOAD_TIME = 8
 MAX_URL = 127  # In NetCE.
+IMAGES = "netce:images"  # NetCE asks for this after a page.
 REFUSED = (403, 429, 503)  # Typical answers to automated browsers.
 
 # NetCE ignores these, so they would only take time on the USB cable.
@@ -84,6 +86,7 @@ class Pages:
         self.program = program  # None to do without Chrome.
         self.browser = None
         self.moved = None  # A loaded page and its new address, which NetCE will ask for next.
+        self.images = b""  # Of the last page. NetCE asks for them after the text.
         self.lock = threading.Lock()
         if program:
             self.start_browser()
@@ -99,25 +102,29 @@ class Pages:
             self.browser.close()
             self.browser = None
 
-    def get(self, url, user_agent):
-        """Returns who loaded the page, the status, the headers and the body."""
+    def get(self, url, user_agent, room=0):
+        """Returns who loaded the page, the status, the headers and the body. room is for images, in bytes."""
+        if url == IMAGES:
+            return "helper", 200, {"Content-Type": "application/octet-stream"}, self.images
         parts = urlsplit(url)
         if parts.scheme not in ("http", "https") or not parts.hostname:
             return "helper", 400, {"Content-Type": "text/plain"}, b"This is not a web address."
         with self.lock:
             moved, self.moved = self.moved, None
             if moved and same_page(moved[0], url):
+                self.images = moved[2]
                 return moved[1]
-            return self.browse(url) or ("helper", *fetch_or_explain(url, user_agent))
+            self.images = b""
+            return self.browse(url, room) or ("helper", *fetch_or_explain(url, user_agent))
 
-    def browse(self, url):
+    def browse(self, url, room):
         """Returns None if Chrome can't load the page."""
         if self.program and not self.browser:
             self.start_browser()
         if not self.browser:
             return None
         try:
-            address, status, kind, html = self.browser.load(url)
+            address, status, kind, html, pictures = self.browser.load(url, room if images.Image else 0)
         except chrome.PageError:
             return None
         except chrome.ChromeError as error:
@@ -131,8 +138,9 @@ class Pages:
         page = "Chrome", status, {"Content-Type": "text/html; charset=utf-8"}, html.encode("utf-8", "replace")
         address = address.split("#")[0]
         if same_page(address, url) or len(address) > MAX_URL:
+            self.images = pictures
             return page
-        self.moved = address, page
+        self.moved = address, page, pictures
         return "Chrome", 302, {"Location": address}, b""
 
 
@@ -141,7 +149,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         start = time.monotonic()
-        loader, status, headers, body = self.server.pages.get(self.path, self.headers.get("User-Agent", "NetCE"))
+        room = self.headers.get("X-NetCE-Room", "")
+        loader, status, headers, body = self.server.pages.get(
+            self.path, self.headers.get("User-Agent", "NetCE"), int(room) if re.fullmatch(r"[0-9]{1,5}", room) else 0)
         loaded = time.monotonic()
         try:
             self.send_response(status)
@@ -240,6 +250,8 @@ def main():
         if not args.no_bridge:
             bridge = Bridge([sys.executable, str(BRIDGE), "--quiet", "--host-ip", args.host_ip,
                              "--client-ip", args.client_ip])
+        if pages.browser and not images.Image:
+            print("Pages will have no images, because Pillow (python-pillow) is not installed.", flush=True)
         server.serve_forever()
     except KeyboardInterrupt:
         interrupted = True

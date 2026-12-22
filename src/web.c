@@ -2,6 +2,7 @@
 #include "config.h"
 #include "html.h"
 #include "http.h"
+#include "images.h"
 #include "page.h"
 #include "url.h"
 #include <libload.h>
@@ -34,6 +35,9 @@ static bool through_helper; /* The connection goes to the helper, which loads th
 static uint32_t last_progress;
 static char address[MAX_URL_LEN]; /* Of the page in memory. */
 static HttpResponse http;
+static bool getting_images; /* The connection is for the images of a complete page. */
+static bool images_asked;
+static uint8_t buffer[512];
 
 bool web_available(void) {
     return libload_IsLibLoaded(LWIP);
@@ -50,6 +54,7 @@ const char *web_error(void) {
 static void disconnect(void) {
     if (connection) lwip_socket_destroy(connection);
     connection = NULL;
+    getting_images = false;
 }
 
 static void set_progress(BrowserState *state, int w) {
@@ -61,6 +66,7 @@ static void set_progress(BrowserState *state, int w) {
 static void load(BrowserState *state) {
     disconnect();
     page_clear();
+    images_clear();
     strcpy(address, state->tab->url);
     web_state = WEB_WAITING;
     drawn_early = false;
@@ -103,10 +109,54 @@ void web_reload(BrowserState *state) {
 static void fail(BrowserState *state, const char *message) {
     disconnect();
     page_clear();
+    images_clear();
     web_state = WEB_FAILED;
     error = message;
     state->loading_w = 0;
     browser_redraw_page(state);
+}
+
+/* Called once, when the text is complete. The page also works without its images. */
+static void start_images(void) {
+    if (!images_begin()) return;
+    connection = lwip_socket_create(LWIP_SOCKET_ALTCP, LWIP_NETIF_EXT, NULL, HELPER_TIMEOUT);
+    if (!connection || lwip_socket_connect(connection, HELPER_HOST, HELPER_PORT) != LWIP_OK) {
+        disconnect();
+        return;
+    }
+    http_init(&http);
+    last_progress = lwip_now_ms();
+    images_asked = false;
+    getting_images = true;
+}
+
+static void receive_images(BrowserState *state) {
+    static const char request[] = "GET netce:images HTTP/1.1\r\nHost: netce\r\n\r\n";
+    static int complete;
+    lwip_status_t status = lwip_socket_status(connection);
+    bool ended = status >= LWIP_STATUS_CLOSED;
+    if (!images_asked) {
+        if (status == LWIP_STATUS_CONNECTED) {
+            images_asked = true;
+            complete = 0;
+            ended = lwip_socket_write(connection, (const uint8_t *)request, sizeof(request) - 1) != LWIP_OK;
+        }
+        if (ended) disconnect();
+        return;
+    }
+    size_t len = lwip_socket_read(connection, buffer, sizeof(buffer));
+    if (!len) {
+        if (ended || lwip_now_ms() - last_progress > STALL_TIMEOUT) disconnect();
+        return;
+    }
+    last_progress = lwip_now_ms();
+    len = http_take(&http, (char *)buffer, len);
+    int now = http.in_body ? images_take(buffer, len) : 0;
+    if (now > complete) {
+        complete = now;
+        if (state->page_type == PAGE_WEB) browser_redraw_page(state);
+    }
+    if (http.failed || http.done || now < 0 || now == images_count()) disconnect();
 }
 
 /* message is shown for a moment. It may be NULL. */
@@ -122,6 +172,7 @@ static void finish(BrowserState *state, const char *message) {
     set_progress(state, SCREEN_WIDTH);
     browser_redraw_page(state);
     if (message) browser_set_status(state, message);
+    if (through_helper) start_images();
 }
 
 void web_stop(BrowserState *state) {
@@ -192,8 +243,15 @@ static void start(BrowserState *state) {
     open_connection(state, &url);
 }
 
+/* printf() would add 5 KB. */
+static char *append_number(char *out, uint32_t n) {
+    if (n >= 10) out = append_number(out, n / 10);
+    *out = (char)('0' + n % 10);
+    return out + 1;
+}
+
 static bool send_request(void) {
-    static char request[MAX_URL_LEN + MAX_HOST_LEN + 160];
+    static char request[MAX_URL_LEN + MAX_HOST_LEN + 190];
     Url url;
     if (!url_split(&url, address)) return false;
     strcpy(request, through_helper || url.path[0] == '/' ? "GET " : "GET /");
@@ -202,15 +260,14 @@ static bool send_request(void) {
     const char *host = strstr(address, "://") + 3;
     strncat(request, host, (size_t)(url.path - host)); /* With the port, if there is one. */
     strcat(request, "\r\nUser-Agent: NetCE (TI-84 Plus CE)\r\nAccept: text/html, text/plain\r\n"
-                    "Accept-Encoding: identity\r\nConnection: close\r\n\r\n");
+                    "Accept-Encoding: identity\r\nConnection: close\r\n");
+    if (through_helper) {
+        strcat(request, "X-NetCE-Room: ");
+        *append_number(request + strlen(request), (uint32_t)images_room()) = '\0';
+        strcat(request, "\r\n");
+    }
+    strcat(request, "\r\n");
     return lwip_socket_write(connection, (const uint8_t *)request, strlen(request)) == LWIP_OK;
-}
-
-/* printf() would add 5 KB. */
-static char *append_number(char *out, uint32_t n) {
-    if (n >= 10) out = append_number(out, n / 10);
-    *out = (char)('0' + n % 10);
-    return out + 1;
 }
 
 /* Names the first TLS error of the last connection. lwIP-CE lists errors newest first, and ends those of
@@ -286,18 +343,17 @@ static const char *status_message(void) {
 }
 
 static void receive(BrowserState *state, bool ended) {
-    static char buffer[512];
-    size_t len = lwip_socket_read(connection, (uint8_t *)buffer, sizeof(buffer));
+    size_t len = lwip_socket_read(connection, buffer, sizeof(buffer));
     if (len) {
         last_progress = lwip_now_ms();
         bool had_headers = http.in_body;
-        len = http_take(&http, buffer, len);
+        len = http_take(&http, (char *)buffer, len);
         if (http.failed) {
             fail(state, "The answer is not a web page");
             return;
         }
         if (!had_headers && http.in_body && !begin_body(state)) return;
-        html_take(buffer, len);
+        html_take((char *)buffer, len);
         if (http.done || page_full()) {
             finish(state, status_message());
         } else if (!drawn_early && page_lines() > VIEWPORT_H / PAGE_LINE_H) {
@@ -312,6 +368,10 @@ static void receive(BrowserState *state, bool ended) {
 }
 
 static void step(BrowserState *state) {
+    if (getting_images) {
+        receive_images(state);
+        return;
+    }
     lwip_status_t status = lwip_socket_status(connection);
     bool ended = status >= LWIP_STATUS_CLOSED;
     if (web_state == WEB_CONNECTING && through_helper) {

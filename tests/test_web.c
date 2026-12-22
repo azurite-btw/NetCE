@@ -1,6 +1,8 @@
-/* PC test for url.c, http.c, html.c, page.c and web.c. See "Test" in README.md for the command. */
+/* PC test for url.c, http.c, html.c, page.c, images.c and web.c. See "Test" in README.md for the command. */
 #undef NDEBUG
 #include <assert.h>
+#include <fileioc.h>
+#include <graphx.h>
 #include <lwip.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,24 +11,54 @@
 #include "font.h"
 #include "html.h"
 #include "http.h"
+#include "images.h"
 #include "page.h"
 #include "url.h"
 #include "web.h"
 
 int font_char_width(char c, bool bold) { return c ? 6 + bold : 0; }
 
-/* No saved data. */
-uint8_t ti_Open(const char *name, const char *mode) { (void)name; (void)mode; return 0; }
+/* No saved data, except the images. */
+static uint8_t *image_var;
+static size_t free_ram = 150000;
+size_t os_MemChk(void **p) { (void)p; return free_ram; }
+uint8_t ti_Open(const char *name, const char *mode) {
+    if (strcmp(name, "NETCEIMG") != 0) return 0;
+    if (mode[0] == 'w') image_var = realloc(image_var, 1);
+    return image_var != NULL;
+}
+int ti_Resize(size_t size, uint8_t h) { (void)h; image_var = realloc(image_var, size); return (int)size; }
+void *ti_GetDataPtr(uint8_t h) { (void)h; return image_var; }
 int ti_Close(uint8_t h) { return h; }
 size_t ti_Write(const void *d, size_t s, size_t c, uint8_t h) { (void)d; (void)s; (void)c; (void)h; return 0; }
 size_t ti_Read(void *d, size_t s, size_t c, uint8_t h) { (void)d; (void)s; (void)c; (void)h; return 0; }
-int ti_Delete(const char *name) { (void)name; return 0; }
-int ti_Rename(const char *a, const char *b) { (void)a; (void)b; return 1; }
+int ti_Delete(const char *name) {
+    if (strcmp(name, "NETCEIMG") == 0) {
+        free(image_var);
+        image_var = NULL;
+    }
+    return 0;
+}
+uint8_t ti_Rename(const char *a, const char *b) { (void)a; (void)b; return 1; }
+
+uint16_t gfx_palette[256];
+uint8_t gfx_vbuffer[240][320];
+static int boxes;
+void gfx_SetColor(uint8_t color) { (void)color; }
+void gfx_FillRectangle(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; boxes++; }
+/* The same as image.s. */
+void image_draw(uint8_t *dst, const uint8_t *src, uint8_t pairs, uint8_t rows, uint8_t color, int skip) {
+    for (; rows--; dst += skip)
+        for (int i = 0; i < pairs; i++, src++) {
+            *dst++ = color | *src >> 4;
+            *dst++ = color | (*src & 15);
+        }
+}
 
 /* A network with one scripted answer per address. */
 bool lwip_installed = true;
-struct lwip_socket { char host[80]; const char *answer; size_t pos; lwip_status_t status; bool secure; };
-static struct { const char *start, *answer; } sites[4]; /* start: "s host GET /path " with s for TLS */
+struct lwip_socket { char host[80]; const char *answer; size_t pos, len; lwip_status_t status; bool secure; };
+static struct { const char *start, *answer; size_t len; } sites[4]; /* start: "s host GET /path " with s for TLS. len: 0 for text */
 static struct lwip_socket the_socket;
 static bool socket_open, link_up = true, keep_open;
 static uint32_t now;
@@ -83,13 +115,16 @@ lwip_error_t lwip_socket_write(struct lwip_socket *s, const uint8_t *data, size_
     last_request[len] = '\0';
     snprintf(key, sizeof(key), "%s %s %s", s->secure ? "s" : "-", s->host, last_request);
     for (int i = 0; i < 4; i++)
-        if (sites[i].start && strncmp(key, sites[i].start, strlen(sites[i].start)) == 0) s->answer = sites[i].answer;
+        if (sites[i].start && strncmp(key, sites[i].start, strlen(sites[i].start)) == 0) {
+            s->answer = sites[i].answer;
+            s->len = sites[i].len ? sites[i].len : strlen(s->answer);
+        }
     assert(s->answer);
     return LWIP_OK;
 }
 size_t lwip_socket_read(struct lwip_socket *s, uint8_t *data, size_t len) {
     if (!s->answer) return 0;
-    size_t left = strlen(s->answer + s->pos);
+    size_t left = s->len - s->pos;
     if (len > left) len = left;
     if (len > piece) len = piece;
     memcpy(data, s->answer + s->pos, len);
@@ -434,6 +469,105 @@ static void test_errors(void) {
     assert(stops == 1);
 }
 
+/* Two images: 4 x 3 pixels, and 2 x 2 whose rows are the same. */
+#define COLORS "0123456789abcdef0123456789abcdef"
+static const char image_data[] = COLORS "\x01\x12\x34\x81\x02\x00" COLORS "\x01\x56\x56";
+
+static void test_images(void) {
+    static const uint8_t *data = (const uint8_t *)image_data;
+    const size_t size = sizeof(image_data) - 1;
+    static uint8_t bad[40];
+    images_clear();
+    assert(images_room() == 48000 && images_add(3, 2) == -1 && images_add(282, 2) == -1 && images_add(2, 121) == -1);
+    assert(!images_begin()); /* No images. */
+    assert(images_add(4, 3) == 0 && images_add(2, 2) == 1 && images_begin());
+    for (size_t i = 0; i < size; i++) assert(images_take(data + i, 1) == (i + 1 == size ? 2 : i >= 37));
+    assert(memcmp(image_var, "\x12\x34\x12\x34\x12\x34\x56\x56", 8) == 0);
+    assert(memcmp(&gfx_palette[48], COLORS, 32) == 0 && memcmp(&gfx_palette[64], COLORS, 32) == 0);
+    assert(images_take(data, size) == 2); /* More data than needed is ignored. */
+
+    memset(gfx_vbuffer, 0, sizeof(gfx_vbuffer));
+    images_draw(0, 10, 19, 20, 21); /* Only the middle row is visible. */
+    assert(memcmp(&gfx_vbuffer[20][9], "\0\x31\x32\x33\x34", 6) == 0 && !gfx_vbuffer[19][10] && !gfx_vbuffer[21][10]);
+    images_draw(0, 10, 21, 20, 21);
+    images_draw(0, 10, 17, 20, 21);
+    assert(!gfx_vbuffer[21][10] && boxes == 0);
+
+    for (int i = 0; i < 16; i++) images_fade(0x9234);
+    for (int i = 48; i < 80; i++) assert(gfx_palette[i] == 0x9234);
+
+    /* Bad data: too long, and a repeat from before the start. */
+    assert(images_begin() && images_take(data, 5) == 0);
+    images_draw(0, 10, 19, 20, 21);
+    assert(boxes == 1);
+    memcpy(bad, COLORS, 32);
+    bad[32] = 6;
+    assert(images_begin() && images_take(bad, 33) == -1);
+    memcpy(bad + 32, "\x00\x12\x80\x02\x00", 5);
+    assert(images_begin() && images_take(bad, 37) == -1);
+
+    free_ram = 24580;
+    assert(images_room() == 4 && !images_begin());
+    images_clear();
+    assert(images_room() == 4 && !image_var);
+    free_ram = 1000;
+    assert(images_room() == 0);
+    free_ram = 150000;
+    for (int i = 0; i < MAX_IMAGES; i++) assert(images_add(2, 2) == i);
+    assert(images_add(2, 2) == -1);
+    images_clear();
+
+    /* Through the helper: the text first, then the images. */
+    static char answer[300] = "HTTP/1.1 200 OK\r\nContent-Length: 74\r\n\r\n";
+    size_t head = strlen(answer);
+    memcpy(answer + head, image_data, size);
+    char length[8];
+    sprintf(length, "%d", (int)size);
+    memcpy(strstr(answer, "74"), length, 2);
+    memset(sites, 0, sizeof(sites));
+    sites[0].start = "- 10.84.0.1 GET http://a.com/pic ";
+    sites[0].answer = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\nOne<netceimg w=4 h=23>two<netceimg w=2 h=2><p>x";
+    sites[1].start = "- 10.84.0.1 GET netce:images ";
+    sites[1].answer = answer;
+    sites[1].len = head + size;
+    helper_runs = on_bridge = true;
+    piece = 7;
+    browser_navigate(&state, "a.com/pic");
+    run(400);
+    assert(!web_loading() && !web_error() && images_count() == 2 && strstr(last_request, "netce:images"));
+    assert(images_line(0) == 1 && strstr(page_line(4), "two") && images_line(1) == 5 && strstr(page_line(6), "x"));
+    assert(!socket_open); /* It gave up, because the first image is larger than the data. */
+
+    sites[0].answer = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<netceimg w=4 h=3><netceimg w=2 h=2>x";
+    web_reload(&state);
+    run(400);
+    boxes = 0;
+    images_draw(1, 0, 0, 0, 240);
+    assert(boxes == 0 && gfx_vbuffer[1][1] == 0x46 && !socket_open);
+    assert(strstr(last_request, "netce:images"));
+
+    /* A link starts below its image. */
+    sites[0].answer = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\nx <a href=/z><netceimg w=4 h=3><img alt=Image></a> y<netceimg w=2 h=2>";
+    web_reload(&state);
+    run(400);
+    assert(page_links() == 1 && images_line(0) == 1 && page_link_line(0) == 2 && strstr(page_line(2), "Image"));
+
+    /* Another page while the images arrive. */
+    web_reload(&state);
+    while (!strstr(last_request, "netce:images")) web_update(&state), state.needs_redraw = false;
+    browser_navigate(&state, "a.com/pic");
+    assert(images_count() == 0 && !image_var);
+    run(400);
+    assert(images_count() == 2 && !socket_open);
+    web_reload(&state);
+    assert(strcmp(web_error() ? web_error() : "", "") == 0);
+    run(2);
+    helper_runs = false;
+    images_clear();
+    web_quit();
+    stops = 1;
+}
+
 static void test_not_installed(void) {
     lwip_installed = false;
     int before = connections;
@@ -455,6 +589,7 @@ int main(void) {
     test_load();
     test_helper();
     test_errors();
+    test_images();
     test_not_installed();
     puts("all web tests passed");
     return 0;

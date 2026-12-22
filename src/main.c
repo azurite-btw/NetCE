@@ -5,6 +5,7 @@
 #include "config.h"
 #include "browser_state.h"
 #include "browser_ui.h"
+#include "images.h"
 #include "input.h"
 #include "intro.h"
 #include "themes.h"
@@ -34,6 +35,7 @@ int main(void) {
     if (!state.sync_enabled) browser_delete_save();
     else if (!browser_save(&state)) message = "Session not saved: Low RAM";
     outro_play(&state, message);
+    images_delete();
 
     /* Do not pass the key that quit on to the OS. */
     for (int wait = 0; wait < 50 && kb_AnyKey(); wait++) delay(10);
