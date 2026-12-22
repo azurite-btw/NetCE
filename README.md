@@ -166,7 +166,7 @@ There are two kinds of redraw, because a full page takes about 35 ms and most ke
 
 ### Animations
 
-`intro_play()` in `intro.c` shows the startup intro for about a second. Any key skips it. The letters and the line have their own palette entries, so they can fade while the page is still hidden.
+`intro_play()` in `intro.c` fades in the title at startup, which takes less than a second. Any key skips it. The title has its own palette entries, so it can fade while the page is still hidden.
 
 The other animations never delay a key press, because each one advances a step per redraw or per main loop pass:
 

@@ -279,7 +279,7 @@ static void draw_link(const BrowserState *state, int index) {
         print(GLYPH_DOT, CONTENT_X + CONTENT_W - 12, y + 8, COL_ACCENT);
 }
 
-void browser_ui_draw_wordmark(const uint8_t colors[5]) {
+void browser_ui_draw_wordmark(uint8_t net_color, uint8_t ce_color) {
     /* "NetCE" in 5x7 blocks of 4x4 pixels. */
     static const uint8_t wordmark[5][7] = {
         { 0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11 },
@@ -294,12 +294,11 @@ void browser_ui_draw_wordmark(const uint8_t colors[5]) {
             for (int col = 0; col < 5; col++)
                 if (wordmark[i][row] & (16 >> col))
                     fill(SCREEN_WIDTH / 2 - 56 + i * 23 + col * 4, center_y - 14 + row * 4, 4, 4,
-                         colors[i]);
+                         i < 3 ? net_color : ce_color);
 }
 
 static void draw_home(void) {
-    static const uint8_t colors[5] = { COL_TEXT_PRIMARY, COL_TEXT_PRIMARY, COL_TEXT_PRIMARY, COL_ACCENT, COL_ACCENT };
-    browser_ui_draw_wordmark(colors);
+    browser_ui_draw_wordmark(COL_TEXT_PRIMARY, COL_ACCENT);
     print_centered("UP: address    MODE: menu", 0, SCREEN_WIDTH - 1, VIEWPORT_Y + VIEWPORT_H / 2 + 28, COL_TEXT_SECONDARY);
 }
 
