@@ -215,9 +215,18 @@ static const char *page_text(void) {
     for (int i = 0; i < page_lines(); i++) {
         const char *line = page_line(i);
         if (*line & LINE_BOLD) *o++ = '*';
+        if (*line & LINE_DIM) *o++ = '%';
+        if (*line & LINE_RULE) *o++ = '_';
         for (int n = LINE_INDENT(*line); n; n--) *o++ = '>';
+        if (*line & LINE_QUOTE) *o++ = '"';
         if (*line & LINE_IN_LINK) *o++ = '~';
-        while (*++line) *o++ = *line == LINK_START ? '[' : *line == LINK_END ? ']' : *line == GLYPH_DOT[0] ? '*' : *line;
+        while (*++line) {
+            if (*line == COLUMN) {
+                o += sprintf(o, "{%d}", COLUMN_X(*++line));
+                continue;
+            }
+            *o++ = *line == LINK_START ? '[' : *line == LINK_END ? ']' : *line == GLYPH_DOT[0] ? '*' : *line;
+        }
         *o++ = '|';
     }
     *o = '\0';
@@ -241,7 +250,7 @@ static void check_html(const char *html, const char *expected) {
 
 static void test_html(void) {
     check_html("<!DOCTYPE html><html><head><title> My\n page </title><style>p > a {}</style></head><body><h1>Big</h1>"
-               "<p>One  <b>two</b>\n three</p><p>Four</p></body></html>", "*Big||One two three||Four|");
+               "<p>One  <b>two</b>\n three</p><p>Four</p></body></html>", "*_Big||One two three||Four|");
     assert(strcmp(html_title(), "My page ") == 0);
     check_html("a<br>b<br><br>c<br><br><br>d", "a|b||c||d|");
     check_html("<div>a</div><div>b</div><!-- <p>no</p> -- > -->c", "a|b|c|");
@@ -249,7 +258,7 @@ static void test_html(void) {
     check_html("x<ul><li>a<ul><li>b</ul><li>c</ul>d", "x|>|>* a|>>* b|>* c||d|");
     check_html("x <a href='/y?a=1&amp;b=2'>link</a>, <a href=z>two</a>.", "x [link], [two].|");
     assert(page_links() == 2 && strcmp(page_link_href(0), "/y?a=1&b=2") == 0);
-    check_html("<a href=x><h2>Title</h2></a><p>text", "*[Title||text|");
+    check_html("<a href=x><h2>Title</h2></a><p>text", "*_[Title||text|");
 }
 
 static void test_html_details(void) {
@@ -265,6 +274,17 @@ static void test_html_details(void) {
     html_take("<p>&amp;\r\n  x", 13);
     html_end();
     assert(strcmp(page_text(), "<p>&amp;|  x|") == 0);
+}
+
+static void test_structure(void) {
+    check_html("<TR><netcehead><TD>Name</TD><TD x=60>Year</TD></TR><TR><TD>A <a href=x>b</a></TD><TD x=60><a href=y>2004</a></TD></TR>c",
+               "*Name{60}Year|A [b]{60}[2004]|c|");
+    /* The second column wraps to its own start, and moves down if the first one is too long. */
+    check_html("<tr><td>a<td x=200>one two three four five six<br>seven</tr>b", "a{200}one two three|{200}four five six|{200}seven|b|");
+    check_html("<tr><td>much too long for it<td x=40>x</tr>", "much too long for it|{40}x|");
+    check_html("<tr><td>a<td x=296>b</tr>", "a b|");
+    check_html("<tr><td>a<a href=x><td x=60>b</a></tr>", "a{60}[b]|");
+    check_html("<figure>a<figcaption>b</figcaption></figure>c<hr>d<blockquote>e</blockquote>f", "a|%b||c|_|d|>|>\"e||f|");
 }
 
 static const char *part_of(int link, char part) {
@@ -346,7 +366,8 @@ static void test_field_values(void) {
 static void test_wrapping(void) {
     static const char *const parts[] = { "word ", "longerword ", "<a href=/l>", "<netcebutton n=1>", "</netcebutton>", "<netcefield n=1 type=text value=v>",
         "<netcefield n=1 type=check value=1 label='some label'>", "</a>", "<p>", "<br>", "<li>", "<h2>", "</h2>",
-        "<ul>", "</ul>", "a", "verylongwordwithoutanyspacesthatmustbecutsomewherebecauseitdoesnotfitonasingleline", " ", "<pre>", "</pre>", "\n" };
+        "<ul>", "</ul>", "a", "verylongwordwithoutanyspacesthatmustbecutsomewherebecauseitdoesnotfitonasingleline", " ", "<pre>", "</pre>", "\n",
+        "<td x=60>", "<td x=200>", "<td x=300>", "</tr>", "<hr>", "<figcaption>", "</figcaption>", "<blockquote>", "</blockquote>", "<netcehead>" };
     srand(1);
     for (int run = 0; run < 3000; run++) {
         html_begin("http://a.com/", false);
@@ -364,7 +385,11 @@ static void test_wrapping(void) {
             assert(open || !(style & LINE_IN_LINK));
             open = style & LINE_IN_LINK;
             for (; *line; line++) {
-                if (*line == LINK_START) {
+                if (*line == COLUMN) {
+                    int x = LINE_INDENT(style) * PAGE_INDENT + COLUMN_X(*++line);
+                    assert(x >= w);
+                    w = x;
+                } else if (*line == LINK_START) {
                     assert(!open && page_link_line(link++) == i);
                     open = true;
                     assert(line[1] && line[1] != LINK_END);
@@ -774,6 +799,7 @@ int main(void) {
     test_url();
     test_http();
     test_html();
+    test_structure();
     test_html_details();
     test_fields();
     test_field_values();

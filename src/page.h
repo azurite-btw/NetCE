@@ -13,6 +13,13 @@
 #define LINE_BOLD   0x01
 #define LINE_IN_LINK 0x02 /* Starts inside the link of an earlier line. */
 #define LINE_INDENT(style) (((style) >> 2) & 3)
+#define LINE_DIM    0x10 /* Captions */
+#define LINE_RULE   0x20 /* A divider below the text, or through the middle of an empty line. */
+#define LINE_QUOTE  0x80
+
+/* The text after this and one more byte starts at a column of a table. */
+#define COLUMN '\x04'
+#define COLUMN_X(byte) (((byte) - 33) * 4)
 
 /* These mark links in the text. */
 #define LINK_START '\x0e'
@@ -32,8 +39,12 @@ void page_clear(void);
 void page_put(char c);          /* Joins spaces and wraps lines. */
 void page_break(bool gap);      /* Ends the line. gap leaves an empty line before the next text. */
 void page_br(void);
+void page_rule(void);           /* Below the current line if it has text. Ends the line. */
+void page_column(int x);        /* The next text starts here, and wraps to here until page_break(). */
 void page_bullet(void);
 void page_set_bold(bool bold);  /* Bold and indent apply to whole lines, so call page_break() first. */
+void page_set_dim(bool dim);
+void page_set_quote(bool quote);
 void page_set_pre(bool pre);    /* Keeps spaces and line ends. */
 int page_indent(int change);     /* Returns the new level. */
 void page_image(int w, int h);  /* Leaves empty lines for an image, and adds it to images.c. */
@@ -41,6 +52,7 @@ void page_link(const char *href);
 void page_link_end(void);       /* Removes the link if it has no text. */
 bool page_link_is_empty(void);  /* Inside a link without text so far. */
 
+bool page_line_is_empty(void);
 bool page_full(void);
 int page_lines(void);           /* 0 if there is no text. */
 const char *page_line(int line);

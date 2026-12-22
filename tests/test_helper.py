@@ -218,6 +218,14 @@ FORM_SITE = """<!DOCTYPE html><title>Form</title><form action=/result>
 Object.defineProperty(react, "value", { get() { return own.get.call(this); }, set(v) { known = v; own.set.call(this, v); } });
 react.addEventListener("input", e => { const v = own.get.call(react); if (v === known) return; known = v;
   state.textContent = "state: " + v + e.isTrusted; });</script>"""
+STRUCTURE_SITE = f"""<!DOCTYPE html><title>T</title><header>Site <nav><a href=/menu>Menu</a></nav></header><main><nav>Tools</nav>
+<h1>Head</h1><p>{"word " * 50}</p><table><caption>Cap</caption><tr><th>Name<th>Year<tr><td rowspan=2>A &amp; B<td><p>2004</p>
+<tr><td><a href=/x>2005</a><tr><td colspan=2>Both</table>
+<table><tr>{"".join(f"<th>Column {i}" for i in range(7))}<tr>{"".join(f"<td>value {i}" for i in range(7))}</table>
+<table><tr><td><h2>Layout</h2><td>right</table></main><footer>End</footer>"""
+STRUCTURE = ("<TABLE><CAPTION>Cap</CAPTION><TR><NETCEHEAD><TD>Name</TD><TD x=40>Year</TD></TR><TR><TD>A &amp; B</TD><TD x=40>2004</TD></TR>"
+             '<TR><TD x=40><a href="/x">2005</a></TD></TR><TR>Both</TR></TABLE>', "<TR><NETCEHEAD>value 0</TR><DD>Column 1: value 1</DD>",
+             "<TD><H2>Layout</H2></TD><TD>right</TD>")
 # The answer starts late and has a pause, both longer than QUIET_TIME.
 CHAT_SITE = """<!DOCTYPE html><title>Chat</title><div id=log>Hello</div><form onsubmit="return false">
 <div id=box contenteditable data-placeholder="Ask anything" style="min-height: 20px"></div><button id=send disabled>Send</button></form>
@@ -249,7 +257,8 @@ class Site(BaseHTTPRequestHandler):
             self.send_response(404 if self.path == "/missing" else 200)
             self.send_header("Content-Type", {"/red": "image/png", "/file": "application/zip"}.get(self.path, "text/html"))
         self.end_headers()
-        self.wfile.write({"/red": RED, "/images": IMAGE_SITE, "/slowpage": SLOW_SITE, "/links": LINKS, "/form": FORM_SITE.encode(), "/chat": CHAT_SITE.encode()}.get(
+        self.wfile.write({"/red": RED, "/images": IMAGE_SITE, "/slowpage": SLOW_SITE, "/links": LINKS, "/form": FORM_SITE.encode(), "/chat": CHAT_SITE.encode(),
+            "/structure": STRUCTURE_SITE.encode()}.get(
             self.path, self.path.encode() if self.path.startswith("/result") else SITE))
 
     def log_message(self, *args):
@@ -339,6 +348,10 @@ if program := chrome.find():
             assert "netceimg" not in browser.load(base + "images", 0)[3]
         assert browser.load(base + "missing")[1] == 404
         check_input(browser, base)
+        html = browser.load(base + "structure")[3]
+        assert all(part in html for part in STRUCTURE), html
+        order = [html.find(text) for text in ("Head", "value 5", "<HR>", "Site", "End", "Tools", "Menu")]
+        assert order == sorted(order) and order[0] > 0, html
         begin = time.monotonic()
         html, take = browser.load(base + "slowpage", 9000)[3:]
         assert "text" in html and time.monotonic() - begin < 4

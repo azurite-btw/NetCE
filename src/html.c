@@ -14,7 +14,7 @@ static uint8_t state;
 static bool plain, in_title, closing;
 static char quote;            /* Of the attribute value. 0 if it has none. */
 static char tag[13], attr[8]; /* Longer names are cut off, and match nothing. */
-static enum { OTHER, HREF, ALT, WIDTH, HEIGHT } value; /* What the attribute value is for. */
+static enum { OTHER, HREF, ALT, WIDTH, HEIGHT, COLUMN_POS } value; /* What the attribute value is for. */
 static char entity[10];
 IN_PROGRAM static char href[1024]; /* Before "&amp;" is decoded. Or the parts of a field, as in page.h. */
 static bool in_field; /* The tag is a field or button of tools/page.js. */
@@ -23,7 +23,7 @@ static char alt[48];
 static char title[64];
 static uint8_t tag_len, attr_len, entity_len, title_len, alt_len, matched;
 static uint16_t href_len;
-static int image_w, image_h;
+static int image_w, image_h, column;
 static uint32_t code; /* UTF-8 character so far. */
 static uint8_t code_left, first_byte;
 
@@ -199,14 +199,27 @@ static void end_tag(void) {
     } else if (strcmp(tag, "br") == 0) {
         page_br();
     } else if (is_one_of(" td th ")) {
-        page_put(' ');
+        if (column) page_column(column); /* From tools/page.js */
+        else page_put(' ');
+    } else if (strcmp(tag, "netcehead") == 0) {
+        page_set_bold(true); /* Until the end of the row. */
+    } else if (strcmp(tag, "tr") == 0) {
+        page_break(false);
+        page_set_bold(false);
+    } else if (strcmp(tag, "hr") == 0) {
+        page_break(false);
+        page_rule();
+    } else if (strcmp(tag, "figcaption") == 0 || strcmp(tag, "caption") == 0) {
+        page_break(closing);
+        page_set_dim(!closing);
     } else if (is_one_of(" script style svg template select textarea iframe ")) {
         if (!closing) {
             state = SKIP;
             matched = 0;
         }
     } else if (tag[0] == 'h' && tag[1] >= '1' && tag[1] <= '6' && tag_len == 2) {
-        page_break(true);
+        if (closing && tag[1] <= '2' && !page_line_is_empty()) page_rule();
+        else page_break(true);
         page_set_bold(!closing);
     } else if (strcmp(tag, "pre") == 0) {
         page_break(true);
@@ -215,12 +228,13 @@ static void end_tag(void) {
         page_break(false);
         /* No empty lines around a list inside another. */
         if (page_indent(closing ? -1 : 1) == !closing && tag[0] != 'd') page_break(true);
+        if (tag[0] == 'b') page_set_quote(!closing);
     } else if (strcmp(tag, "li") == 0) {
         if (closing) page_break(false);
         else page_bullet();
-    } else if (is_one_of(" p dl table hr form figure ")) {
+    } else if (is_one_of(" p dl table form figure ")) {
         page_break(true);
-    } else if (is_one_of(" tr dt section article header footer nav main aside address center figcaption body ")) {
+    } else if (is_one_of(" dt section article header footer nav main aside address center body ")) {
         page_break(false);
     }
 }
@@ -248,6 +262,8 @@ static void take_value(char c) {
         take_digit(&image_w, c);
     } else if (value == HEIGHT) {
         take_digit(&image_h, c);
+    } else if (value == COLUMN_POS) {
+        take_digit(&column, c);
     }
 }
 
@@ -278,7 +294,7 @@ static void take(char c) {
         case TAG_START:
             tag_len = 0;
             href_len = alt_len = 0;
-            image_w = image_h = 0;
+            image_w = image_h = column = 0;
             in_field = false;
             closing = c == '/';
             if (closing || (lower(c) >= 'a' && lower(c) <= 'z')) {
@@ -318,7 +334,8 @@ static void take(char c) {
             else if (c == '=') {
                 attr[attr_len] = '\0';
                 value = strcmp(attr, "href") == 0 ? HREF : strcmp(attr, "alt") == 0 ? ALT :
-                        strcmp(attr, "w") == 0 ? WIDTH : strcmp(attr, "h") == 0 ? HEIGHT : OTHER;
+                        strcmp(attr, "w") == 0 ? WIDTH : strcmp(attr, "h") == 0 ? HEIGHT :
+                        strcmp(attr, "x") == 0 ? COLUMN_POS : OTHER;
                 state = VALUE_START;
             } else if (is_space(c)) state = ATTR_START;
             else if (attr_len < sizeof(attr) - 1) attr[attr_len++] = lower(c);

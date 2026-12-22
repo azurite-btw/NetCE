@@ -14,13 +14,22 @@ IN_PROGRAM static char text[TEXT_SIZE]; /* Lines from the start, link addresses 
 static struct { uint16_t line, href; } links[MAX_LINKS];
 static uint8_t link_count;
 static int pos, line_start, line_w, lines, hrefs, typing_room;
-static bool full, bold, pre, gap, bullet, space, last_blank;
+static int column, column_start; /* Its x, or 0 for none, and where its text starts in the current line. */
+static bool full, bold, dim, quote, pre, gap, bullet, space, last_blank;
 static bool in_link, link_has_text, in_button;
 static uint8_t indent;
 
 static void set_style(bool continues_link) {
     int level = indent > 3 ? 3 : indent;
-    text[line_start] = (char)(LINE_STYLE | (bold ? LINE_BOLD : 0) | (continues_link ? LINE_IN_LINK : 0) | level << 2);
+    text[line_start] = (char)(LINE_STYLE | (bold ? LINE_BOLD : 0) | (continues_link ? LINE_IN_LINK : 0) | level << 2 |
+                              (dim ? LINE_DIM : 0) | (quote ? LINE_QUOTE : 0));
+}
+
+static void start_column(int at) {
+    text[at] = COLUMN;
+    text[at + 1] = (char)(column / 4 + 33);
+    column_start = at + 2;
+    line_w = column;
 }
 
 void page_clear(void) {
@@ -28,14 +37,15 @@ void page_clear(void) {
     line_start = line_w = lines = typing_room = 0;
     hrefs = TEXT_SIZE;
     link_count = indent = 0;
-    full = bold = pre = gap = bullet = space = in_link = link_has_text = false;
+    column = 0;
+    full = bold = dim = quote = pre = gap = bullet = space = in_link = link_has_text = false;
     last_blank = true;
     set_style(false);
     text[pos] = '\0';
 }
 
 static void check_full(void) {
-    if (pos + 8 + typing_room > hrefs || lines >= MAX_LINES) full = true;
+    if (pos + 12 + typing_room > hrefs || lines >= MAX_LINES) full = true;
 }
 
 static void new_line(void) {
@@ -49,6 +59,10 @@ static void new_line(void) {
     space = false;
     set_style(in_link && !move_link);
     pos++;
+    if (column) {
+        start_column(pos);
+        pos += 2;
+    }
     if (move_link) {
         links[link_count - 1].line = (uint16_t)lines;
         text[pos++] = LINK_START;
@@ -59,9 +73,11 @@ static void new_line(void) {
 
 /* Moves the last word to a new line. */
 static void wrap(void) {
+    const int first = column ? column_start - 1 : line_start;
+    const int added = column ? 3 : 1;
     int at = pos;
-    while (--at > line_start && (text[at] != ' ' || text[at - 1] == LINK_START)) {}
-    if (at <= line_start) {
+    while (--at > first && (text[at] != ' ' || text[at - 1] == LINK_START)) {}
+    if (at <= first) {
         new_line();
         return;
     }
@@ -71,15 +87,16 @@ static void wrap(void) {
         else if (text[i] == LINK_END) continues = false;
     }
     text[at++] = '\0';
-    memmove(text + at + 1, text + at, (size_t)(pos - at + 1));
-    pos++;
+    memmove(text + at + added, text + at, (size_t)(pos - at + 1));
+    pos += added;
     lines++;
     line_start = at;
     last_blank = false;
     set_style(continues);
     line_w = 0;
+    if (column) start_column(at + 1);
     int moved = link_count;
-    for (int i = at + 1; i < pos; i++) {
+    for (int i = at + added; i < pos; i++) {
         if (text[i] == LINK_START) links[--moved].line = (uint16_t)lines;
         else if (text[i] != LINK_END) line_w += font_char_width(text[i], bold);
     }
@@ -145,7 +162,7 @@ void page_put(char c) {
         new_line();
     } else if (c == ' ' || c == '\n' || c == '\t' || c == '\r') {
         if (!pre) {
-            space = line_w > 0 && text[pos - 1] != ' ';
+            space = line_w > 0 && text[pos - 1] != ' ' && !(column && pos == column_start);
         } else if (c != '\r') {
             before_text();
             emit(' ');
@@ -159,13 +176,46 @@ void page_put(char c) {
 
 void page_break(bool want_gap) {
     if (full) return;
+    column = 0;
     if (line_w > 0) new_line();
     if (want_gap) gap = true;
     space = false;
 }
 
 void page_br(void) {
-    page_break(line_w == 0);
+    if (full) return;
+    if (column) new_line();
+    else page_break(line_w == 0);
+}
+
+void page_rule(void) {
+    if (full) return;
+    column = 0;
+    if (gap && !last_blank && line_w == 0) new_line();
+    text[line_start] |= LINE_RULE;
+    new_line();
+    gap = false;
+}
+
+void page_column(int x) {
+    if (full) return;
+    if (x < 4 || x + 40 > max_line_w()) {
+        page_put(' ');
+        return;
+    }
+    column = 0;
+    if (line_w == 0 && gap && !last_blank) new_line();
+    gap = space = false;
+    if (line_w > x - 2) new_line(); /* The text before it was too long. */
+    if (full) return;
+    column = x;
+    bool move_link = page_link_is_empty() && text[pos - 1] == LINK_START;
+    if (move_link) pos--;
+    start_column(pos);
+    pos += 2;
+    if (move_link) text[pos++] = LINK_START;
+    text[pos] = '\0';
+    check_full();
 }
 
 void page_bullet(void) {
@@ -178,7 +228,22 @@ static void update_style(void) {
 }
 
 void page_set_bold(bool value) {
+    if (line_w > 0) return; /* As in a table with a heading in the middle of a row. */
     bold = value;
+    update_style();
+}
+
+void page_set_dim(bool value) {
+    dim = value;
+    update_style();
+}
+
+void page_set_quote(bool value) {
+    if (value && gap && !last_blank) { /* The empty line is not part of the quote. */
+        new_line();
+        gap = false;
+    }
+    quote = value;
     update_style();
 }
 
@@ -255,6 +320,10 @@ bool page_link_is_empty(void) {
     return in_link && !link_has_text;
 }
 
+bool page_line_is_empty(void) {
+    return line_w == 0;
+}
+
 bool page_full(void) {
     return full;
 }
@@ -321,7 +390,7 @@ bool page_field_set(int link, const char *value) {
     int old_len = part_length(old), len = (int)strlen(value);
     int more = len - old_len;
     if (old_len == len && memcmp(old, value, (size_t)len) == 0) return true;
-    if (pos + 8 + more > hrefs) return false;
+    if (pos + 12 + more > hrefs) return false;
     /* This link and all later ones are stored before the end of the value. */
     memmove(text + hrefs - more, text + hrefs, (size_t)(old - (text + hrefs)));
     hrefs -= more;

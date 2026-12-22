@@ -9,7 +9,12 @@
   let room = ROOM, number = FIRST, fields = 0, buttons = 0, muted = false, host, sheetReady = false;
   const MAX_USED = 10240 + 300; // The memory for a page in page.c, and a little more.
   let used = 0; // At least this much of it.
-  const KEEP = new Set("H1 H2 H3 H4 H5 H6 P UL OL DL DT DD TABLE TR TD TH PRE BLOCKQUOTE".split(" "));
+  const done = new Set(), menus = []; // What is shown already, and what waits until the article has ended.
+  let menusWait = true;
+  const LINE_W = 304, COLUMN_GAP = 10, MAX_COLUMN = 120, LAST_COLUMN = 90; // In NetCE's pixels.
+  // The widths of the characters from the space on, as in font.c.
+  const WIDTHS = "3246666233663526" + "6466666666235556" + "6666666664665666" + "6666666666636366" + "3665665662453666" + "665656666664246";
+  const KEEP = new Set("H1 H2 H3 H4 H5 H6 P UL OL DL DT DD TABLE TR TD TH PRE BLOCKQUOTE CAPTION FIGCAPTION".split(" "));
   const SKIP = new Set("SCRIPT STYLE TEMPLATE SELECT TEXTAREA IFRAME NOSCRIPT HEAD".split(" "));
   const escape = text => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
   // NetCE resolves links against its own address, which can't be longer than 127 characters.
@@ -244,8 +249,83 @@
     Promise.all(loads).then(() => { sheetReady = true; });
   }
 
+  const textOf = html => clean(html.replace(/<[^>]*>/g, "").replace(/&(amp|lt|quot);/g, "&"));
+  const widthOf = html => [...textOf(html)].reduce((sum, c) => sum + +(WIDTHS[c.charCodeAt(0) - 32] || 6), 0);
+
+  // A cell is one paragraph.
+  const flat = (html, keepLines) => html.replace(/<\/li>\s*<li>/g, ", ")
+    .replace(/<\/?(div|p|[uod]l|li|d[td]|h\d|pre|blockquote|figcaption)>/gi, " ").replace(/<BR>/g, keepLines ? "<BR>" : " ").trim();
+
+  const isLayout = table => /^(presentation|none)$/.test(table.getAttribute("role")) || table.querySelector("table, h1, h2, h3, form");
+
+  function readRows(table) {
+    const rows = [], taken = []; // For how many more rows a cell from above fills each column.
+    for (const row of table.rows) {
+      if (used > MAX_USED) break;
+      const cells = [];
+      let column = 0;
+      for (const cell of getComputedStyle(row).display === "none" ? [] : row.cells) {
+        while (taken[column] > 0) column++;
+        const style = getComputedStyle(cell), span = Math.min(cell.colSpan, 100);
+        const html = style.display === "none" ? "" : inside(cell, style, false).trim();
+        if (html) cells.push({ column, span, html, isHead: cell.tagName === "TH" });
+        for (let i = 0; i < span; i++) taken[column++] = cell.rowSpan || Infinity;
+      }
+      taken.forEach((count, i) => { taken[i] = count - 1; });
+      if (cells.length) rows.push(cells);
+    }
+    return rows;
+  }
+
+  // Returns where each column starts, or null if they don't fit next to each other.
+  function placeColumns(rows) {
+    const widths = [];
+    for (const { column, span, html, isHead } of rows.filter(row => row.length > 1).flat()) {
+      if (span === 1) widths[column] = Math.max(widths[column] || 0, widthOf(html) + (isHead ? textOf(html).length : 0)); // Bold is wider.
+    }
+    let x = 0, end = 0;
+    const starts = [];
+    for (let i = 0; i < widths.length; i++) {
+      starts[i] = x;
+      if (!widths[i]) continue;
+      end = x + Math.min(widths[i], LAST_COLUMN);
+      x = Math.ceil((x + Math.min(widths[i], MAX_COLUMN) + COLUMN_GAP) / 4) * 4;
+    }
+    return end <= LINE_W ? starts : null;
+  }
+
+  // Only a table's own rows. Wide ones become a list, with the name of the column before each value.
+  function addTable(table) {
+    const rows = readRows(table), starts = placeColumns(rows);
+    const isHead = row => row.every(cell => cell.isHead);
+    const names = !starts && rows.length > 1 && isHead(rows[0]) ? rows.shift() : [];
+    const lines = rows.map(row => {
+      const head = isHead(row) ? "<NETCEHEAD>" : "";
+      if (row.length === 1 && !starts?.[row[0].column]) return `<TR>${head}${row[0].html}</TR>`;
+      if (row.some(({ html }) => /<netce(img|field)/.test(html))) return row.map(({ html }) => `<div>${html}</div>`).join("");
+      if (starts) {
+        return `<TR>${head}${row.map(({ column, html }, i) =>
+          `<TD${starts[column] ? ` x=${starts[column]}` : ""}>${flat(html, i === row.length - 1)}</TD>`).join("")}</TR>`;
+      }
+      return row.map(({ column, html }, i) => {
+        if (!i) return `<TR><NETCEHEAD>${flat(html)}</TR>`;
+        const name = names.find(cell => cell.column <= column && column < cell.column + cell.span);
+        const label = name ? `${escape(cut(textOf(name.html), 30))}: ` : "";
+        used += label.length;
+        return `<DD>${label}${flat(html)}</DD>`;
+      }).join("");
+    });
+    return (table.caption ? walk(table.caption, getComputedStyle(table), false) : "") + lines.join("");
+  }
+
+  function inside(node, style, inPre) {
+    let inner = "";
+    for (const child of childrenOf(node)) inner += walk(child, style, inPre);
+    return inner;
+  }
+
   function walk(node, parentStyle, inPre) {
-    if (used > MAX_USED) return ""; // NetCE's memory is full before this.
+    if (used > MAX_USED || done.has(node)) return ""; // NetCE's memory is full before this.
     if (node.nodeType === Node.TEXT_NODE) {
       if (muted || parentStyle.visibility !== "visible") return "";
       const text = inPre ? node.data : node.data.replace(/\s+/g, " ");
@@ -255,6 +335,10 @@
     if (node.nodeType !== Node.ELEMENT_NODE || node.namespaceURI.endsWith("svg")) return "";
     const tag = node.tagName, style = getComputedStyle(node), field = isField(node);
     if (!field && (SKIP.has(tag) || style.display === "none" || isTiny(node, style))) return "";
+    if (menusWait && node.matches("nav, [role=navigation]")) {
+      menus.push(node);
+      return "";
+    }
     if (tag === "BR" || tag === "HR") return `<${tag}>`;
     if (tag === "IMG") {
       if (muted) return "";
@@ -267,10 +351,11 @@
     let inner = "";
     if (field) inner = addField(node);
     else if (isButton(node)) inner = addButton(node);
+    else if (tag === "TABLE" && !isLayout(node)) inner = addTable(node);
     else {
       const before = muted;
       muted ||= isShortLabel(node);
-      for (const child of childrenOf(node)) inner += walk(child, style, inPre || tag === "PRE");
+      inner = inside(node, style, inPre || tag === "PRE");
       muted = before;
     }
 
@@ -287,8 +372,23 @@
     return tag === "LI" ? `<li>${inner}</li>` : `<div>${inner}</div>`;
   }
 
-  const root = document.body || document.documentElement;
-  const html = walk(root, getComputedStyle(root), false);
+  // An open dialog comes first, then the article, then everything around it, and the menus last.
+  const root = document.body || document.documentElement, rootStyle = getComputedStyle(root);
+  const biggest = selector => [...document.querySelectorAll(selector)].filter(isUsable)
+    .sort((a, b) => b.innerText.length - a.innerText.length)[0];
+  const dialog = biggest("dialog[open], [aria-modal=true]");
+  let main = biggest("main, [role=main]") || biggest("article");
+  if (main && main.innerText.length < 200) main = null;
+  const show = node => {
+    const html = node ? walk(node, rootStyle, false) : "";
+    done.add(node);
+    return html.trim() && html;
+  };
+  const first = show(dialog) + show(main || root);
+  const rest = main ? show(root) : "";
+  menusWait = false;
+  const around = rest + menus.map(show).join("");
+  const html = first && around ? `${first}<HR>${around}` : first + around;
   if (images.length) showSheet();
   return {
     url: location.href,

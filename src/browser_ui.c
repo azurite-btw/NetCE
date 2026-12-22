@@ -477,14 +477,21 @@ static int draw_web_line(BrowserState *state, const char *line, int link, int y)
     uint8_t style = (uint8_t)*line++;
     bool bold = style & LINE_BOLD;
     bool in_link = style & LINE_IN_LINK;
-    int x = CONTENT_X + LINE_INDENT(style) * PAGE_INDENT;
+    const int left = CONTENT_X + LINE_INDENT(style) * PAGE_INDENT;
+    const uint8_t color = style & LINE_DIM ? COL_TEXT_SECONDARY : COL_TEXT_PRIMARY;
+    int x = left;
     if (in_link) link--;
+    if (style & LINE_QUOTE) fill(left - 6, y - 2, 2, PAGE_LINE_H, COL_BORDER);
+    if (style & LINE_RULE) fill(left, y + (*line ? 9 : 4), CONTENT_X + CONTENT_W - left, 1, COL_BORDER);
     while (*line) {
-        int n = (int)strcspn(line, "\x0e\x0f");
+        int n = (int)strcspn(line, "\x04\x0e\x0f");
         x = n && in_link ? draw_link_part(state, link, line, n, x, y, bold)
-                         : print_part(line, n, x, y, COL_TEXT_PRIMARY, bold);
+                         : print_part(line, n, x, y, color, bold);
         line += n;
-        if (*line == LINK_START) {
+        if (*line == COLUMN) {
+            x = left + COLUMN_X(line[1]);
+            line += 2;
+        } else if (*line == LINK_START) {
             in_link = true;
             line++;
         } else if (*line == LINK_END) {
