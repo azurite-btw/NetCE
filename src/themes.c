@@ -34,21 +34,19 @@ static const uint16_t palettes[THEME_COUNT + 1][COL_COUNT] = { /* The last one i
     THEME(0x0f0f14, 0x1a1b26, 0x292e42, 0x3b4261, 0xc0caf5, 0xa9b1d6, 0x565f89, 0x7aa2f7, 0x737aa2)
 };
 
-#define MIX_MAX 24
-
-/* Mixes two colors, with a weight of 0 to MIX_MAX for the first one. */
+/* Mixes two colors, with a weight of 0 to THEMES_FADE_STEPS for the first one. */
 static uint16_t mix(uint16_t a, uint16_t b, int weight) {
-    uint16_t out = 0;
+    uint16_t out = (weight * 2 >= THEMES_FADE_STEPS ? a : b) & 0x8000; /* The lowest green bit. */
     for (int shift = 0; shift <= 10; shift += 5)
-        out |= (uint16_t)((((a >> shift & 31) * weight + (b >> shift & 31) * (MIX_MAX - weight)) / MIX_MAX) << shift);
+        out |= (uint16_t)((((a >> shift & 31) * weight + (b >> shift & 31) * (THEMES_FADE_STEPS - weight)) / THEMES_FADE_STEPS) << shift);
     return out;
 }
 
 void themes_apply(uint8_t theme) {
     const uint16_t *colors = palettes[theme];
     gfx_SetPalette(palettes[theme], sizeof(palettes[theme]), 0);
-    gfx_palette[COL_FADE_FAR]  = mix(colors[COL_TEXT_PRIMARY], colors[COL_BG_SECONDARY], MIX_MAX / 3);
-    gfx_palette[COL_FADE_NEAR] = mix(colors[COL_TEXT_PRIMARY], colors[COL_BG_SECONDARY], MIX_MAX * 2 / 3);
+    gfx_palette[COL_FADE_FAR]  = mix(colors[COL_TEXT_PRIMARY], colors[COL_BG_SECONDARY], THEMES_FADE_STEPS / 3);
+    gfx_palette[COL_FADE_NEAR] = mix(colors[COL_TEXT_PRIMARY], colors[COL_BG_SECONDARY], THEMES_FADE_STEPS * 2 / 3);
     for (int i = 0; i < THEME_COUNT; i++) {
         gfx_palette[COL_SWATCHES + i * 3]     = palettes[i][COL_BG_PRIMARY];
         gfx_palette[COL_SWATCHES + i * 3 + 1] = palettes[i][COL_TEXT_PRIMARY];
@@ -56,8 +54,11 @@ void themes_apply(uint8_t theme) {
     }
 }
 
-/* Colors changed while the screen refreshes show as a line across it. */
-static void wait_for_refresh(void) {
+uint16_t themes_blend(uint8_t theme, uint8_t color, int weight) {
+    return mix(palettes[theme][color], palettes[theme][COL_BG_PRIMARY], weight);
+}
+
+void themes_wait_for_refresh(void) {
     const uint8_t vertical_compare = 1 << 3;
     lcd_IntAcknowledge = vertical_compare;
     /* Limited, so that a missed signal cannot freeze the program. */
@@ -65,21 +66,20 @@ static void wait_for_refresh(void) {
 }
 
 bool themes_fade(uint8_t theme) {
-    static uint16_t from[COL_COUNT]; /* Black at first. */
+    static uint16_t from[COL_COUNT];
     static uint8_t target = THEME_BLACK;
     static uint8_t weight;
     if (theme != target) {
-        if (target != THEME_BLACK)
-            for (int i = 0; i < COL_COUNT; i++) from[i] = gfx_palette[i];
+        for (int i = 0; i < COL_COUNT; i++) from[i] = gfx_palette[i];
         target = theme;
         weight = 0;
     }
-    if (weight == MIX_MAX) return false;
+    if (weight == THEMES_FADE_STEPS) return false;
     weight++;
     uint16_t next[COL_COUNT]; /* Prepared first, so that all colors change at once. */
     for (int i = 0; i < COL_COUNT; i++) next[i] = mix(palettes[theme][i], from[i], weight);
-    wait_for_refresh();
-    if (weight == MIX_MAX) themes_apply(theme);
+    themes_wait_for_refresh();
+    if (weight == THEMES_FADE_STEPS) themes_apply(theme);
     else gfx_SetPalette(next, sizeof(next), 0);
     return true;
 }

@@ -514,6 +514,16 @@ static void test_theme_contrast(void) {
     assert(ok);
 }
 
+static void test_blend_ends(void) {
+    for (int t = 0; t < THEME_COUNT; t++) {
+        themes_apply((uint8_t)t);
+        for (int i = 0; i < COL_COUNT; i++) {
+            assert(themes_blend((uint8_t)t, (uint8_t)i, THEMES_FADE_STEPS) == gfx_palette[i]);
+            assert(themes_blend((uint8_t)t, (uint8_t)i, 0) == gfx_palette[COL_BG_PRIMARY]);
+        }
+    }
+}
+
 static void test_fade_out(void) {
     while (themes_fade(3)) {}
     assert(gfx_palette[COL_BG_PRIMARY] != 0);
@@ -526,6 +536,7 @@ static void test_fade_out(void) {
 int main(void) {
     test_theme_selector();
     test_theme_contrast();
+    test_blend_ends();
     test_fade_out();
     test_navigation();
     test_tabs();

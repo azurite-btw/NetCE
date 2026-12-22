@@ -5,6 +5,7 @@
 #include "browser_state.h"
 #include "browser_ui.h"
 #include "input.h"
+#include "intro.h"
 #include "themes.h"
 
 int main(void) {
@@ -13,6 +14,7 @@ int main(void) {
     gfx_Begin();
     gfx_SetDrawBuffer();
     browser_state_init(&state);
+    intro_play(&state);
     input_init();
 
     do {

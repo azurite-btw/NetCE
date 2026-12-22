@@ -279,7 +279,7 @@ static void draw_link(const BrowserState *state, int index) {
         print(GLYPH_DOT, CONTENT_X + CONTENT_W - 12, y + 8, COL_ACCENT);
 }
 
-static void draw_home(void) {
+void browser_ui_draw_wordmark(const uint8_t colors[5]) {
     /* "NetCE" in 5x7 blocks of 4x4 pixels. */
     static const uint8_t wordmark[5][7] = {
         { 0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11 },
@@ -294,8 +294,13 @@ static void draw_home(void) {
             for (int col = 0; col < 5; col++)
                 if (wordmark[i][row] & (16 >> col))
                     fill(SCREEN_WIDTH / 2 - 56 + i * 23 + col * 4, center_y - 14 + row * 4, 4, 4,
-                         i < 3 ? COL_TEXT_PRIMARY : COL_ACCENT);
-    print_centered("UP: address    MODE: menu", 0, SCREEN_WIDTH - 1, center_y + 28, COL_TEXT_SECONDARY);
+                         colors[i]);
+}
+
+static void draw_home(void) {
+    static const uint8_t colors[5] = { COL_TEXT_PRIMARY, COL_TEXT_PRIMARY, COL_TEXT_PRIMARY, COL_ACCENT, COL_ACCENT };
+    browser_ui_draw_wordmark(colors);
+    print_centered("UP: address    MODE: menu", 0, SCREEN_WIDTH - 1, VIEWPORT_Y + VIEWPORT_H / 2 + 28, COL_TEXT_SECONDARY);
 }
 
 static void draw_portal(int y, const char *heading, const char *line1, const char *line2, const char *subheading) {

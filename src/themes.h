@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #define THEME_COUNT 8
+#define THEMES_FADE_STEPS 24 /* The largest weight when mixing colors. */
 #define THEME_BLACK THEME_COUNT /* Only for themes_fade(), before exiting. */
 
 extern const char *const theme_names[THEME_COUNT];
@@ -12,7 +13,13 @@ extern const char *const theme_names[THEME_COUNT];
 /* Loads the theme's colors, and the swatches of all themes, into the palette. */
 void themes_apply(uint8_t theme);
 
-/* Call often: blends to the theme over 24 screen refreshes, and from black the first time.
+/* A color of the theme, mixed with its page color. A weight of 0 gives the page color. */
+uint16_t themes_blend(uint8_t theme, uint8_t color, int weight);
+
+/* Colors changed while the screen refreshes show as a line across it, so call this first. */
+void themes_wait_for_refresh(void);
+
+/* Call often: blends from the colors on screen to the theme, one step per screen refresh.
  * Returns true if it waited for a refresh. */
 bool themes_fade(uint8_t theme);
 

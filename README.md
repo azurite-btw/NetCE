@@ -145,6 +145,7 @@ Autosave is off by default. When it is on, NetCE saves tabs, tab history and boo
 |---|---|
 | `main.c` | Startup, main loop, save on exit, cleanup |
 | `browser_state.c` | Tabs, navigation, history, bookmarks, link targets, saving and loading |
+| `intro.c` | Startup animation |
 | `input.c` | Keypad scanning and the actions for each focus mode |
 | `browser_ui.c` | All screen drawing, including built-in page content |
 | `themes.c` | Theme names and color palettes |
@@ -165,9 +166,11 @@ There are two kinds of redraw, because a full page takes about 35 ms and most ke
 
 ### Animations
 
-Animations never delay a key press, because each one advances a step per redraw or per main loop pass:
+`intro_play()` in `intro.c` shows the startup intro for about a second. Any key skips it. The letters and the line have their own palette entries, so they can fade while the page is still hidden.
 
-- `themes_fade()` blends the palette when the theme changes, at startup and on exit. No drawing is needed. It takes small steps at the start of a screen refresh, because the display shows large color changes as a diagonal line.
+The other animations never delay a key press, because each one advances a step per redraw or per main loop pass:
+
+- `themes_fade()` blends the palette when the theme changes, after the intro and on exit. No drawing is needed. It takes small steps at the start of a screen refresh, because the display shows large color changes as a diagonal line.
 - `draw_dropdown()` unrolls the menu and theme selector, and glides the highlight to the selected item.
 - `draw_loading_line()` sweeps under the header when a page opens. It is only for looks: pages appear at once.
 - The address bar cursor blinks after half a second without keys. `update_omnibar()` counts `blink_time`.
