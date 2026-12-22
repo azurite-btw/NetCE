@@ -1,4 +1,6 @@
 obj/
+bin/*.map
+bin/*.obj
 *.rom
 Obsidian/*/.obsidian/workspace*.json
 Obsidian/*/.trash/

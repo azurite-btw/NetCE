@@ -14,6 +14,14 @@ make
 
 The output is `bin/NETCE.8xp`. The Makefile sets the program name, icon (`icon.png`), compression, link-time optimization and the archived flag.
 
+## Test
+
+`tests/test_state.c` checks tabs, history, bookmarks and saving on a PC, with `fileioc` replaced by an in-memory stub. It needs `gcc`, not the calculator toolchain:
+
+```bash
+mkdir -p obj && gcc -Wall -Wextra -g -fsanitize=address,undefined -Itests/stub -Isrc tests/test_state.c src/browser_state.c -o obj/test_state && obj/test_state
+```
+
 ## Install
 
 1. Send `bin/NETCE.8xp` to the calculator with TI Connect CE or a similar tool.
@@ -134,6 +142,8 @@ After changing `state->url`, call `browser_refresh_url_cache()`. It updates `url
 ### Save format
 
 `NETCESV` is a raw dump of C structs: a header, all 10 tab slots, the bookmark count and all 10 bookmark slots. The header starts with the magic `NCE6` and a version. NetCE writes version 7 and reads versions 6 and 7. The header field `reserved_theme_mode` now stores whether Home was active.
+
+`BrowserTab` is packed because toolchain v15.0 aligns `int16_t` to 2 bytes, which would otherwise change the layout.
 
 Changing `BrowserTab`, `BookmarkItem` or any limit in the table above changes this layout. If you do, increase `SAVE_VERSION` and handle or reject older versions in `browser_load_from_ram()`.
 

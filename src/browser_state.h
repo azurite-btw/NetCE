@@ -33,7 +33,8 @@ typedef struct {
     char url[MAX_URL_LEN];
 } BookmarkItem;
 
-typedef struct {
+/* Packed: saved to the AppVar as raw bytes, and int16_t alignment varies by toolchain version. */
+typedef struct __attribute__((packed)) {
     char url[MAX_URL_LEN];
     char title[MAX_TITLE_LEN];
     char history[MAX_HISTORY][MAX_URL_LEN];
