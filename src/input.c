@@ -197,6 +197,7 @@ static void show_selected_link(BrowserState *state) {
 
 static void focus_omnibar(BrowserState *state) {
     state->focus = FOCUS_OMNIBAR;
+    state->edit_scroll = 0;
     state->status_timer = 0; /* Messages cover the address bar. */
     strcpy(state->edit_url, state->url); /* Same size, and url is always terminated. */
     state->cursor_pos = (int16_t)strlen(state->edit_url);

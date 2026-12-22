@@ -199,7 +199,26 @@ static void draw_scroll_arrow(int tip_x, int y, int dir) {
     for (int i = 0; i < 3; i++) gfx_VertLine(tip_x + i * dir, y + 2 - i, 2 + i * 2);
 }
 
-static void draw_header(const BrowserLayout *layout, const BrowserState *state) {
+static int text_width(const char *text, int count) {
+    int w = 0;
+    for (int i = 0; i < count && text[i]; i++) w += (int)gfx_GetCharWidth(text[i]);
+    return w;
+}
+
+/* Scrolls only when the cursor gets within 3 characters of hidden text, so it moves freely
+ * in between and the fade never dims the character being edited. */
+static void update_edit_scroll(BrowserState *state, int max_w) {
+    const char *text = state->edit_url;
+    int first = state->edit_scroll;
+    int cursor = state->cursor_pos;
+    if (first > cursor - 3) first = cursor > 3 ? cursor - 3 : 0;
+    while (text_width(text + first, cursor + 3 - first) > max_w) first++;
+    /* After deleting, use the free space at the end. */
+    while (first > 0 && text_width(text + first - 1, MAX_URL_LEN) <= max_w) first--;
+    state->edit_scroll = (uint8_t)first;
+}
+
+static void draw_header(const BrowserLayout *layout, BrowserState *state) {
     gfx_SetColor(COL_BG_CHROME);
     gfx_FillRectangle(layout->header.x, layout->header.y, layout->header.w, layout->header.h);
 
@@ -282,15 +301,10 @@ static void draw_header(const BrowserLayout *layout, const BrowserState *state) 
         return;
     }
 
-    /* Drop characters from the left until the cursor fits, with up to 3 characters after it
-     * so that the fade below never dims the one being edited. */
     const int max_w = text_end_x - text_start_x;
-    const char *text = state->edit_url;
-    int cursor_x = 0, ahead_w = 0;
-    for (int i = 0; i < state->cursor_pos; i++) cursor_x += (int)gfx_GetCharWidth(text[i]);
-    for (int i = state->cursor_pos; text[i] && i < state->cursor_pos + 3; i++)
-        ahead_w += (int)gfx_GetCharWidth(text[i]);
-    while (cursor_x + ahead_w > max_w) cursor_x -= (int)gfx_GetCharWidth(*text++);
+    update_edit_scroll(state, max_w);
+    const char *text = state->edit_url + state->edit_scroll;
+    int cursor_x = text_width(text, state->cursor_pos - state->edit_scroll);
 
     int n = 0;
     for (int w = 0; text[n]; n++) {
@@ -300,6 +314,15 @@ static void draw_header(const BrowserLayout *layout, const BrowserState *state) 
 
     if (state->edit_url[0] == '\0')
         print_color("Search or type URL", text_start_x, text_y, COL_TEXT_SECONDARY, omni_fill);
+    /* Position bar: which part of the text is visible. */
+    int total_w = text_width(state->edit_url, MAX_URL_LEN);
+    if (total_w > max_w) {
+        gfx_SetColor(COL_ICON_MUTED);
+        gfx_HorizLine(text_start_x + text_width(state->edit_url, state->edit_scroll) * max_w / total_w,
+                      layout->omni_bar.y + layout->omni_bar.h - 3,
+                      text_width(text, n) * max_w / total_w);
+    }
+
     /* Arrows point to hidden text, and the two characters next to it fade out. */
     const int arrow_y = layout->omni_bar.y + (layout->omni_bar.h - 6) / 2;
     if (text != state->edit_url) draw_scroll_arrow(layout->omni_bar.x + 3, arrow_y, 1);

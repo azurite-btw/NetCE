@@ -60,6 +60,7 @@ typedef struct {
     /* Address Bar Edit Buffer (url changes only on submit) */
     char edit_url[MAX_URL_LEN];
     int16_t cursor_pos;
+    uint8_t edit_scroll; /* First visible character. Updated when drawn, because it depends on text width. */
     bool alpha_lock;
 
     /* Active Tab Navigation History */
