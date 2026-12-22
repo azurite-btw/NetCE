@@ -35,14 +35,14 @@ static void draw_surface(int x, int y, int w, int h, bool selected) {
     if (selected) fill(x + 2, y + 4, 2, h - 8, COL_ACCENT);
 }
 
-/* One animation step: half of the way plus min_step, so it slows down but always arrives. */
-static int ease(int value, int target, int min_step) {
+/* One animation step: a part of the way plus min_step, so it slows down but always arrives. */
+static int ease(int value, int target, int divisor, int min_step) {
     int distance = target - value;
     if (distance > 0) {
-        value += distance / 2 + min_step;
+        value += distance / divisor + min_step;
         return value > target ? target : value;
     }
-    value += distance / 2 - min_step;
+    value += distance / divisor - min_step;
     return value < target ? target : value;
 }
 
@@ -194,23 +194,18 @@ static void draw_message(const BrowserState *state, int x, int w) {
     }
 }
 
-/* The address bar shrinks to the size of the message, turns into it, and grows back. */
+/* The address bar shrinks into the message, and grows back when it ends. */
 static void draw_address_or_message(const BrowserState *state) {
     static int bar_w = OMNI_W;
     static bool is_message;
+    const int min_address_w = 100;
     bool show_message = state->status_timer > 0;
-    if (state->focus == FOCUS_OMNIBAR || (state->page_changed && !show_message)) {
-        is_message = show_message;
-        bar_w = OMNI_W;
-    } else if (is_message == show_message) {
-        bar_w = ease(bar_w, OMNI_W, 16);
-    } else {
-        int small_w = message_full_w(state);
-        if (small_w < 100) small_w = 100; /* Room for the start of the address. */
-        bar_w = ease(bar_w, small_w, 16);
-        if (bar_w == small_w) is_message = show_message;
-    }
-    message_moving = bar_w != OMNI_W;
+    int target_w = show_message ? message_full_w(state) : OMNI_W;
+    if (state->focus == FOCUS_OMNIBAR || (state->page_changed && !show_message)) bar_w = target_w;
+    else bar_w = ease(bar_w, target_w, 3, 4);
+    message_moving = bar_w != target_w;
+    /* Never show the address in less space than it needs. */
+    if (show_message ? !message_moving || bar_w <= min_address_w : bar_w >= min_address_w) is_message = show_message;
 
     int x = OMNI_X + (OMNI_W - bar_w) / 2;
     if (is_message) draw_message(state, x, bar_w);
@@ -222,7 +217,7 @@ static void draw_address_or_message(const BrowserState *state) {
 static void draw_tabs_message(const BrowserState *state) {
     static int w;
     int full_w = state->status_timer ? message_full_w(state) : 0;
-    w = state->page_changed && !full_w ? 0 : ease(w, full_w, 8);
+    w = state->page_changed && !full_w ? 0 : ease(w, full_w, 2, 8);
     message_moving = w != full_w;
     if (w >= 24) draw_message(state, (SCREEN_WIDTH - w) / 2, w);
 }
@@ -489,8 +484,8 @@ static bool dropdown_moving;
 static void draw_dropdown(int h, int selected_y) {
     static int highlight_y;
     if (dropdown_h == 0) highlight_y = selected_y;
-    highlight_y = ease(highlight_y, selected_y, 1);
-    dropdown_h = ease(dropdown_h, h, 8);
+    highlight_y = ease(highlight_y, selected_y, 2, 1);
+    dropdown_h = ease(dropdown_h, h, 2, 8);
     draw_card(DROPDOWN_X, DROPDOWN_Y, DROPDOWN_W, dropdown_h, COL_BG_SECONDARY, COL_BORDER);
     font_set_clip(DROPDOWN_Y, (uint8_t)(DROPDOWN_Y + dropdown_h - 2));
     draw_surface(DROPDOWN_X + 4, highlight_y, DROPDOWN_W - 8, DROPDOWN_ROW, true);
@@ -540,7 +535,7 @@ void browser_ui_draw(BrowserState *state) {
     if (drawn_link[1] != selected) link_bar_h = 0;
     /* One more redraw after it is complete, for the other buffer. */
     bool link_bar_moving = link_bar_h < LINK_BAR_H;
-    link_bar_h = ease(link_bar_h, LINK_BAR_H, 1);
+    link_bar_h = ease(link_bar_h, LINK_BAR_H, 2, 1);
 
     font_set_clip(VIEWPORT_Y, NAVBAR_Y); /* Bookmarks can be taller than the page area. */
     if (state->page_changed) {
