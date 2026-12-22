@@ -248,7 +248,7 @@ void browser_toggle_bookmark(BrowserState *state) {
 
 const PageLink *browser_fixed_links(BrowserPageType type, int *count) {
     static const PageLink tiplanet[] = {
-        { "Cemetech Developer Hub", "https://cemetech.net" },
+        { "Cemetech Developer Hub", "https://www.cemetech.net" },
         { "NetCE Browser Guide", "about:help" },
         { "Saved Bookmarks", "chrome://bookmarks" }
     };
@@ -259,7 +259,7 @@ const PageLink *browser_fixed_links(BrowserPageType type, int *count) {
     };
     static const PageLink help[] = {
         { "Try Sample Page: TI-Planet", "https://tiplanet.org" },
-        { "Try Sample Page: Cemetech", "https://cemetech.net" }
+        { "Try Sample Page: Cemetech", "https://www.cemetech.net" }
     };
     switch (type) {
         case PAGE_TIPLANET: *count = 3; return tiplanet;
@@ -378,7 +378,7 @@ void browser_state_init(BrowserState *state) {
         state->home_active = true;
         state->bookmark_count = 0;
         add_bookmark(state, "TI-Planet", "https://tiplanet.org");
-        add_bookmark(state, "Cemetech", "https://cemetech.net");
+        add_bookmark(state, "Cemetech", "https://www.cemetech.net");
         add_bookmark(state, "NetCE Help", "about:help");
     }
     show_page(state);
