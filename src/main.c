@@ -2,6 +2,7 @@
 #include <keypadc.h>
 #include <ti/getcsc.h>
 #include <sys/timers.h>
+#include "config.h"
 #include "browser_state.h"
 #include "browser_ui.h"
 #include "input.h"
@@ -10,7 +11,7 @@
 #include "web.h"
 
 int main(void) {
-    static BrowserState state; /* Too large for the stack. */
+    IN_PROGRAM static BrowserState state; /* Too large for the stack. */
 
     gfx_Begin();
     gfx_SetDrawBuffer();

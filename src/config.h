@@ -52,4 +52,8 @@ enum {
     COL_SWATCHES = 16   /* Page, text and accent color of each theme, for the selector */
 };
 
+/* Stores a large variable in the program itself, not in the 53 KB that lwIP-CE's heap shares with all
+ * other variables. TLS runs out of memory without this. */
+#define IN_PROGRAM __attribute__((section(".data")))
+
 #endif

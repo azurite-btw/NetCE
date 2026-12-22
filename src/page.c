@@ -3,11 +3,11 @@
 #include "font.h"
 #include <string.h>
 
-#define TEXT_SIZE 10240 /* Together with the other data, this leaves lwIP-CE the 24 KB of heap that TLS needs. */
+#define TEXT_SIZE 10240
 #define MAX_LINKS 160
 #define MAX_LINES 2500 /* Keeps scroll positions within 16 bits. */
 
-static char text[TEXT_SIZE]; /* Lines from the start, link addresses from the end. */
+IN_PROGRAM static char text[TEXT_SIZE]; /* Lines from the start, link addresses from the end. */
 static struct { uint16_t line, href; } links[MAX_LINKS];
 static uint8_t link_count;
 static int pos, line_start, line_w, lines, hrefs;
