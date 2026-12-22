@@ -10,7 +10,7 @@
 #define MAX_IMAGES 40
 #define MAX_IMAGE_W 280
 #define MAX_IMAGE_H 120
-#define IMAGES_ROOM 16000 /* Bytes for all loaded images. lwIP-CE leaves about 36 KB, and needs some for connections. */
+#define IMAGES_ROOM 24000 /* Bytes for all loaded images. lwIP-CE leaves about 36 KB, and needs some for connections. */
 
 void images_clear(void);
 int images_add(int w, int h);        /* Returns the image's number, or -1 if it can't be shown. */

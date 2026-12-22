@@ -600,30 +600,30 @@ static int load_wanted(int scroll_y, int w) {
 static void test_culling(void) {
     images_clear();
     for (int i = 0; i < 6; i++) { /* There is memory for three. */
-        assert(images_add(88, 120) == i);
+        assert(images_add(130, 120) == i);
         images_set_line(i, i * 20); /* 220 pixels apart, starting at 8. */
     }
-    assert(load_wanted(0, 88) == 2 && is_loaded(0) && is_loaded(1) && images_want(0, &redraw) == -1);
+    assert(load_wanted(0, 130) == 2 && is_loaded(0) && is_loaded(1) && images_want(0, &redraw) == -1);
     assert(images_is_visible(0) && !images_is_visible(1));
-    assert(load_wanted(440, 88) > 0 && is_loaded(1) && is_loaded(2) && is_loaded(3) && loaded_images() == 3);
-    assert(load_wanted(1000, 88) > 0 && is_loaded(5) && !is_loaded(2) && loaded_images() == 3);
-    assert(load_wanted(0, 88) == 2 && is_loaded(0) && is_loaded(1));
+    assert(load_wanted(440, 130) > 0 && is_loaded(1) && is_loaded(2) && is_loaded(3) && loaded_images() == 3);
+    assert(load_wanted(1000, 130) > 0 && is_loaded(5) && !is_loaded(2) && loaded_images() == 3);
+    assert(load_wanted(0, 130) == 2 && is_loaded(0) && is_loaded(1));
 
     /* Two images are visible, with memory for one: the one that is less hidden is loaded. */
     images_clear();
-    for (int i = 0; i < 3; i++) images_add(180, 120), images_set_line(i, i * 12);
-    assert(load_wanted(0, 180) == 1 && is_loaded(0) && !is_loaded(1) && images_is_visible(1));
+    for (int i = 0; i < 3; i++) images_add(280, 120), images_set_line(i, i * 12);
+    assert(load_wanted(0, 280) == 1 && is_loaded(0) && !is_loaded(1) && images_is_visible(1));
     redraw = false;
-    assert(load_wanted(20, 180) == 0 && load_wanted(70, 180) == 1 && !is_loaded(0) && is_loaded(1) && images_is_visible(0) && redraw);
+    assert(load_wanted(20, 280) == 0 && load_wanted(70, 280) == 1 && !is_loaded(0) && is_loaded(1) && images_is_visible(0) && redraw);
     redraw = false;
-    assert(load_wanted(30, 180) == 1 && is_loaded(0) && load_wanted(140, 180) == 1 && is_loaded(1) && load_wanted(1000, 180) == 0);
+    assert(load_wanted(30, 280) == 1 && is_loaded(0) && load_wanted(140, 280) == 1 && is_loaded(1) && load_wanted(1000, 280) == 0);
 
     /* All positions, both ways: no picture is missing on the screen. */
     images_clear();
-    for (int i = 0; i < MAX_IMAGES; i++) images_add(88, 120), images_set_line(i, i * 12);
+    for (int i = 0; i < MAX_IMAGES; i++) images_add(130, 120), images_set_line(i, i * 12);
     for (int y = 0; y < 2 * MAX_IMAGES * 132; y += 7) {
         int scroll_y = y < MAX_IMAGES * 132 ? y : 2 * MAX_IMAGES * 132 - y;
-        load_wanted(scroll_y, 88);
+        load_wanted(scroll_y, 130);
         for (int i = 0; i < MAX_IMAGES; i++) assert(is_loaded(i) || !images_is_visible(i));
         assert(loaded_images() <= 3);
     }
@@ -771,7 +771,7 @@ static void open_form(void) {
 }
 
 static const char *body(void) {
-    assert(strncmp(last_request, "POST netce:act HTTP/1.1\r\nHost: netce\r\n", 38) == 0 && strstr(last_request, "\r\nX-NetCE-Room: 16000\r\n"));
+    assert(strncmp(last_request, "POST netce:act HTTP/1.1\r\nHost: netce\r\n", 38) == 0 && strstr(last_request, "\r\nX-NetCE-Room: 24000\r\n"));
     const char *text = strstr(last_request, "\r\n\r\n") + 4;
     assert(atoi(strstr(last_request, "Content-Length: ") + 16) == (int)strlen(text));
     return text;
