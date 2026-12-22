@@ -166,7 +166,7 @@ There are two kinds of redraw, because a full page takes about 35 ms and most ke
 
 ### Animations
 
-`intro.c` has the startup and closing animations. Any key skips them. `intro_play()` fades in the title, then slides in the two bars while the page fades in. `outro_play()` does the reverse, shows a message below the title and fades to black. The title has its own palette entries, so it can fade while the page is hidden. The bars slide by copying rows from the complete page in the back buffer.
+`intro.c` has the startup and closing animations. Any key skips them. `intro_play()` types the title with a cursor like the one in the address bar, then slides in the two bars while the page fades in. `outro_play()` slides the bars out, shows the title with a message below it and fades to black. The title has its own palette entries, so it can fade while the page is hidden. The bars slide by copying rows from the complete page in the back buffer.
 
 The other animations never delay a key press, because each one advances a step per redraw or per main loop pass:
 

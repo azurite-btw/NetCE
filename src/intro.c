@@ -78,16 +78,42 @@ static bool slide_page(uint8_t theme, bool opening) {
 static void draw_page(BrowserState *state) {
     browser_redraw_page(state);
     browser_ui_draw(state);
-    if (state->home_active) browser_ui_draw_wordmark(COL_NET, COL_CE);
+    if (state->home_active) browser_ui_draw_wordmark(5, COL_NET, COL_CE);
+}
+
+/* Shows the first letters of the title for a while, with or without a cursor after them. */
+static bool show_letters(int letters, bool cursor, int time) {
+    const int x = SCREEN_WIDTH / 2 - 56 + letters * 23;
+    const int y = VIEWPORT_Y + VIEWPORT_H / 2 - 18;
+    if (!next_refresh()) return false;
+    gfx_SetColor(COL_BG_PRIMARY);
+    gfx_FillRectangle(x - 23, y, 4, 36); /* The cursor before the last letter. */
+    browser_ui_draw_wordmark(letters, COL_NET, COL_CE);
+    gfx_SetColor(cursor ? COL_CE : COL_BG_PRIMARY);
+    gfx_FillRectangle(x, y, 4, 36);
+    while (--time > 0)
+        if (!next_refresh()) return false;
+    return true;
+}
+
+/* Types the title like an address. */
+static bool type_title(void) {
+    static const uint8_t steps[][3] = { /* Letters, cursor, time */
+        { 0, 1, 16 }, { 0, 0, 10 }, { 0, 1, 12 },
+        { 1, 1, 8 }, { 2, 1, 6 }, { 3, 1, 9 }, { 4, 1, 6 }, /* Uneven, like real typing. */
+        { 5, 1, 16 }, { 5, 0, 10 }, { 5, 1, 12 }, { 5, 0, 6 }
+    };
+    bool finished = true;
+    gfx_SetDrawScreen();
+    for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]) && finished; i++)
+        finished = show_letters(steps[i][0], steps[i][1], steps[i][2]);
+    gfx_SetDrawBuffer();
+    return finished;
 }
 
 static bool play_opening(BrowserState *state) {
     const uint8_t theme = state->theme;
-    for (int time = 1; time <= FADE_TIME; time++) {
-        if (!next_refresh()) return false;
-        set_title(theme, time / 2);
-    }
-    if (!pause()) return false;
+    if (!type_title()) return false;
     if (!state->home_active) {
         for (int weight = THEMES_FADE_STEPS - 1; weight >= 0; weight--) {
             if (!next_refresh()) return false;
@@ -105,16 +131,15 @@ static bool play_opening(BrowserState *state) {
 
 void intro_play(BrowserState *state) {
     hide_page(state->theme);
-    set_title(state->theme, 0);
+    set_title(state->theme, THEMES_FADE_STEPS);
     gfx_FillScreen(COL_BG_PRIMARY);
-    browser_ui_draw_wordmark(COL_NET, COL_CE);
     gfx_SwapDraw();
+    gfx_Wait();
     released = false;
     if (play_opening(state)) return;
 
     /* Skipped: themes_fade() brings in the page. */
     draw_page(state);
-    if (state->home_active) set_title(state->theme, THEMES_FADE_STEPS);
     gfx_SwapDraw();
 }
 
@@ -136,7 +161,7 @@ void outro_play(BrowserState *state, const char *message) {
     if (!state->home_active) set_title(theme, 0);
     gfx_palette[COL_MESSAGE] = themes_blend(theme, COL_TEXT_SECONDARY, 0);
     gfx_FillScreen(COL_BG_PRIMARY);
-    browser_ui_draw_wordmark(COL_NET, COL_CE);
+    browser_ui_draw_wordmark(5, COL_NET, COL_CE);
     browser_ui_draw_message(message, COL_MESSAGE);
     gfx_SwapDraw();
     for (int weight = 1; weight <= THEMES_FADE_STEPS; weight++) {
@@ -149,7 +174,7 @@ void outro_play(BrowserState *state, const char *message) {
     /* The same picture in the theme's colors, which themes_fade() can turn black. */
     themes_apply(theme);
     gfx_FillScreen(COL_BG_PRIMARY);
-    browser_ui_draw_wordmark(COL_TEXT_PRIMARY, COL_ACCENT);
+    browser_ui_draw_wordmark(5, COL_TEXT_PRIMARY, COL_ACCENT);
     browser_ui_draw_message(message, COL_TEXT_SECONDARY);
     gfx_SwapDraw();
     while (themes_fade(THEME_BLACK))
