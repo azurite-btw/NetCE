@@ -44,17 +44,13 @@ NetCE uses lwIP-CE, a network stack that runs on the calculator, including TLS. 
 2. Run `prgmINSTALL`. It installs lwIP-CE as an app. Afterwards the installer and its `LWIP` AppVars can be deleted, but keep `lwip.8xv` and `lwIPCERT.8xv`.
 3. Connect the calculator to a network. lwIP-CE supports a Linux or macOS computer over the normal USB cable, an ESP32 Wi-Fi bridge, or a USB Ethernet adapter. Its [documentation](https://cagscalclabs.github.io/lwip-ce/getting-started.html) covers all three.
 
-For a Linux computer, install `pyusb`, plug in the calculator and run the bridge as a normal user. It asks for your password to set up the network, and undoes its changes when you press Ctrl+C:
-
-```bash
-python3 lwip/tools/lwip-acm-bridge.py
-```
-
-In a second terminal, start the web helper. It needs only Python and, to run the scripts of pages, Google Chrome or Chromium. It keeps running when the bridge stops:
+For a Linux computer, install `pyusb` and, to run the scripts of pages, Google Chrome or Chromium. Plug in the calculator and run this as a normal user:
 
 ```bash
 python3 tools/web_helper.py
 ```
+
+It runs lwIP-CE's bridge and a helper that loads web pages. The bridge asks for your password to set up the network. It stops whenever NetCE closes, so the program starts it again and may ask again. Ctrl+C stops everything and undoes the changes. `--no-bridge` runs only the helper.
 
 Then start NetCE and open an address. An address without `http://` or `https://` uses `http://`, and most sites redirect that to `https://`.
 
@@ -74,6 +70,8 @@ What to expect:
 - The code after a secure connection error, as in `(2:1461)`, is the file number from lwIP-CE's `logging.h` and the line in that file.
 - Only one page is kept in memory, so switching between tabs loads the page again.
 - Without the helper, the program does not react to keys during parts of a secure connection's setup.
+
+- After a restart, NetCE asks before it opens the last web page again. Press ENTER to load it. Nothing connects until then.
 
 ## Controls
 
@@ -242,7 +240,9 @@ Data goes from the socket through `http_take()`, which leaves only the body, and
 - `chrome.py` controls Chrome through a pipe, with one tab per page. It waits for the page to load and its text to stop changing, for 15 seconds at most. Then `page.js` turns what is visible into HTML with only the tags that `html.c` knows. If the address changed, NetCE first gets a redirect to the new one, and the loaded page is kept for its next request.
 - `fetch()` loads the page without scripts if Chrome is missing, fails or gets an answer in `REFUSED`. It removes scripts, styles, drawings and comments. Its own errors are pages with status 502.
 
-`python3 tests/test_helper.py` tests all of this.
+`Bridge` keeps the bridge running, and waits for it to clean up at the end. `python3 tests/test_helper.py` tests all of this.
+
+A restored web page is not loaded: `browser_state_init()` calls `web_hold()`, and the page asks first. Without a network, a load fails after 10 seconds, or after 20 if the cable's link is up but no address arrives.
 
 Memory is tight. lwIP-CE takes its memory from the program's heap and needs at least 24 KB for TLS. The heap is what remains after NetCE's own variables. With 29 KB the calculator ran out of memory during a handshake, so the two largest variables are marked `IN_PROGRAM` and the heap is about 50 KB. NetCE needs about 67 KB of free RAM to run because of this. Check `___heap_low` and `___heap_high` in `bin/NETCE.map` after adding large variables. `BSSHEAP_LOW` in the Makefile keeps NetCE out of the memory that lwIP-CE reserves, and `LIBLOAD_OPTIONAL` lets NetCE start without lwIP-CE.
 

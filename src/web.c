@@ -11,15 +11,17 @@
 #define PASS_TIME 16           /* ms, as in main.c */
 #define CONNECT_TIMEOUT 60000  /* A TLS handshake takes the calculator a while. */
 #define LINK_TIMEOUT 10000
+#define ADDRESS_TIMEOUT 20000 /* From the network, with the cable connected. */
 #define STALL_TIMEOUT 30000
 #define MAX_REDIRECTS 5
+#define NO_NETWORK "No network: check the cable and the bridge"
 
 /* tools/web_helper.py, on the computer that runs the USB bridge. */
 #define HELPER_HOST "10.84.0.1"
 #define HELPER_PORT 8084
 #define HELPER_TIMEOUT 5000
 
-typedef enum { WEB_IDLE, WEB_WAITING, WEB_CONNECTING, WEB_RECEIVING, WEB_DONE, WEB_FAILED } WebState;
+typedef enum { WEB_IDLE, WEB_HELD, WEB_WAITING, WEB_CONNECTING, WEB_RECEIVING, WEB_DONE, WEB_FAILED } WebState;
 
 static WebState web_state;
 static bool network_up;
@@ -79,6 +81,16 @@ void web_show(BrowserState *state) {
     } else if (web_state == WEB_DONE && html_title()[0]) {
         browser_set_title(state->tab, html_title());
     }
+}
+
+void web_hold(BrowserState *state) {
+    if (web_state != WEB_WAITING) return;
+    web_state = WEB_HELD;
+    state->loading_w = state->loading_target = 0;
+}
+
+bool web_held(void) {
+    return web_state == WEB_HELD;
 }
 
 void web_reload(BrowserState *state) {
@@ -229,7 +241,7 @@ static const char *secure_error(void) {
 
 static const char *connect_error(void) {
     lwip_netif_info_t info;
-    if (!lwip_default_netif_info(&info) || !info.link_up) return "No network: check the USB cable";
+    if (!lwip_default_netif_info(&info) || !info.link_up) return NO_NETWORK;
     switch (lwip_socket_last_error(connection)) {
         case LWIP_ERR_DNS: return "Site not found";
         case LWIP_ERR_MEM: return "Not enough memory to connect";
@@ -325,10 +337,13 @@ static void step(BrowserState *state) {
         web_state = WEB_RECEIVING;
         set_progress(state, 160);
     } else if (status == LWIP_STATUS_WAITING_SERVICES) {
-        /* Without a cable this would otherwise take the whole timeout. */
+        /* Without a network this would otherwise take the whole timeout. The link is also up when
+         * another program on the computer has opened the calculator's port. */
         lwip_netif_info_t info;
-        if (lwip_now_ms() - last_progress > LINK_TIMEOUT && (!lwip_default_netif_info(&info) || !info.link_up))
-            fail(state, "No network: check the USB cable");
+        uint32_t waited = lwip_now_ms() - last_progress;
+        if (waited > ADDRESS_TIMEOUT ||
+            (waited > LINK_TIMEOUT && (!lwip_default_netif_info(&info) || !info.link_up)))
+            fail(state, NO_NETWORK);
     }
 }
 

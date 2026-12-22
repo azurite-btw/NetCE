@@ -38,7 +38,7 @@ static struct lwip_traceback_entry trace[8];
 static uint8_t trace_count;
 static lwip_error_t socket_error = LWIP_ERR_DNS;
 const struct lwip_traceback_entry *lwip_get_traceback(uint8_t *count) { *count = trace_count; return trace; }
-static bool on_bridge = true, helper_runs, helper_hangs;
+static bool no_address, on_bridge = true, helper_runs, helper_hangs;
 static int helper_tries;
 bool lwip_start(void) { return true; }
 char *lwip_get_start_errstring(void) { return "?"; }
@@ -68,12 +68,12 @@ lwip_error_t lwip_socket_connect(struct lwip_socket *s, const char *host, uint16
     if (port == 8084) {
         assert(!s->secure && strcmp(host, "10.84.0.1") == 0);
         helper_tries++;
-        s->status = helper_hangs ? LWIP_STATUS_CONNECTING : helper_runs ? LWIP_STATUS_CONNECTED : LWIP_STATUS_RESET;
+        s->status = !link_up || no_address ? LWIP_STATUS_WAITING_SERVICES : helper_hangs ? LWIP_STATUS_CONNECTING : helper_runs ? LWIP_STATUS_CONNECTED : LWIP_STATUS_RESET;
         return LWIP_OK;
     }
     assert(port == (s->secure ? 443 : 80) || port == 8080);
     connections++;
-    s->status = !link_up ? LWIP_STATUS_WAITING_SERVICES : strcmp(host, "missing.com") ? LWIP_STATUS_CONNECTED : LWIP_STATUS_ERROR;
+    s->status = !link_up || no_address ? LWIP_STATUS_WAITING_SERVICES : strcmp(host, "missing.com") ? LWIP_STATUS_CONNECTED : LWIP_STATUS_ERROR;
     return LWIP_OK;
 }
 lwip_error_t lwip_socket_write(struct lwip_socket *s, const uint8_t *data, size_t len) {
@@ -402,8 +402,24 @@ static void test_errors(void) {
     assert(!web_loading() && strcmp(page_text(), "part|") == 0);
     keep_open = false;
     link_up = false;
-    check_error("a.com/10", "No network: check the USB cable");
+    check_error("a.com/10", "No network: check the cable and the bridge");
     link_up = true;
+    no_address = true;
+    uint32_t before = now;
+    check_error("https://a.com/11", "No network: check the cable and the bridge");
+    assert(now - before < 60000);
+    no_address = false;
+
+    /* A restored page waits for the user. */
+    browser_navigate(&state, "a.com/12");
+    web_hold(&state);
+    int tries = helper_tries;
+    run(100);
+    assert(web_held() && !web_loading() && !web_error() && state.loading_target == 0 && helper_tries == tries);
+    web_reload(&state);
+    assert(!web_held() && web_loading());
+    run(6000);
+    assert(helper_tries == tries + 1);
 
     /* A page that is too long is cut off. */
     static char big[60000] = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n";

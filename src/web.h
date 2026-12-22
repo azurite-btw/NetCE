@@ -8,6 +8,8 @@ bool web_available(void);
 
 /* Call after changing what is on screen. Loads the page of the active tab if it is not in memory. */
 void web_show(BrowserState *state);
+void web_hold(BrowserState *state); /* Asks the user before loading the page that web_show() started. */
+bool web_held(void);
 void web_reload(BrowserState *state);
 void web_stop(BrowserState *state); /* Keeps what has arrived. */
 bool web_loading(void);

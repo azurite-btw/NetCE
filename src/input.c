@@ -172,7 +172,7 @@ static bool update_web_page(BrowserState *state) {
     int selected = state->tab->selected_link;
     if (key_pressed(6, kb_Clear) && web_loading()) {
         web_stop(state);
-    } else if (key_pressed(1, kb_Window)) {
+    } else if (key_pressed(1, kb_Window) || (web_held() && key_pressed(6, kb_Enter))) {
         web_reload(state);
     } else if (key_pressed(7, kb_Down)) {
         move_on_web_page(state, 1);

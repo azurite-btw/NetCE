@@ -371,7 +371,8 @@ void browser_state_init(BrowserState *state) {
     state->alpha_lock = true;
     load_theme(state);
 
-    if (load_save(state)) {
+    bool restored = load_save(state);
+    if (restored) {
         state->sync_enabled = true;
         browser_set_status(state, "Session restored");
     } else {
@@ -382,6 +383,7 @@ void browser_state_init(BrowserState *state) {
         add_bookmark(state, "NetCE Help", "about:help");
     }
     show_page(state);
+    if (restored) web_hold(state); /* The network may not be connected. */
 }
 
 bool browser_delete_save(void) {

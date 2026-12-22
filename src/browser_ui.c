@@ -440,6 +440,13 @@ static void draw_web_page(BrowserState *state) {
     if (tab->scroll_y > state->max_scroll_y) tab->scroll_y = state->max_scroll_y;
 
     if (lines == 0) {
+        if (web_held()) {
+            print_heading("Open this page again?", VIEWPORT_Y + 8);
+            print_fit(tab->title, CONTENT_X, VIEWPORT_Y + 24, CONTENT_W, COL_TEXT_PRIMARY);
+            print_fit(tab->url, CONTENT_X, VIEWPORT_Y + 40, CONTENT_W, COL_TEXT_SECONDARY);
+            print("ENTER: load it", CONTENT_X, VIEWPORT_Y + 56, COL_TEXT_SECONDARY);
+            return;
+        }
         const char *error = web_error();
         print_heading(error ? "Page not loaded" : "Loading...", VIEWPORT_Y + 8);
         print_fit(tab->url, CONTENT_X, VIEWPORT_Y + 24, CONTENT_W, COL_TEXT_SECONDARY);

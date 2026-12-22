@@ -1,7 +1,12 @@
 """Checks tools/web_helper.py without the internet. Also checks chrome.py if Chrome is installed."""
 import http.client
+import os
+import signal
+import subprocess
 import sys
+import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -68,6 +73,47 @@ try:
     sys.exit("a stranger was served")
 except (http.client.RemoteDisconnected, ConnectionResetError):
     pass
+
+# The bridge is started again when it stops, and gets the time to undo its changes at the end.
+FAKE_BRIDGE = """
+import sys, time
+log = open(sys.argv[1], "a", buffering=1)
+print("start", file=log)
+try:
+    time.sleep(0.2 if open(sys.argv[1]).read().count("start") == 1 else 60)
+except KeyboardInterrupt:
+    time.sleep(0.5)
+    print("cleaned", file=log)
+"""
+MAIN = """
+import sys; sys.path.insert(0, sys.argv[1])
+import web_helper as helper
+real, fake = helper.Bridge, [sys.executable, "-c", sys.argv[2], sys.argv[3]]
+helper.Bridge = lambda command: real(fake)
+helper.BRIDGE = helper.Path(sys.argv[1])
+sys.argv = ["x", "--no-chrome", "--host-ip", "127.0.0.1", "--port", sys.argv[4]]
+helper.main()
+"""
+
+
+def check_bridge(port, stop):
+    with tempfile.NamedTemporaryFile() as log:
+        process = subprocess.Popen([sys.executable, "-c", MAIN, str(Path(helper.__file__).parent), FAKE_BRIDGE, log.name,
+                                    str(port)], start_new_session=True, stdout=subprocess.DEVNULL)
+        end = time.monotonic() + 15
+        while Path(log.name).read_text() != "start\nstart\n" and time.monotonic() < end:
+            time.sleep(0.05)
+        time.sleep(0.3)
+        stop(process.pid)
+        process.wait(10)
+        assert Path(log.name).read_text() == "start\nstart\ncleaned\n", Path(log.name).read_text()
+
+
+check_bridge(18084, lambda pid: os.killpg(pid, signal.SIGINT))  # As Ctrl+C does.
+check_bridge(18085, lambda pid: os.kill(pid, signal.SIGTERM))
+failing = helper.Bridge([sys.executable, "-c", "raise SystemExit(2)"])
+failing.thread.join(20)
+assert not failing.thread.is_alive()
 
 SITE = b"""<!DOCTYPE html><title>A &amp; B</title><style>.no{display:none}.row{display:flex}</style>
 <h1 class=x>Big</h1><p>One <b>two</b>

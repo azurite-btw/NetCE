@@ -80,6 +80,10 @@ static int reloads, web_stops;
 bool web_available(void) { return with_web; }
 void web_show(BrowserState *state) { (void)state; }
 void web_reload(BrowserState *state) { (void)state; reloads++; }
+static int holds;
+void web_hold(BrowserState *s) { (void)s; holds++; }
+static bool held;
+bool web_held(void) { return held; }
 void web_stop(BrowserState *state) { (void)state; loading = false; web_stops++; }
 bool web_loading(void) { return loading; }
 int font_char_width(char c, bool bold) { (void)c; return 6 + bold; }
@@ -185,8 +189,10 @@ static void test_save(void) {
     /* Interrupted between delete and rename: only the temporary copy is left. */
     vars[1] = vars[0];
     vars[0].exists = false;
+    int before = holds;
     browser_state_init(&s);
     assert(s.tab_count == 3 && vars[0].exists && !vars[1].exists);
+    assert(holds == before + 1); /* A restored web page asks first. */
 
     /* Interrupted while writing: the partial copy must be ignored. */
     vars[1] = vars[0];
@@ -591,6 +597,10 @@ static void test_web_page_keys(void) {
 
     press(1, kb_Window);
     assert(reloads == 1);
+    held = true; /* "Open this page again?" */
+    press(6, kb_Enter);
+    assert(reloads == 2);
+    held = false;
     loading = true;
     press(6, kb_Clear); /* Stops loading instead of quitting. */
     assert(web_stops == 1);

@@ -1,23 +1,27 @@
 #!/usr/bin/env python3
-"""Loads web pages for NetCE on the computer that runs lwIP-CE's USB bridge.
+"""Connects NetCE to the internet through this computer: runs lwIP-CE's USB bridge, and loads web pages.
 
 NetCE sends the address here, without encryption over the USB cable. An invisible Chrome loads the page, runs
 its scripts and sends back only the visible text and links. Without Chrome, or when a site refuses it, this
-program loads the page itself, without scripts. It keeps running when the bridge stops.
+program loads the page itself, without scripts. The bridge stops whenever NetCE closes, so it is started again.
 """
 import argparse
 import http.client
 import re
+import signal
 import socket
 import ssl
+import subprocess
 import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 import chrome
 
+BRIDGE = Path(__file__).resolve().parent.parent / "lwip/tools/lwip-acm-bridge.py"
 MAX_BODY = 4 << 20
 CONNECT_TIMEOUT = 5  # Seconds. NetCE gives up after 30 without an answer, and Chrome may have used 15.
 LOAD_TIME = 8
@@ -149,11 +153,10 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
             while self.connection.recv(1024):  # Until NetCE has everything and hangs up.
                 pass
-            result = "sent"
         except OSError:
-            result = "stopped by NetCE"  # Its page is full, or the user left.
-        print(f"{status} {self.path}: {loader} took {loaded - start:.1f} s, {len(body) / 1024:.0f} KB {result} "
-              f"in {time.monotonic() - loaded:.1f} s", flush=True)
+            pass  # NetCE always ends connections this way, also when its page is full.
+        print(f"{status} {self.path}: {loader} took {loaded - start:.1f} s, "
+              f"{len(body) / 1024:.0f} KB page, {time.monotonic() - loaded:.1f} s to send", flush=True)
 
     def log_message(self, *args):
         pass
@@ -177,24 +180,75 @@ class Server(ThreadingHTTPServer):
         return client_address[0] == self.client  # Nobody else on the network may use this.
 
 
+class Bridge:
+    """Keeps the bridge running. It may ask for the user's password in this terminal."""
+
+    def __init__(self, command):
+        self.command = command
+        self.process = None
+        self.stopping = False
+        self.lock = threading.Lock()
+        self.thread = threading.Thread(target=self.run)
+        self.thread.start()
+
+    def run(self):
+        failures = 0
+        while failures < 3:
+            with self.lock:
+                if self.stopping:
+                    return
+                self.process = subprocess.Popen(self.command)
+            start = time.monotonic()
+            self.process.wait()
+            failures = failures + 1 if time.monotonic() - start < 5 else 0
+            for _ in range(20):  # The calculator leaves the USB port for a moment.
+                if self.stopping:
+                    return
+                time.sleep(0.1)
+        print("The bridge does not start, so it was given up. Pages still load if you start it yourself.", flush=True)
+
+    def stop(self, interrupted):
+        """Waits until the bridge has undone its network changes. Ctrl+C has already reached it."""
+        with self.lock:
+            self.stopping = True
+            if not interrupted and self.process and self.process.poll() is None:
+                self.process.send_signal(signal.SIGINT)
+        self.thread.join()
+
+
+def terminate(*_):
+    raise SystemExit("Stopping")
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Loads web pages for NetCE.")
+    parser = argparse.ArgumentParser(description="Runs the USB bridge and loads web pages for NetCE.")
     parser.add_argument("--host-ip", default="10.84.0.1", help="this computer's address on the bridge")
     parser.add_argument("--client-ip", default="10.84.0.10", help="the calculator's address")
     parser.add_argument("--port", type=int, default=8084)
     parser.add_argument("--no-chrome", action="store_true", help="load pages without running their scripts")
+    parser.add_argument("--no-bridge", action="store_true", help="only load pages; run the bridge yourself")
     args = parser.parse_args()
+    if not args.no_bridge and not BRIDGE.exists():
+        sys.exit(f"{BRIDGE} is missing. Unpack lwip.zip first, or use --no-bridge.")
+    signal.signal(signal.SIGTERM, terminate)
+    bridge, interrupted = None, False
     pages = Pages(None if args.no_chrome else chrome.find())
     try:
         server = Server((args.host_ip, args.port), args.client_ip, pages)
         print(f"Ready to load pages for NetCE {'with' if pages.browser else 'without'} Chrome. Press Ctrl+C to stop.",
               flush=True)
+        if not args.no_bridge:
+            bridge = Bridge([sys.executable, str(BRIDGE), "--quiet", "--host-ip", args.host_ip,
+                             "--client-ip", args.client_ip])
         server.serve_forever()
     except KeyboardInterrupt:
-        pass
+        interrupted = True
     except OSError as error:
         sys.exit(f"Could not use {args.host_ip}:{args.port}: {error.strerror}. On macOS, start the bridge first.")
     finally:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)  # A second Ctrl+C must not leave network changes behind.
+        if bridge:
+            bridge.stop(interrupted)
         pages.close()
 
 
