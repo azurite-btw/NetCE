@@ -255,6 +255,7 @@ static void receive_image(BrowserState *state) {
     last_progress = lwip_now_ms();
     len = http_take(&http, (char *)buffer, len);
     int result = !http.in_body ? 0 : http.status == 200 ? images_take(buffer, len) : -1;
+    images_scroll_to(state->tab->scroll_y); /* The user may have scrolled while the image arrived. */
     if (result > 0) {
         if (image == LARGE) want_large = false; /* It is on screen already. */
         else if (state->page_type == PAGE_WEB && images_is_visible(image)) browser_redraw_page(state);
