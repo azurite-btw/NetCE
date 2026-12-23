@@ -611,9 +611,7 @@ static void draw_web_page(BrowserState *state, int old_link) {
     const int lines = page_lines();
     int overflow = 8 + lines * PAGE_LINE_H + 4 - VIEWPORT_H;
     state->max_scroll_y = (int16_t)(overflow > 0 ? overflow : 0);
-    if (tab->scroll_y > state->max_scroll_y) tab->scroll_y = state->max_scroll_y;
-
-    if (lines == 0) {
+    if (lines == 0) { /* Keeps scroll_y for when the page is loaded. */
         if (web_held()) {
             print_heading("Open this page again?", VIEWPORT_Y + 8);
             print_fit(tab->title, CONTENT_X, VIEWPORT_Y + 24, CONTENT_W, COL_TEXT_PRIMARY);
@@ -629,6 +627,7 @@ static void draw_web_page(BrowserState *state, int old_link) {
         if (error) print("WINDOW: try again", CONTENT_X, VIEWPORT_Y + 56, COL_TEXT_SECONDARY);
         return;
     }
+    if (tab->scroll_y > state->max_scroll_y) tab->scroll_y = state->max_scroll_y;
     if (old_link < 0) draw_web_rows(state, VIEWPORT_Y, NAVBAR_Y, false);
     else move_web_page(state, old_link);
     drawn_scroll_y = tab->scroll_y;

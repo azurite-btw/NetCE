@@ -297,7 +297,10 @@ static bool update_web_page(BrowserState *state) {
     } else if (key_pressed(7, kb_Down)) {
         move_on_web_page(state, 1);
     } else if (key_pressed(7, kb_Up)) {
-        if (state->tab->scroll_y == 0 && (links == 0 || selected == 0)) return false; /* To the address bar. */
+        if (state->tab->scroll_y == 0 && (links == 0 || selected == 0 || !web_link_visible(state, 0))) {
+            state->tab->selected_link = 0;
+            return false; /* To the address bar. */
+        }
         move_on_web_page(state, -1);
     } else if (key_pressed(7, kb_Left | kb_Right)) {
         if (links) jump_to_web_link(state, (selected + (key_pressed(7, kb_Left) ? links - 1 : 1)) % links);
@@ -401,11 +404,12 @@ static void find_next(BrowserState *state, int dir) {
 }
 
 static void update_find(BrowserState *state) {
-    if (state->edit_url[0] && key_pressed(6, kb_Enter)) {
+    const bool enter = key_pressed(6, kb_Enter) || key_pressed(4, kb_Stat);
+    if (state->edit_url[0] && enter) {
         find_next(state, 1);
     } else if (state->edit_url[0] && key_pressed(7, kb_Up | kb_Down)) {
         find_next(state, key_pressed(7, kb_Up) ? -1 : 1);
-    } else if (key_pressed(6, kb_Enter) || (state->find_done && key_pressed(6, kb_Clear))) {
+    } else if (enter || (state->find_done && key_pressed(6, kb_Clear))) {
         set_focus(state, FOCUS_VIEWPORT);
     } else {
         update_typing(state);
@@ -479,6 +483,8 @@ static void select_tab(BrowserState *state, int index) {
     int row = index / 2;
     if (row < state->tab_scroll_row) state->tab_scroll_row = (uint8_t)row;
     if (row > state->tab_scroll_row + 1) state->tab_scroll_row = (uint8_t)(row - 1);
+    /* Closing tabs must not leave an empty row on screen. */
+    while (state->tab_scroll_row && state->tab_scroll_row * 2 + 2 >= state->tab_count) state->tab_scroll_row--;
     browser_redraw_page(state);
 }
 
@@ -607,6 +613,7 @@ static bool handle_keys(BrowserState *state) {
     } else if (state->focus == FOCUS_THEMES) {
         update_theme_selector(state);
     } else if (key_pressed(1, kb_Mode)) {
+        if (state->focus == FOCUS_TABS) leave_tabs(state);
         if (state->menu_selected >= menu_count(state)) state->menu_selected = menu_count(state) - 1;
         set_focus(state, state->focus == FOCUS_MENU ? FOCUS_VIEWPORT : FOCUS_MENU);
     } else if (key_pressed(1, kb_Trace)) {

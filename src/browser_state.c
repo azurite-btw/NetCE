@@ -155,6 +155,7 @@ static void free_tabs(BrowserState *state, int first) {
 void browser_close_tab(BrowserState *state, int index) {
     if (index >= state->tab_count) return;
     int last = --state->tab_count;
+    const bool shown = state->tabs[index] == state->tab;
     free(state->tabs[index]);
     memmove(&state->tabs[index], &state->tabs[index + 1], (size_t)(last - index) * sizeof(state->tabs[0]));
     state->tabs[last] = NULL;
@@ -162,7 +163,7 @@ void browser_close_tab(BrowserState *state, int index) {
     if (state->active_tab > 0 && (index < state->active_tab || state->active_tab == last)) state->active_tab--;
     if (state->tab_selected > 0 && state->tab_selected == last) state->tab_selected--;
     if (last == 0) state->home_active = true;
-    show_page(state);
+    if (shown) show_page(state); /* Otherwise a page that was stopped would load again. */
     browser_set_status(state, "Closed tab");
     autosave(state);
 }

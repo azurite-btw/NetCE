@@ -93,7 +93,7 @@ static void load(BrowserState *state) {
     sending = false;
     strcpy(address, state->tab->url);
     web_state = WEB_WAITING;
-    drawn_early = false;
+    drawn_early = state->tab->scroll_y > 0; /* Drawing half a page would scroll up. */
     state->loading_w = 1;
     set_progress(state, 40);
     browser_redraw_page(state);

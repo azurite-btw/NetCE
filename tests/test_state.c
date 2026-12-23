@@ -87,9 +87,9 @@ static BrowserState s;
 
 /* test_web.c tests the real ones. */
 static bool with_web, loading;
-static int reloads, web_stops;
+static int reloads, web_stops, shows;
 bool web_available(void) { return with_web; }
-void web_show(BrowserState *state) { (void)state; }
+void web_show(BrowserState *state) { (void)state; shows++; }
 void web_reload(BrowserState *state) { (void)state; reloads++; }
 static const char *moved = "";
 void web_open_view(BrowserState *state) { state->focus = FOCUS_IMAGE; }
@@ -157,6 +157,15 @@ static void test_tabs(void) {
     assert(s.active_tab == 4 && strcmp(s.tab->url, "tab6") == 0);
     while (s.tab_count) browser_close_tab(&s, 0);
     assert(s.home_active);
+
+    /* Closing another tab must not show the page again, which would load it if it was stopped. */
+    browser_new_tab(&s, "a");
+    browser_new_tab(&s, "b");
+    int before = shows;
+    browser_close_tab(&s, 0);
+    assert(shows == before && s.active_tab == 0 && s.tab == s.tabs[0] && strcmp(s.tab->url, "b") == 0);
+    browser_close_tab(&s, 0);
+    assert(shows == before + 1 && s.home_active);
 
     /* Closing a tab from Home must not load another tab's links behind Home. */
     browser_new_tab(&s, "https://tiplanet.org");
@@ -453,6 +462,23 @@ static void test_close_all_confirmation(void) {
     browser_new_tab(&s, "b");
     hold(1, kb_Del, 100); /* DEL must not repeat here. */
     assert(s.tab_count == 1);
+}
+
+static void test_tab_overview(void) {
+    fresh();
+    for (int i = 0; i < 7; i++) browser_new_tab(&s, "page");
+    press(1, kb_Trace);
+    assert(s.tab_scroll_row == 2);
+    press(1, kb_Yequ);
+    assert(s.tab_count == 6 && s.tab_selected == 5 && s.tab_scroll_row == 1);
+    press(1, kb_Yequ);
+    assert(s.tab_selected == 4 && s.tab_scroll_row == 1);
+    press(1, kb_Yequ);
+    assert(s.tab_count == 4 && s.tab_scroll_row == 0); /* All of them fit. */
+
+    press(7, kb_Up);
+    press(1, kb_Mode); /* The menu is for the selected tab. */
+    assert(s.focus == FOCUS_MENU && s.active_tab == 1);
 }
 
 static void test_remove_bookmark_key(void) {
@@ -760,7 +786,25 @@ static void test_web_page_keys(void) {
     press(7, kb_Right);
     press(6, kb_Enter);
     assert(strcmp(s.tab->url, "https://a.com/thirty") == 0 && s.tab->history_count == 2);
+
+    /* UP at the top leads to the address bar even if the selected link is far below. */
     page_clear();
+    for (int i = 0; i < 60; i++) {
+        if (i >= 58) page_link("/low");
+        page_put('x');
+        if (i >= 58) page_link_end();
+        page_break(false);
+    }
+    s.tab->selected_link = 1;
+    s.tab->scroll_y = 0;
+    press(7, kb_Up);
+    assert(s.focus == FOCUS_OMNIBAR);
+    press(7, kb_Down);
+    page_clear(); /* No links any more, as in the answer to a form. */
+    s.tab->selected_link = 1;
+    press(7, kb_Up);
+    assert(s.focus == FOCUS_OMNIBAR);
+    press(7, kb_Down);
     press(7, kb_Down);
     press(7, kb_Right);
     press(6, kb_Enter);
@@ -825,6 +869,8 @@ static void test_far_keys(void) {
     assert(s.match.number == 1);
     press(7, kb_Up);
     assert(s.match.number == 2);
+    press(4, kb_Stat); /* The same as ENTER, and not a search on the web. */
+    assert(s.focus == FOCUS_FIND && s.match.number == 1 && strcmp(s.tab->url, "https://a.com/") == 0);
     press(6, kb_Clear);
     assert(s.focus == FOCUS_VIEWPORT && !quit);
     press(4, kb_Cos); /* The text is still there. The next key erases it, and the one after that leaves. */
@@ -950,6 +996,7 @@ int main(void) {
     test_message_while_editing();
     test_scroll_to_link();
     test_close_all_confirmation();
+    test_tab_overview();
     test_remove_bookmark_key();
     test_web_page_keys();
     test_far_keys();
