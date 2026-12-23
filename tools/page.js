@@ -24,7 +24,15 @@
 
   // Returns the shortest address that means the same to NetCE, or "" if NetCE can't open it.
   function shortLink(node) {
-    const full = node.href.split("#")[0], own = node.getAttribute("href").trim().split("#")[0];
+    let full = node.href.split("#")[0], own = node.getAttribute("href").trim().split("#")[0];
+    // The results of Bing go through an address that is too long for NetCE, with the real one inside.
+    const inside = /^https:\/\/www\.bing\.com\/ck\/a\?.*&u=a1([\w-]+)/.exec(full);
+    if (inside) {
+      try {
+        const bytes = Uint8Array.from(atob(inside[1].replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+        own = full = new URL(new TextDecoder().decode(bytes), location.href).href;
+      } catch {} // Bing changed its addresses. The link stays as it is.
+    }
     if (!own || !/^https?:/.test(full)) return "";
     if (fullLinks) return full;
     const path = full.slice(location.origin.length);

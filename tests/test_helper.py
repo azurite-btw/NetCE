@@ -298,7 +298,7 @@ setInterval(() => { clock.textContent = "1".repeat(Date.now() / 100 % 10) }, 100
 MANY_SITE = "".join(f"""<img width=100 height=100 src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'>
 <rect width='100' height='100' fill='rgb({n * 6 % 256},0,{(255 - n * 6) % 256})'/></svg>">""" for n in range(45))
 LINKS = b"""<a href="#here">here</a> <a href=/b><img alt=Pic></a><a href=/c#d>c</a> <a href=mailto:x>mail</a> <img alt=no>
-<a href="http://other.org//x">o</a>""" + b"<p>word word" * 9000
+<a href="http://other.org//x">o</a> <a href="https://www.bing.com/ck/a?!&&p=1&u=a1aHR0cHM6Ly9lLm9yZy_Dvw&ntb=1">r</a>""" + b"<p>word word" * 9000
 FORM_SITE = """<!DOCTYPE html><title>Form</title><form action=/result>
 <label>Name <input name=name value="a &quot;b&quot;"></label> <input name=empty value=old aria-label=Empty>
 <input type=password name=p placeholder=Secret><input type=hidden name=h value=1><input type=file>
@@ -478,7 +478,7 @@ if program := chrome.find():
         assert list(take()) == [] and time.monotonic() - begin < 2  # Nobody waits for them any more.
         browser.interrupted = False
         html = browser.load(base + "links")[3]
-        assert re.findall('href="(.*?)"', html) == ["/b", "/c", "http://other.org//x"] and "Pic" in html and "no" not in html
+        assert re.findall('href="(.*?)"', html) == ["/b", "/c", "http://other.org//x", "https://e.org/%C3%BF"] and "Pic" in html and "no" not in html
         assert 10240 < len(html) < 25000  # NetCE has room for 10240.
     finally:
         browser.close()

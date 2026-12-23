@@ -254,47 +254,28 @@ static void finish(BrowserState *state, const char *message) {
     if (message) browser_set_status(state, message);
 }
 
-/* Returns NULL if it does not fit. */
-static char *add_encoded(char *out, const char *text) {
-    static const char hex[] = "0123456789ABCDEF";
-    const char *end = (char *)buffer + sizeof(buffer) - 16; /* Room for the longest number and "go=". */
-    for (; *text; text++) {
-        if (out >= end) return NULL;
-        char c = *text;
-        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || strchr("-_.", c)) {
-            *out++ = c;
-        } else if (c == ' ') {
-            *out++ = '+';
-        } else {
-            *out++ = '%';
-            *out++ = hex[(uint8_t)c >> 4];
-            *out++ = hex[c & 15];
-        }
-    }
-    return out;
-}
-
 static bool write_form(int link) {
     IN_PROGRAM static char text[MAX_URL_LEN];
     char *out = (char *)buffer;
+    const char *end = out + sizeof(buffer) - 16; /* Room for the longest number and "go=". */
     for (int i = 0; i < page_links(); i++) {
         char type = page_field_type(i);
         if (!type || page_field_get(i, PART_CHANGED, text) < 0) continue;
         if (type == FIELD_RADIO && text[0] == '0') continue; /* The one that is on says enough. */
         page_field_get(i, PART_NUMBER, text);
-        out = add_encoded(out, text);
+        out = url_form_encode(out, end, text);
         if (!out) return false;
         *out++ = '=';
         page_field_get(i, PART_CHANGED, text);
         if (type == FIELD_SELECT) out = browser_append_number(out, (uint8_t)text[0] - '0');
-        else out = add_encoded(out, text);
+        else out = url_form_encode(out, end, text);
         if (!out) return false;
         *out++ = '&';
     }
     memcpy(out, "go=", 3);
     strcpy(text, "0"); /* Only reads the page again. */
     if (link >= 0) page_field_get(link, PART_NUMBER, text);
-    out = add_encoded(out + 3, text);
+    out = url_form_encode(out + 3, end, text);
     form_len = out ? (uint16_t)(out - (char *)buffer) : 0;
     return out != NULL;
 }

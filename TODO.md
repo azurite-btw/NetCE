@@ -4,7 +4,6 @@ Ideas for NetCE that are not built yet. Move one out of here when it is done.
 
 ## Next
 
-- [ ] **Search from the address bar.** Typing words instead of an address opens search results. NetCE now treats everything typed there as an address. The search site must accept automated browsers: Wikipedia does, but DuckDuckGo answers with a bot check.
 - [ ] **Reopen the last closed tab.** For a wrong `F1` in the tab overview.
 - [ ] **Fix History from Home.** It opens in a new tab, so it lists only itself.
 

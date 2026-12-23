@@ -20,4 +20,10 @@ bool url_split(Url *url, const char *text);
 /* Makes the full address of a link. Fails if it is not a web page or does not fit in MAX_URL_LEN. */
 bool url_resolve(char *out, const char *base, const char *link);
 
+/* Adds text as a form sends it. Returns the new end, or NULL at the end of the space. It can use 2 bytes after that. */
+char *url_form_encode(char *out, const char *end, const char *text);
+
+/* Makes the address for what was typed in the address bar: words become a search. Fails if they are too long. */
+bool url_from_typed(char *out, const char *text);
+
 #endif

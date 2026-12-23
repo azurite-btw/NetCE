@@ -189,13 +189,13 @@ In a list, `UP` and `DOWN` choose, and `ENTER` or `CLEAR` closes it. A field tak
 | Key | Action |
 |---|---|
 | `ALPHA` | Type the next character as a digit or symbol (`1`), then return to letters (`A`). Press it again to cancel |
-| `ENTER` or `STAT` | Go to the address |
+| `ENTER` or `STAT` | Go to the address, or search for the words |
 | `DEL` | Delete the character before the cursor |
 | `LEFT` / `RIGHT` | Move the cursor |
 | `CLEAR` | Erase the text. If it is already empty, cancel |
 | `DOWN` | Cancel |
 
-Letter mode follows the letters printed on the keypad, in lowercase. It also types `?` (`3`), space (`+`), `_` (`0`), `.` and `-` (`(-)`). Press `ALPHA` first for digits, `:` (`.`) and `/`. Holding the key repeats the character. Addresses are limited to 127 characters.
+Letter mode follows the letters printed on the keypad, in lowercase. It also types `?` (`3`), space (`+`), `_` (`0`), `.` and `-` (`(-)`). Press `ALPHA` first for digits, `:` (`.`) and `/`. Holding the key repeats the character. Text that isn't an address, such as `black cat` or a word without a dot, is searched for on Bing. That needs the helper. Bing sometimes gives automated browsers worse results than it gives people. Addresses are limited to 127 characters.
 
 ### Tab overview
 

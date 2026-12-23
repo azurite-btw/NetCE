@@ -3,6 +3,7 @@
 #include "images.h"
 #include "page.h"
 #include "themes.h"
+#include "url.h"
 #include "web.h"
 #include <keypadc.h>
 #include <string.h>
@@ -344,9 +345,14 @@ static void update_typing(BrowserState *state) {
         state->edit_url[0] = '\0';
         state->cursor_pos = 0;
     } else if (key_pressed(6, kb_Enter) || key_pressed(4, kb_Stat)) {
+        char url[MAX_URL_LEN];
+        if (!in_field && !url_from_typed(url, state->edit_url)) {
+            browser_set_status(state, "Too long to search");
+            return;
+        }
         set_focus(state, FOCUS_VIEWPORT);
         if (in_field) web_submit(state, state->tab->selected_link);
-        else browser_navigate(state, state->edit_url);
+        else browser_navigate(state, url);
     } else if (key_pressed(1, kb_Del)) {
         if (state->cursor_pos == 0) return;
         memmove(cursor - 1, cursor, strlen(cursor) + 1);

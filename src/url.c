@@ -1,6 +1,8 @@
 #include "url.h"
 #include <string.h>
 
+#define SEARCH_URL "https://www.bing.com/search?q=" /* tools/page.js shortens the links of its results. */
+
 bool url_split(Url *url, const char *text) {
     url->secure = strncasecmp(text, "https://", 8) == 0;
     if (url->secure) text += 8;
@@ -123,5 +125,38 @@ bool url_resolve(char *out, const char *base, const char *link) {
     *o.pos = '\0';
     if (!url_split(&url, buffer)) return false;
     strcpy(out, buffer);
+    return true;
+}
+
+char *url_form_encode(char *out, const char *end, const char *text) {
+    static const char hex[] = "0123456789ABCDEF";
+    for (; *text; text++) {
+        if (out >= end) return NULL;
+        char c = *text;
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || strchr("-_.", c)) {
+            *out++ = c;
+        } else if (c == ' ') {
+            *out++ = '+';
+        } else {
+            *out++ = '%';
+            *out++ = hex[(uint8_t)c >> 4];
+            *out++ = hex[c & 15];
+        }
+    }
+    return out;
+}
+
+bool url_from_typed(char *out, const char *text) {
+    Url url;
+    while (*text == ' ') text++;
+    /* "a.com/b" is an address, "word" and "is a.com down" are not. */
+    if (*text == '\0' || strstr(text, "://") || browser_page_type(text) == PAGE_HELP || url_split(&url, text)) {
+        strcpy(out, text);
+        return true;
+    }
+    strcpy(out, SEARCH_URL);
+    char *end = url_form_encode(out + sizeof(SEARCH_URL) - 1, out + MAX_URL_LEN - 3, text);
+    if (!end) return false;
+    *end = '\0';
     return true;
 }

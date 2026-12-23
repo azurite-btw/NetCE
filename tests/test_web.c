@@ -136,6 +136,39 @@ static void check_resolve(const char *base, const char *link, const char *expect
     }
 }
 
+static void check_typed(const char *text, const char *expected) {
+    char out[MAX_URL_LEN];
+    assert(url_from_typed(out, text));
+    if (strcmp(out, expected) != 0) {
+        printf("%s = %s, not %s\n", text, out, expected);
+        exit(1);
+    }
+}
+
+static void test_typed(void) {
+    check_typed("a.com/b?c", "a.com/b?c");
+    check_typed("localhost:80", "localhost:80");
+    check_typed("chrome://history", "chrome://history");
+    check_typed("help", "help");
+    check_typed("", "");
+    check_typed("cat", "https://www.bing.com/search?q=cat");
+    check_typed(" is a.com down?", "https://www.bing.com/search?q=is+a.com+down%3F");
+    check_typed("tiplanet.org forum", "https://www.bing.com/search?q=tiplanet.org+forum");
+    check_typed("1+1&2/3", "https://www.bing.com/search?q=1%2B1%262%2F3");
+
+    /* The longest that fits, and one more. */
+    char text[MAX_URL_LEN], out[MAX_URL_LEN];
+    size_t most = 0;
+    for (size_t n = 1; n < MAX_URL_LEN; n++) {
+        memset(text, '?', n);
+        text[n] = '\0';
+        if (!url_from_typed(out, text)) break;
+        assert(strlen(out) < MAX_URL_LEN);
+        most = n;
+    }
+    assert(most >= 30 && most < 40);
+}
+
 static void test_url(void) {
     Url url;
     assert(url_split(&url, "https://a.com:8080/x?y") && url.secure && url.port == 8080);
@@ -1010,6 +1043,7 @@ static void test_not_installed(void) {
 }
 
 int main(void) {
+    test_typed();
     test_url();
     test_http();
     test_html();
