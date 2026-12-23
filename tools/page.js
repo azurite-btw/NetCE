@@ -110,9 +110,9 @@
     if (node.tagName === "INPUT") return /^(submit|button|reset|image)$/.test(node.type);
     const role = /^(button|tab|menuitem|option)$/.test(node.getAttribute("role")), href = node.getAttribute("href");
     if (node.tagName === "A" && href !== null) return /^(#?$|javascript:)/i.test(href) || role && href[0] === "#";
-    // Many pages listen for clicks on a box around their whole text.
+    // Many pages listen for clicks on a box around their whole text. A short box is more likely a card to press.
     const isItem = node.hasAttribute("onclick") && node !== document.body
-      && !node.querySelector("p, h1, h2, h3, h4, h5, h6, ul, ol, li, dl, table, tr, pre, blockquote");
+      && (clean(node.textContent).length <= MAX_VALUE || !node.querySelector("p, h1, h2, h3, h4, h5, h6, ul, ol, li, dl, table, tr, pre, blockquote"));
     return (role || /^(BUTTON|SUMMARY)$/.test(node.tagName) || isItem)
       && !node.parentElement?.closest("a[href]") && !node.querySelector("a[href], button, input, select, textarea");
   }

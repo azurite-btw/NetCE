@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "tools"))
 import chrome
 
-LONG = "Long " * 30
+LONG = "Long " * 50
 # For each page: its HTML, what must be in the result, and what must not.
 PAGES = {
     "frameset": ("""<title>Frames</title><frameset cols="30%,70%"><frame src="/menu?a=1&amp;b=2" title="Q&amp;A">
@@ -28,9 +28,9 @@ PAGES = {
         [">Item 0.</netcebutton>", ">Item 39.</netcebutton>", "<li>Item 40.</li>", "<li>Item 59.</li>", "Nested"], ["Real", "Unseen", "Item 40.</netce"]),
     "body": (f"<body onclick='x()'><h1>Head</h1><p>First {LONG}</p><p>Second</p>", ["<H1>Head</H1>", "<P>Second</P>"], ["netcebutton"]),
     "bare": ("<body onclick='x()'><div>First</div><div>Second</div>", ["<div>First</div><div>Second</div>"], ["netcebutton"]),
-    "box": ("""<div onclick="x()"><h2>Head</h2><ul><li>One</li></ul></div><div onclick="x()">Click <b>me</b></div>
+    "box": (f"""<div onclick="x()"><h2>Head</h2><ul><li>One</li></ul>{LONG}</div><div onclick="x()"><h3>Card</h3><p>Short</p></div><div onclick="x()">Click <b>me</b></div>
 <button><p>Press</p></button><div role=button onclick="x()"><p>Role</p></div>""",
-        ["<H2>Head</H2>", "<li>One</li>", ">Click me</netcebutton>", ">Press</netcebutton>", ">Role</netcebutton>"], []),
+        ["<H2>Head</H2>", "<li>One</li>", ">Card Short</netcebutton>", ">Click me</netcebutton>", ">Press</netcebutton>", ">Role</netcebutton>"], []),
     "alt": ("""<meta charset=utf-8><a href=/a><img alt='Q&amp;A "x" &lt;b>'></a> <a href=/b><img alt=One><img alt=Two></a>
 <a href=/c><img alt=Hidden> Text</a> <a href=mailto:x><img alt=Mail></a> <img alt=Alone> <a href=/d><img alt="Caf\u00e9"></a>
 <a href=/e><img alt="0123456789012345678901234567890123456789012345678901234567890"></a>""",
