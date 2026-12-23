@@ -20,6 +20,7 @@
 
 #define VIEWPORT_Y     HEADER_HEIGHT
 #define VIEWPORT_H     (NAVBAR_Y - VIEWPORT_Y)
+#define WORDMARK_Y     (VIEWPORT_Y + VIEWPORT_H / 2 - 24) /* Centers it together with the line of text below it. */
 
 /* Page content, on a 4 px grid. Lists are LIST_TOP below the viewport top. */
 #define CONTENT_X      8

@@ -537,6 +537,7 @@ static void update_page(BrowserState *state) {
     int links = browser_link_count(state);
     int selected = state->tab->selected_link;
     if (key_pressed(6, kb_Clear)) {
+        state->stay_selected = false;
         set_focus(state, FOCUS_CLOSE);
     } else if (key_pressed(1, kb_Yequ)) {
         browser_go_back(state);
@@ -574,8 +575,15 @@ static void update_page(BrowserState *state) {
 /* Returns false to close the program. */
 static bool handle_keys(BrowserState *state) {
     if (state->focus == FOCUS_CLOSE) {
-        if (key_pressed(6, kb_Clear)) set_focus(state, FOCUS_VIEWPORT);
-        else if (key_pressed(6, kb_Enter)) return false;
+        if (key_pressed(6, kb_Clear)) {
+            set_focus(state, FOCUS_VIEWPORT);
+        } else if (key_pressed(6, kb_Enter)) {
+            if (!state->stay_selected) return false;
+            set_focus(state, FOCUS_VIEWPORT);
+        } else if (key_pressed(7, kb_Left | kb_Right)) {
+            state->stay_selected = (kb_Data[7] & kb_Left) != 0;
+            state->needs_redraw = true;
+        }
     } else if (state->focus == FOCUS_IMAGE) {
         if (key_pressed(1, kb_Yequ) || key_pressed(6, kb_Clear)) set_focus(state, FOCUS_VIEWPORT);
     } else if (state->focus == FOCUS_THEMES) {

@@ -92,7 +92,7 @@ static void draw_page(BrowserState *state) {
 /* Shows the first letters of the title for a while, with or without a cursor after them. */
 static bool show_letters(int letters, bool cursor, int time) {
     const int x = SCREEN_WIDTH / 2 - 56 + letters * 23;
-    const int y = VIEWPORT_Y + VIEWPORT_H / 2 - 18;
+    const int y = WORDMARK_Y - 4;
     if (!next_refresh()) return false;
     gfx_SetColor(COL_BG_PRIMARY);
     gfx_FillRectangle(x - 23, y, 4, 36); /* The cursor before the last letter. */

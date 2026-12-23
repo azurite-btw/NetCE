@@ -91,6 +91,7 @@ typedef struct {
     PageMatch match;
 
     uint8_t menu_selected;
+    bool stay_selected; /* In the question whether to close NetCE. Otherwise "Close" is. */
     bool sync_enabled;
 
     /* Theme selector: theme is on screen, saved_theme is what CLEAR returns to. */

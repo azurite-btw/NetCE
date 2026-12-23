@@ -499,6 +499,19 @@ static void test_close_question(void) {
     assert(s.focus == FOCUS_VIEWPORT && s.page_changed && !s.page_moved && !quit);
 
     press(6, kb_Clear);
+    press(7, kb_Left);
+    assert(s.stay_selected && s.needs_redraw);
+    press(6, kb_Enter);
+    assert(s.focus == FOCUS_VIEWPORT && !quit);
+
+    press(6, kb_Clear); /* Starts at "Close" again. */
+    assert(!s.stay_selected);
+    press(7, kb_Left);
+    press(7, kb_Right);
+    assert(s.focus == FOCUS_CLOSE && !s.stay_selected);
+    press(6, kb_Clear);
+
+    press(6, kb_Clear);
     kb_Data[6] = kb_Clear | kb_Enter; /* Together, the safe one counts. */
     frames(1);
     assert(s.focus == FOCUS_VIEWPORT && !quit);

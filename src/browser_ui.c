@@ -375,12 +375,11 @@ void browser_ui_draw_wordmark(int letters, uint8_t net_color, uint8_t ce_color) 
         { 0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E },
         { 0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F }
     };
-    const int center_y = VIEWPORT_Y + VIEWPORT_H / 2;
     for (int i = 0; i < letters; i++)
         for (int row = 0; row < 7; row++)
             for (int col = 0; col < 5; col++)
                 if (wordmark[i][row] & (16 >> col))
-                    fill(SCREEN_WIDTH / 2 - 56 + i * 23 + col * 4, center_y - 14 + row * 4, 4, 4,
+                    fill(SCREEN_WIDTH / 2 - 56 + i * 23 + col * 4, WORDMARK_Y + row * 4, 4, 4,
                          i < 3 ? net_color : ce_color);
 }
 
@@ -796,10 +795,12 @@ static bool draw_close_question(const BrowserState *state) {
     static const char title[] = "Close NetCE?";
     font_print_bold(title, MAX_TITLE_LEN, x + (w - part_width(title, sizeof(title) - 1, true) + 1) / 2, y + 11, COL_TEXT_PRIMARY);
     print_centered(state->sync_enabled ? "Your tabs will be saved" : "Your tabs will not be saved", x, w, y + 26, COL_TEXT_SECONDARY);
-    draw_card(x + 8, y + 44, 76, 22, COL_BG_SECONDARY, COL_BORDER);
-    print_centered("CLEAR: stay", x + 8, 76, y + 51, COL_TEXT_PRIMARY);
-    draw_surface(x + 88, y + 44, 76, 22, true); /* Selected, as what ENTER does always is. */
-    print_centered("ENTER: close", x + 89, 76, y + 51, COL_TEXT_PRIMARY);
+    for (int i = 0; i < 2; i++) {
+        const int button_x = x + 8 + i * 80;
+        if (state->stay_selected == (i == 0)) draw_surface(button_x, y + 44, 76, 22, true);
+        else draw_card(button_x, y + 44, 76, 22, COL_BG_SECONDARY, COL_BORDER);
+        print_centered(i == 0 ? "Stay" : "Close", button_x, 77, y + 51, COL_TEXT_PRIMARY);
+    }
     return focus != FOCUS_CLOSE || shown_h != h;
 }
 
@@ -858,5 +859,5 @@ void browser_ui_draw(BrowserState *state) {
 }
 
 void browser_ui_draw_message(const char *message, uint8_t color) {
-    print_centered(message, 0, SCREEN_WIDTH - 1, VIEWPORT_Y + VIEWPORT_H / 2 + 28, color);
+    print_centered(message, 0, SCREEN_WIDTH - 1, WORDMARK_Y + 42, color);
 }

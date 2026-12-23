@@ -140,8 +140,9 @@ Typing works as in the address bar, with up to 31 characters. Upper and lower ca
 
 | Key | Action |
 |---|---|
-| `ENTER` | Close NetCE |
-| `CLEAR` | Cancel and return to the page |
+| `LEFT`/`RIGHT` | Select "Stay" or "Close" |
+| `ENTER` | Do what is selected. At first, that is "Close" |
+| `CLEAR` | Stay on the page |
 
 ### Images on web pages
 
