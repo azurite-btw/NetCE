@@ -403,3 +403,12 @@ Update `menu_count()` and `activate_menu_item()` in `input.c`, and the labels an
 ## Known issues
 
 - **History opened from Home is nearly empty.** It opens in a new tab, so it lists only itself.
+
+## License
+
+Copyright (C) 2026 azurite-btw. NetCE is free software under version 3 of the [GNU General Public License](LICENSE). It comes without any warranty.
+
+This does not cover the work of others:
+
+- `installer/` comes from [app_tools](https://github.com/CE-Programming/app_tools). Its readme allows copying the sources to make your own installer.
+- `lib/clibs.8xg`, and lwIP-CE in the release bundle, have their own licenses, which are in `lib/`.
