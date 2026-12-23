@@ -605,7 +605,7 @@ static void update_page(BrowserState *state) {
 static void update_picture(BrowserState *state) {
     static const struct { uint8_t group, keys; char where[7]; } moves[] = {
         { 7, kb_Down, "down" }, { 6, kb_Add, "down" }, { 7, kb_Up, "up" }, { 6, kb_Sub, "up" }, { 7, kb_Left, "left" },
-        { 7, kb_Right, "right" }, { 4, kb_LParen, "top" }, { 5, kb_RParen, "bottom" }
+        { 7, kb_Right, "right" }, { 4, kb_LParen, "top" }, { 5, kb_RParen, "bottom" }, { 1, kb_2nd, "in" }, { 2, kb_Alpha, "out" }
     };
     if (repeating) return; /* A new picture takes longer than that. */
     if (key_pressed(1, kb_Yequ) || key_pressed(6, kb_Clear) || key_pressed(4, kb_Prgm)) set_focus(state, FOCUS_VIEWPORT);

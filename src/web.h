@@ -15,8 +15,8 @@ void web_submit(BrowserState *state, int link); /* Sends the changed fields and 
                                                   * used. -1 for none: the page is only updated. */
 void web_open_image(BrowserState *state); /* Shows the selected image in FOCUS_IMAGE. */
 void web_open_view(BrowserState *state); /* The same with a picture of the page as Chrome shows it. */
-void web_move_view(BrowserState *state, const char *where); /* "up", "down", "left", "right", "top" or "bottom".
-                                                             * Does nothing for an image. */
+void web_move_view(BrowserState *state, const char *where); /* "up", "down", "left", "right", "top", "bottom", "in" or "out".
+                                                             * An image moves only when zoomed in. */
 bool web_stop(BrowserState *state); /* Keeps what has arrived. Returns false if nothing was loading. */
 bool web_loading(void);
 const char *web_error(void); /* NULL if there was none. */

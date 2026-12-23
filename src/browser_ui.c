@@ -408,8 +408,8 @@ static void draw_help(int y) {
         { "* and /", "Next or previous heading" },
         { "COS (F)", "Find text on the page" },
         { "ENTER", "Open, press, type or send" },
-        { "2ND", "Select an image, ENTER enlarges it" },
-        { "PRGM", "Show the page as a picture" },
+        { "2ND", "Select an image, ENTER opens it" },
+        { "PRGM", "The page as a picture, 2ND/ALPHA: zoom" },
         { "ALPHA", "Fast scrolling, or a digit/symbol" },
         { "VARS", "Show the address of a link" },
         { "CLEAR", "Erase text, close or quit" },
@@ -749,16 +749,23 @@ static void draw_tabs(const BrowserState *state) {
 static int dropdown_h; /* How far it has unrolled. 0 when closed. */
 static bool dropdown_moving;
 
-/* Draws the box and the highlight, which glides to selected_y, and limits what follows to the box. */
-static void draw_dropdown(int h, int selected_y) {
+/* Draws the box and the highlight, which glides to selected_y, and limits what follows to the box. Returns false if
+ * the box has just rolled up. */
+static bool draw_dropdown(bool open, int h, int selected_y) {
     static int highlight_y;
     if (dropdown_h == 0) highlight_y = selected_y;
     highlight_y = ease(highlight_y, selected_y, 2, 1);
-    dropdown_h = ease(dropdown_h, h, 2, 8);
+    if (open) dropdown_h = ease(dropdown_h, h, 2, 8);
+    else dropdown_h -= h - dropdown_h + 8; /* The opposite, like the question below. */
+    dropdown_moving = dropdown_h != h || highlight_y != selected_y;
+    if (dropdown_h < 8) {
+        dropdown_h = dropdown_moving = 0;
+        return false;
+    }
     draw_card(DROPDOWN_X, DROPDOWN_Y, DROPDOWN_W, dropdown_h, COL_BG_SECONDARY, COL_BORDER);
     font_set_clip(DROPDOWN_Y, (uint8_t)(DROPDOWN_Y + dropdown_h - 2));
     draw_surface(DROPDOWN_X + 4, highlight_y, DROPDOWN_W - 8, DROPDOWN_ROW, true);
-    dropdown_moving = dropdown_h != h || highlight_y != selected_y;
+    return true;
 }
 
 static void draw_menu(const BrowserState *state) {
@@ -768,7 +775,8 @@ static void draw_menu(const BrowserState *state) {
     };
     int y = DROPDOWN_Y + 4;
     int selected = state->menu_selected;
-    draw_dropdown(state->home_active ? 116 : 132, y + 12 + selected * DROPDOWN_ROW + (selected < 2 ? 0 : 16));
+    if (!draw_dropdown(state->focus == FOCUS_MENU, state->home_active ? 116 : 132,
+                       y + 12 + selected * DROPDOWN_ROW + (selected < 2 ? 0 : 16))) return;
     for (int i = 0; i < 6; i++) {
         if (i == 4 && state->home_active) continue;
         if (i == 0 || i == 2) {
@@ -783,7 +791,7 @@ static void draw_menu(const BrowserState *state) {
 
 static void draw_theme_selector(const BrowserState *state) {
     int y = DROPDOWN_Y;
-    draw_dropdown(20 + THEME_COUNT * DROPDOWN_ROW, y + 16 + state->theme * DROPDOWN_ROW);
+    if (!draw_dropdown(state->focus == FOCUS_THEMES, 20 + THEME_COUNT * DROPDOWN_ROW, y + 16 + state->theme * DROPDOWN_ROW)) return;
     print("Theme", DROPDOWN_X + 12, y + 6, COL_TEXT_SECONDARY);
     y += 16;
     for (int i = 0; i < THEME_COUNT; i++, y += DROPDOWN_ROW) {
@@ -864,9 +872,13 @@ void browser_ui_draw(BrowserState *state) {
 
     if (state->page_changed) draw_navbar(state);
     draw_header(state);
-    if (state->focus == FOCUS_MENU) draw_menu(state);
-    else if (state->focus == FOCUS_THEMES) draw_theme_selector(state);
-    else dropdown_h = dropdown_moving = 0;
+    static bool is_menu; /* Or the themes. The one that is open, or was last. */
+    const bool is_open = state->focus == FOCUS_MENU || state->focus == FOCUS_THEMES;
+    if (is_open) is_menu = state->focus == FOCUS_MENU;
+    if (state->focus == FOCUS_IMAGE) dropdown_h = 0; /* The picture arrives on the screen only. */
+    if (!is_open && !dropdown_h) dropdown_moving = false;
+    else if (is_menu) draw_menu(state);
+    else draw_theme_selector(state);
     bool question_moving = draw_close_question(state);
     font_set_clip(0, SCREEN_HEIGHT);
 
@@ -876,7 +888,7 @@ void browser_ui_draw(BrowserState *state) {
     state->page_changed = false;
     /* Keep drawing until the animations end. */
     state->needs_redraw = state->loading_w >= SCREEN_WIDTH || (state->loading_w > 0 && state->loading_w < state->loading_target) || dropdown_moving || message_moving || link_bar_moving || question_moving;
-    if (question_moving && state->focus != FOCUS_CLOSE) browser_redraw_page(state); /* It uncovers the page. */
+    if ((question_moving && state->focus != FOCUS_CLOSE) || (dropdown_moving && !is_open)) browser_redraw_page(state); /* They uncover the page. */
 }
 
 void browser_ui_draw_message(const char *message, uint8_t color) {

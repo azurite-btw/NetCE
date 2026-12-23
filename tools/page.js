@@ -210,27 +210,47 @@
     node.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
+  // What a large picture shows: its middle, in parts of the whole, and the scale. NetCE's zoom levels are 0 to 4.
+  const look = { x: 0.5, y: 0.5, scale: 1 };
+
+  // Changes look. visible returns which part of the width and height fits on the screen at a scale. Returns how far a move
+  // would go past the edge.
+  function aim(where, visible) {
+    if (where.startsWith("zoom")) look.scale = 1.6 ** where.slice(4);
+    else if (/\d/.test(where)) Object.assign(look, { x: 0.5, y: 0.5, scale: 1 });
+    const [w, h] = visible(look.scale).map(part => Math.min(1, part));
+    const x = look.x + w * ({ left: -0.8, right: 0.8 }[where] || 0);
+    const y = { top: 0, bottom: 1 }[where] ?? look.y + h * ({ up: -0.8, down: 0.8 }[where] || 0);
+    look.x = Math.min(1 - w / 2, Math.max(w / 2, x));
+    look.y = Math.min(1 - h / 2, Math.max(h / 2, y));
+    return [x - look.x, y - look.y];
+  }
+
   globalThis.netce = {
     layOut, drawPart, read,
     partOf: n => parts.get(n) ?? null,
     ready: () => sheetReady,
     uncover: () => host?.remove(),
 
-    // Covers the page with one image, as large as it fits. Returns its place on the page, which may be scrolled, and its size, or null.
-    async enlarge(n, maxW, maxH) {
+    // Covers the page with one image, as large as it fits, or the part of it that look has after where, which is as in
+    // scroll(). Returns its place on the page, which may be scrolled, and its size, or null.
+    async enlarge(n, maxW, maxH, where) {
       if (!images[n]) return null;
       const copy = document.createElement("img");
       let loaded = false;
-      for (const src of new Set([images[n].large, images[n].src])) {
+      for (const src of new Set([.../^\d/.test(where) ? [] : [images[n].largest], images[n].large, images[n].src])) {
         copy.src = src;
         // Chrome must answer chrome.py in time.
         if (loaded = await Promise.race([copy.decode().then(() => true, () => false), new Promise(end => setTimeout(end, 2000))])) break;
       }
       if (!loaded && !copy.naturalWidth) return null; // It would be blank.
       const w = copy.naturalWidth || images[n].w, h = copy.naturalHeight || images[n].h;
-      const scale = Math.min(maxW / w, maxH / h, 3); // Tiny ones would only get blurry.
-      const size = [Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale))];
-      copy.style.cssText = `position: absolute; left: 0; top: 0; width: ${size[0]}px; height: ${size[1]}px`;
+      const fit = Math.min(maxW / w, maxH / h, 3); // Tiny ones would only get blurry.
+      aim(where, scale => [maxW / (w * fit * scale), maxH / (h * fit * scale)]);
+      const full = [w, h].map(length => Math.max(1, Math.round(length * fit * look.scale)));
+      const size = [Math.min(maxW, full[0]), Math.min(maxH, full[1])];
+      copy.style.cssText = `position: absolute; left: ${Math.round(size[0] / 2 - look.x * full[0])}px; top: ${Math.round(size[1] / 2 - look.y * full[1])}px;
+        width: ${full[0]}px; height: ${full[1]}px; max-width: none; max-height: none`;
       host.remove();
       cover().append(copy);
       return [scrollX, scrollY, ...size];
@@ -239,7 +259,8 @@
       for (const [node, css] of hidden.splice(0)) node.style.cssText = css;
     },
 
-    // Scrolls the page itself. where is "up", "down", "left", "right", "top", "bottom", or "at" and a percentage of NetCE's text.
+    // Scrolls the page itself. where is "up", "down", "left", "right", "top", "bottom", "zoom" and a level, or "at" and a
+    // percentage of NetCE's text. Returns the part to show, and its scale.
     async scroll(where) {
       this.unhide();
       document.documentElement.style.setProperty("scrollbar-width", "none", "important");
@@ -249,9 +270,10 @@
           && node.clientHeight > innerHeight / 2 && /auto|scroll/.test(getComputedStyle(node).overflowY));
         box = inner.sort((a, b) => b.clientWidth - a.clientWidth)[0] || box;
       }
+      const [restX, restY] = aim(where, scale => [1 / scale, 1 / scale]), isMove = /^(up|down|left|right)$/.test(where);
       const percent = +where.slice(2), mark = marks.findLast(([before]) => before <= used * percent / 100);
-      if (where === "up" || where === "down") box.scrollBy({ top: innerHeight * (where === "up" ? -0.8 : 0.8), behavior: "instant" });
-      else if (where === "left" || where === "right") box.scrollBy({ left: innerWidth * (where === "left" ? -0.8 : 0.8), behavior: "instant" });
+      if (isMove) box.scrollBy({ left: innerWidth * restX, top: innerHeight * restY, behavior: "instant" });
+      else if (where.startsWith("zoom")) ; // It stays where it is.
       else if (where === "top" || !percent) box.scrollTo({ top: where === "bottom" ? box.scrollHeight : 0, behavior: "instant" });
       else if (mark?.[1].isConnected) {
         mark[1].scrollIntoView({ block: "start", behavior: "instant" });
@@ -273,6 +295,8 @@
       });
       await new Promise(end => requestAnimationFrame(() => requestAnimationFrame(end)));
       await Promise.race([Promise.all(near.map(image => image.decode().catch(() => {}))), new Promise(end => setTimeout(end, 1000))]);
+      const w = innerWidth / look.scale, h = innerHeight / look.scale;
+      return [scrollX + look.x * innerWidth - w / 2, scrollY + look.y * innerHeight - h / 2, w, h, look.scale];
     },
     turn: page => { sheet.style.top = `${-page * ROWS * (MAX_H + 4)}px`; },
 
@@ -318,10 +342,10 @@
   };
 
   // The smallest version for sharp screens that fills NetCE's, or the largest one.
-  function largeSource(node) {
+  function largeSource(node, least = 640) {
     const found = [...(node.srcset || "").matchAll(/(\S*[^\s,])\s+([\d.]+)([wx])/g)]
       .map(([, src, size, unit]) => ({ src, w: unit === "w" ? +size : size * node.getBoundingClientRect().width })).sort((a, b) => a.w - b.w);
-    const best = found.find(({ w }) => w >= 640) || found.at(-1);
+    const best = found.find(({ w }) => w >= least) || found.at(-1);
     return best && new URL(best.src, document.baseURI).href;
   }
 
@@ -332,7 +356,7 @@
     const scale = Math.min(most, MAX_W / box.width, MAX_H / box.height, Math.sqrt(MAX_PIXELS / (box.width * box.height)));
     const w = Math.max(8, Math.floor(box.width * scale / 2) * 2), h = Math.max(8, Math.floor(box.height * scale));
     if (w / 2 * h > room) return "";
-    images.push({ src, large: largeSource(node) || src, w, h, fit: style.objectFit });
+    images.push({ src, large: largeSource(node) || src, largest: largeSource(node, 2000) || src, w, h, fit: style.objectFit });
     return `<netceimg w=${w} h=${h}>`;
   }
 

@@ -1013,6 +1013,23 @@ static void test_images(void) {
     assert(state.focus == FOCUS_IMAGE && gfx_palette[48] == 0x2121 && gfx_palette[255] == 0x2121 && is_loaded(0) && is_loaded(1));
     assert(gfx_vbuffer[VIEWPORT_Y][0] == 50 && gfx_vbuffer[NAVBAR_Y - 1][318] == 50 && gfx_vbuffer[NAVBAR_Y - 1][319] == 77);
     assert(gfx_vbuffer[NAVBAR_Y][0] != 50 && gfx_vbuffer[VIEWPORT_Y - 1][319] != 50);
+    /* It moves only when zoomed in, and zooms in four times. */
+    last_request[0] = '\0';
+    web_move_view(&state, "out");
+    web_move_view(&state, "down");
+    run(20);
+    assert(!last_request[0]);
+    static const char *const steps[] = { "in", "in", "in", "in", "in", "out", "down" };
+    static const char *const asked[] = { "zoom1", "zoom2", "zoom3", "zoom4", "zoom4", "zoom3", "down" };
+    for (int i = 0; i < 7; i++) {
+        static char start[60];
+        sprintf(start, "- 10.84.0.1 GET netce:images/%s/large ", asked[i]);
+        sites[3].start = start;
+        web_move_view(&state, steps[i]);
+        run(400);
+        assert(state.focus == FOCUS_IMAGE && strstr(last_request, asked[i]));
+    }
+    sites[3].start = "- 10.84.0.1 GET netce:images/1/large ";
     images_close_large(); /* As when the page is drawn again. */
     assert(gfx_palette[48] == before && gfx_vbuffer[NAVBAR_Y - 1][319] == COL_BG_PRIMARY);
     state.focus = FOCUS_VIEWPORT;

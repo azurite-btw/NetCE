@@ -54,17 +54,18 @@ sudo systemctl disable --now netce-network; sudo rm /etc/systemd/system/netce-ne
 | `COS` | Find text. `DOWN` and `UP` go to the next and previous match |
 | `ALPHA` | Switch `UP` and `DOWN` between links and fast scrolling |
 | `VARS` | Show the address of the selected link |
-| `2ND` | Select an image. `ENTER` enlarges it |
+| `2ND` | Select an image. `ENTER` opens it on the whole screen |
 | `PRGM` | Show the page as a picture |
 | `STAT` | Apply changed fields without a button |
 | `1` to `9` | On Home: open a bookmark |
 | `DEL` | On the Bookmarks page: remove the bookmark |
 | `CLEAR` | Stop loading the page or its images, or close NetCE |
 
-| In a picture of the page | Action |
+| In a picture of the page, or an image on the whole screen | Action |
 |---|---|
-| `UP` / `DOWN` or `-` / `+` | Scroll |
-| `LEFT` / `RIGHT` | Move sideways on wide pages |
+| `2ND` / `ALPHA` | Zoom in or out |
+| `UP` / `DOWN` or `-` / `+` | Scroll. Images move only when zoomed in |
+| `LEFT` / `RIGHT` | Move sideways on wide pages, or when zoomed in |
 | `(` / `)` | Top or bottom |
 | `PRGM`, `Y=` or `CLEAR` | Return to the text, where links and fields work |
 

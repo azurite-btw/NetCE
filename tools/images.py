@@ -70,28 +70,24 @@ def palette(picture, count):
     return b"".join(color(*values[i:i + 3]).to_bytes(2, "little") for i in range(0, count * 3, 3))
 
 
-def encode_large(png):
-    picture = Image.open(io.BytesIO(png)).convert("RGB")
-    picture = picture.quantize(LARGE_COLORS, method=Image.Quantize.MEDIANCUT, kmeans=2)  # Dithering would double the size.
-    area = Image.new("L", (LARGE_W, LARGE_H), 0)
-    pixels = Image.frombytes("L", picture.size, bytes(n + FIRST_COLOR for n in picture.tobytes()))
-    area.paste(pixels, ((LARGE_W - picture.width) // 2, (LARGE_H - picture.height) // 2))
-    return palette(picture, LARGE_COLORS) + compress(area.tobytes())
-
-
-def encode_view(png, before):
+def encode_large(png, before):
     """Returns the data and its colors. Each picture uses the half of the palette that the one before didn't.
 
     NetCE draws it over that one while it arrives, and both must have the right colors then.
     """
     half = LARGE_COLORS // 2
-    picture = Image.open(io.BytesIO(png)).convert("RGB").resize((LARGE_W, LARGE_H))  # Chrome may round differently.
-    picture = picture.quantize(half, method=Image.Quantize.MEDIANCUT, kmeans=2)
+    picture = Image.open(io.BytesIO(png)).convert("RGB")
+    if abs(picture.width - LARGE_W) < 3 and abs(picture.height - LARGE_H) < 3:  # Chrome may round differently.
+        picture = picture.resize((LARGE_W, LARGE_H))
+    picture = picture.quantize(half, method=Image.Quantize.MEDIANCUT, kmeans=2)  # Dithering would double the size.
     old = before or bytes(half * 4)
     first = half if before and before[-1:] == b"\0" else 0  # The mark says which half was used.
     new = palette(picture, half)
     colors = old[:half * 2] + new if first else new + old[half * 2:half * 4]
-    return colors + compress(bytes(n + FIRST_COLOR + first for n in picture.tobytes())), colors + (b"\1" if first else b"\0")
+    area = Image.new("L", (LARGE_W, LARGE_H), 0)
+    pixels = Image.frombytes("L", picture.size, bytes(n + FIRST_COLOR + first for n in picture.tobytes()))
+    area.paste(pixels, ((LARGE_W - picture.width) // 2, (LARGE_H - picture.height) // 2))
+    return colors + compress(area.tobytes()), colors + (b"\1" if first else b"\0")
 
 
 def encode(picture):

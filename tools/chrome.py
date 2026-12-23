@@ -179,6 +179,7 @@ class Chrome:
                 pass
 
     def open_tab(self, target):
+        self.large_image, self.image_colors = None, b""  # The image that fills the screen, or None for the page itself.
         self.view_colors = None  # Of the last picture of the page. None without one.
         self.session = self.call("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
         self.call("Page.enable", self.session)
@@ -361,12 +362,20 @@ class Chrome:
         return page["url"], status, kind, page["html"], page["images"] and (
             lambda: self.take_images(page["images"])) or None
 
-    def take_large_image(self, number):
-        """Returns the data of one image of the page, as large as NetCE can show it."""
+    def take_large(self, what):
+        """Returns the data of a picture that fills NetCE's screen: a number opens that image of the page, and "at" with
+        a percentage the page itself. Anything else moves or zooms the last one. page.js explains it."""
         if not self.session:
             raise Gone("No page is open")
-        self.end_view()
-        place = self.netce("enlarge", number, images.LARGE_W, images.LARGE_H)
+        if what.isdecimal():
+            self.end_view()
+            self.large_image, self.image_colors = int(what), b""
+        elif what.startswith("at"):
+            self.large_image = None
+        return self.take_view(what) if self.large_image is None else self.take_large_image(self.large_image, what)
+
+    def take_large_image(self, number, where):
+        place = self.netce("enlarge", number, images.LARGE_W, images.LARGE_H, where)
         if not place:
             raise PageError("There is no such image")
         try:
@@ -374,20 +383,18 @@ class Chrome:
                                clip={**dict(zip(("x", "y", "width", "height"), place)), "scale": 1})
         finally:
             self.netce("uncover")
-        return images.encode_large(base64.b64decode(answer["data"]))
+        data, self.image_colors = images.encode_large(base64.b64decode(answer["data"]), self.image_colors)
+        return data
 
     def take_view(self, where):
-        """Returns the data of a picture of the page as Chrome shows it, after scrolling. page.js explains where."""
-        if not self.session:
-            raise Gone("No page is open")
         if self.view_colors is None:
             self.call("Emulation.setDeviceMetricsOverride", self.session, width=VIEW_W, height=images.LARGE_H * VIEW_W // images.LARGE_W,
                       deviceScaleFactor=images.LARGE_W / VIEW_W, mobile=False)
             self.view_colors = b""
             time.sleep(0.3)  # Many pages change their layout with the width.
-        self.netce("scroll", where)
-        answer = self.call("Page.captureScreenshot", self.session, format="png")
-        data, self.view_colors = images.encode_view(base64.b64decode(answer["data"]), self.view_colors)
+        place = dict(zip(("x", "y", "width", "height", "scale"), self.netce("scroll", where)))
+        answer = self.call("Page.captureScreenshot", self.session, format="png", **{"clip": place} if place["scale"] > 1 else {})
+        data, self.view_colors = images.encode_large(base64.b64decode(answer["data"]), self.view_colors)
         return data
 
     def end_view(self):

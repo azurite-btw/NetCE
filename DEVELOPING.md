@@ -116,7 +116,7 @@ The values of `UIFocusMode` decide which keys are active and what is drawn. Keys
 The other animations never delay a key press, because each one advances a step per redraw or per main loop pass:
 
 - `themes_fade()` blends the palette when the theme changes, after the intro and on exit. No drawing is needed. It takes small steps at the start of a screen refresh, because the display shows large color changes as a diagonal line.
-- `draw_dropdown()` unrolls the menu and theme selector, and glides the highlight to the selected item.
+- `draw_dropdown()` unrolls the menu and theme selector, rolls them up again, and glides the highlight to the selected item.
 - `draw_close_question()` unrolls the question whether to close from its middle, and folds it up again, also before `outro_play()`. While it folds, the page is redrawn as a whole for each step, because it appears from behind.
 - `draw_loading_line()` sweeps under the header when a page opens. For web pages it stops at `loading_target`, which `web.c` moves forward as loading proceeds. For built-in pages it is only for looks.
 - `draw_address_or_message()` shrinks the address bar into a message, and expands it when the message ends. In the tab overview, `draw_tabs_message()` opens the message from its center.

@@ -595,6 +595,10 @@ static void test_image_keys(void) {
     press(1, kb_Zoom);
     press(7, kb_Down);
     assert(s.focus == FOCUS_IMAGE && !s.home_active);
+    press(1, kb_2nd);
+    assert(strcmp(moved, "in") == 0 && picture == 1);
+    press(2, kb_Alpha);
+    assert(strcmp(moved, "out") == 0 && !s.fast_scroll);
     press(1, kb_Yequ);
     assert(s.focus == FOCUS_VIEWPORT && picture == 1 && s.tab->scroll_y == 250 && s.page_type == PAGE_WEB && s.page_changed);
     press(6, kb_Enter);

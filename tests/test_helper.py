@@ -96,13 +96,10 @@ class FakeChrome:
             raise errors[go]("test")
         return "https://a.com/" + "x" * go + "#y", 200, "text/html", repr(changes), lambda: iter([f"{room}".encode()])
 
-    def take_large_image(self, number):
-        if number == 7:
+    def take_large(self, what):
+        if what == "7":
             raise chrome.PageError("There is no such image")
-        return f"large {number}".encode()
-
-    def take_view(self, where):
-        return where.encode()
+        return f"large {what}".encode()
 
     def close(self):
         pass
@@ -134,7 +131,8 @@ assert helper.parse_input(b"3=a+%26%C3%A9%0Ab&4=&go=12") == ([(3, "a &\u00e9\nb"
 assert post(server, "3=new+text&go=5", room="99") == (200, "https://a.com/xxxxx", b"[(3, 'new text')]")
 assert ask(server, helper.IMAGES + "0")[2] == (b"99" if images.Image else b"0")
 assert ask(server, helper.IMAGES + "3/large")[0::2] == (200, b"large 3")
-assert ask(server, helper.IMAGES + "at50/large")[0::2] == (200, b"at50")
+assert ask(server, helper.IMAGES + "at50/large")[0::2] == (200, b"large at50")
+assert ask(server, helper.IMAGES + "zoom4/large")[0::2] == (200, b"large zoom4")
 long_page = "".join(f"<p>Line {n * n % 97} of a page</p>" for n in range(900))
 FakeChrome.load, real_load = lambda self, url, room, layout: (url, 200, "text/html", long_page, None), FakeChrome.load
 for encoding in ("netce", "identity"):
@@ -150,7 +148,7 @@ for encoding in ("netce", "identity"):
     connection.close()
 FakeChrome.load = real_load
 assert post(server, "3=new+text&go=5", room="99")[0] == 200  # The images below belong to this page.
-for number in ("1", "", "x", "-1", "0/", "9999", "7/large", "at/large", "x/large", "/large"):
+for number in ("1", "", "x", "-1", "0/", "9999", "7/large", "at/large", "x/large", "zoom5/large", "/large"):
     assert ask(server, helper.IMAGES + number)[0::2] == (404, b""), number
 with socket.create_connection(("127.0.0.1", server.server_port), timeout=5) as connection:  # Two on one connection.
     for _ in range(2):
@@ -585,7 +583,7 @@ def check_pages(program, base):
 def check_view(browser, base):
     def look(where, *points):
         """Returns the colors at these heights, and which part of the palette they are from."""
-        colors, pixels = decode(browser.take_view(where), [320 * 196], 208)[0]
+        colors, pixels = decode(browser.take_large(where), [320 * 196], 208)[0]
         found = [pixels[y * 320 + 160] - 48 for y in points]
         return [colors[n * 2:n * 2 + 2] for n in found], {n >= 104 for n in found}, colors
 
@@ -599,11 +597,38 @@ def check_view(browser, base):
     y = browser.evaluate("scrollY")
     third_half, moved = look("down", 10)[1], browser.evaluate("scrollY") - y
     assert third_half == {False} and abs(moved - 0.8 * 392) < 2, (third_half, moved)  # Chrome rounds it.
-    browser.take_view("right")
+    # Zoomed in, the picture moves first, and the page only from the edge on.
+    y = browser.evaluate("scrollY")
+    browser.take_large("zoom4")
+    browser.take_large("down")
+    assert browser.evaluate("scrollY") == y
+    for _ in range(5):
+        browser.take_large("down")
+    assert browser.evaluate("scrollY") > y
+    browser.take_large("zoom0")
+    browser.take_large("right")
     assert browser.evaluate("scrollX") > 300
-    browser.take_view("bottom")
+    browser.take_large("bottom")
     assert "1024" in browser.act([], int(button))[3] and browser.evaluate(
         "document.querySelector('nav').checkVisibility({ visibilityProperty: true, opacityProperty: true })")
+
+
+def check_zoom(browser):
+    """Of an image: red on the left, blue on the right, and green at the bottom."""
+    browser.evaluate("""{
+        const canvas = new OffscreenCanvas(640, 392), paint = canvas.getContext("2d");
+        for (const [color, x, y] of [["#f00", 0, 0], ["#00f", 320, 0], ["#0f0", 0, 380]]) { paint.fillStyle = color; paint.fillRect(x, y, 640, 392); }
+        canvas.convertToBlob().then(blob => { for (const image of document.images) image.src = URL.createObjectURL(blob); });
+    }""")
+    time.sleep(0.5)
+    browser.act([], 0, 9000)
+    seen = []
+    for what in ("1", "zoom1", "zoom4", "left", "left", "bottom", "zoom0"):
+        colors, pixels = decode(browser.take_large(what), [320 * 196], 208)[0]
+        at = [pixels[y * 320 + x] - 48 for x, y in ((10, 90), (310, 90), (100, 194))]
+        seen.append("".join({b"\0\x7c": "r", b"\x1f\0": "b"}.get(colors[n * 2:n * 2 + 2], "g") for n in at[:2])
+                    + ("g" if colors[at[2] * 2:at[2] * 2 + 2] not in (b"\0\x7c", b"\x1f\0") else "-"))
+    assert seen == ["rbg", "rb-", "rb-", "rr-", "rr-", "rrg", "rbg"], seen
 
 
 if program := chrome.find():
@@ -622,19 +647,21 @@ if program := chrome.find():
             for colors, pixels in decode(b"".join(take()), [140 * 50, 50 * 30]):
                 assert {colors[n * 2:n * 2 + 2] for byte in pixels for n in (byte >> 4, byte & 15)} == {b"\0\x7c"}
             # The large view of the second one, 100 x 30, which is a red image of 1 x 1 pixels.
-            colors, pixels = decode(browser.take_large_image(1), [320 * 196], 208)[0]
+            colors, pixels = decode(browser.take_large("1"), [320 * 196], 208)[0]
             red = pixels.index(max(pixels))
             assert pixels[red] >= 48 and colors[(pixels[red] - 48) * 2:][:2] == b"\0\x7c" and pixels[0] == 0
             assert browser.evaluate("document.elementFromPoint(100, 50).tagName") == "IMG"  # Nothing covers the page.
             # The same after a picture of the page has scrolled it.
             browser.evaluate("document.body.style.height = '4000px'")
-            browser.take_view("bottom")
-            assert decode(browser.take_large_image(1), [320 * 196], 208)[0] == (colors, pixels) and browser.evaluate("scrollY") > 900
+            browser.take_large("at0")
+            browser.take_large("bottom")
+            assert decode(browser.take_large("1"), [320 * 196], 208)[0] == (colors, pixels) and browser.evaluate("scrollY") > 900
             try:
-                browser.take_large_image(2)
+                browser.take_large("2")
                 sys.exit("an image that does not exist")
             except chrome.PageError:
                 pass
+            check_zoom(browser)
             assert "netceimg" not in browser.load(base + "images", 0)[3]
             check_view(browser, base)
             began = time.monotonic()

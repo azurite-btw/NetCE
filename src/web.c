@@ -46,7 +46,10 @@ static int image = -1;      /* The one that arrives, or -1 for none. */
 static bool image_asked;
 static bool no_images; /* The user stopped loading, which counts for the images too. */
 static bool want_large; /* The picture for the large view has not arrived yet. */
-static const char *view; /* Where the helper scrolls for a picture of the page. NULL for the selected image. */
+static const char *view; /* What the helper does with the large picture. NULL to open the selected image. */
+static bool of_page;     /* It is a picture of the page. */
+static uint8_t zoom;     /* How often it was enlarged. */
+#define MAX_ZOOM 4       /* As in tools/page.js */
 #define LARGE MAX_IMAGES /* In image */
 static bool connection_used; /* For another image before. */
 static bool sending; /* A form. Its page stays on screen until the answer, so that no text is lost. */
@@ -165,8 +168,11 @@ void web_open_image(BrowserState *state) {
     if (getting_images && image >= 0) end_images(state, false);
     want_large = true;
     view = NULL;
+    of_page = false;
+    zoom = 0;
     state->focus = FOCUS_IMAGE;
     browser_redraw_page(state);
+    browser_set_status(state, "2ND: zoom in, ALPHA: out");
 }
 
 void web_open_view(BrowserState *state) {
@@ -178,10 +184,19 @@ void web_open_view(BrowserState *state) {
     browser_append_number(where + 2, browser_scroll_percent(state));
     web_open_image(state);
     view = where;
+    of_page = true;
 }
 
 void web_move_view(BrowserState *state, const char *where) {
-    if (!view) return;
+    static char level[] = "zoom0"; /* Not a step, because a request may not arrive. */
+    if (want_large && (!view || *view == 'a')) return; /* The helper may not know the picture yet. */
+    const bool in = *where == 'i';
+    if (in ? zoom == MAX_ZOOM : !zoom && (*where == 'o' || !of_page)) return; /* Nothing would change. */
+    if (in || *where == 'o') {
+        zoom = (uint8_t)(in ? zoom + 1 : zoom - 1);
+        level[4] = (char)('0' + zoom);
+        where = level;
+    }
     if (image >= 0) end_images(state, false);
     want_large = true; /* The old picture stays until the new one covers it. */
     view = where;
