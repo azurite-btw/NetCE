@@ -146,17 +146,19 @@ static void put_entity(void) {
 }
 
 static bool is_one_of(const char *names) {
-    const char *found = strstr(names, tag);
-    return found && tag_len && found[-1] == ' ' && found[tag_len] == ' ';
+    if (!tag_len) return false;
+    for (const char *p = names; (p = strchr(p, tag[0])); p++)
+        if (p[-1] == ' ' && strncmp(p, tag, tag_len) == 0 && p[tag_len] == ' ') return true;
+    return false;
 }
 
 static void open_link(void) {
     static char address[MAX_URL_LEN];
     if (href_len >= sizeof(href)) return; /* Cut off, so it would open another page. */
     href[href_len] = '\0';
-    for (char *p = href; (p = strstr(p, "&amp;"));) {
+    for (char *p = href; (p = strchr(p, '&'));) {
         p++;
-        memmove(p, p + 4, strlen(p + 4) + 1);
+        if (strncmp(p, "amp;", 4) == 0) memmove(p, p + 4, strlen(p + 4) + 1);
     }
     const char *start = href;
     while (*start && (uint8_t)*start <= ' ') start++; /* It must not look like a field. */
@@ -389,7 +391,7 @@ static void take(char c) {
     }
 }
 
-void html_take(const char *data, size_t len) {
+HOT void html_take(const char *data, size_t len) {
     while (len) {
         if (state == VALUE && value == HREF && quote && !in_field) { /* All of it at once: links are half of many pages. */
             const char *end = memchr(data, quote, len);
@@ -400,10 +402,14 @@ void html_take(const char *data, size_t len) {
             len -= n;
             if (!end) return;
         }
-        char c = *data++;
+        if (state == TEXT && !plain && !in_title && !code_left) {
+            size_t n = page_put_run(data, len);
+            data += n;
+            len -= n;
+            if (!len) return;
+        }
+        take(*data++);
         len--;
-        if (state == TEXT && c > ' ' && c < 127 && c != '<' && c != '&' && !plain && !in_title && !code_left) page_put(c);
-        else take(c);
     }
 }
 

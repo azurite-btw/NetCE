@@ -83,6 +83,7 @@ After `--setup`, the calculator reaches only the helper, not the internet. To us
 | `themes.c` | Theme names and color palettes |
 | `font.c` | The custom 8-pixel font, including the icons, and text drawing |
 | `glyph.s` | Assembly routine that draws one character |
+| `copy.s` | Assembly routine that copies unpacked data |
 | `config.h` | Screen dimensions, spacing and palette indices |
 
 ### Main loop
@@ -136,7 +137,7 @@ The page has only the sizes of its images. After the text, `load_images()` in `w
 
 A restored web page is not loaded: `browser_state_init()` calls `web_hold()`, and the page asks first. Without a network, a load fails after 10 seconds, or after 20 if the cable's link is up but no address arrives.
 
-Memory is tight. lwIP-CE takes its memory from the program's heap and needs at least 24 KB for TLS. The heap is what remains after NetCE's own variables. With 29 KB the calculator ran out of memory during a handshake, so the largest variables are marked `IN_PROGRAM` and the heap is about 50 KB. lwIP-CE leaves about 36 KB of it once it runs, which images may use because pages from the helper need no TLS. They are freed before the next page loads. NetCE needs about 100 KB of free RAM to start because of this, and `ERROR: MEMORY` appears if there is less. Open tabs are on the heap too, with 0.9 KB each. In the app, `IN_PROGRAM` does nothing. Its page text comes from `user_memory_take()`, and the heap is about 45 KB. Functions and tables marked `HOT` are copied to RAM, because code in flash is slower. `tools/fix_app.py` stops the OS from copying the app's data as well, which overwrote the stack. Check `___heap_low` and `___heap_high` in `bin/NETCE.map` after adding large variables. `BSSHEAP_LOW` in the Makefile keeps NetCE out of the memory that lwIP-CE reserves, and `LIBLOAD_OPTIONAL` lets NetCE start without lwIP-CE.
+Memory is tight. lwIP-CE takes its memory from the program's heap and needs at least 24 KB for TLS. The heap is what remains after NetCE's own variables. With 29 KB the calculator ran out of memory during a handshake, so the largest variables are marked `IN_PROGRAM` and the heap is about 50 KB. lwIP-CE leaves about 36 KB of it once it runs, which images may use because pages from the helper need no TLS. They are freed before the next page loads. NetCE needs about 100 KB of free RAM to start because of this, and `ERROR: MEMORY` appears if there is less. Open tabs are on the heap too, with 0.9 KB each. In the app, `IN_PROGRAM` does nothing. Its page text comes from `user_memory_take()`, and the heap is about 43 KB. Functions and tables marked `HOT` are copied to RAM, because code in flash is slower. `tools/fix_app.py` stops the OS from copying the app's data as well, which overwrote the stack. Check `___heap_low` and `___heap_high` in `bin/NETCE.map` after adding large variables. `BSSHEAP_LOW` in the Makefile keeps NetCE out of the memory that lwIP-CE reserves, and `LIBLOAD_OPTIONAL` lets NetCE start without lwIP-CE.
 
 ### Font and icons
 

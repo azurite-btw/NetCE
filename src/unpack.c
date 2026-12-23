@@ -1,4 +1,5 @@
 #include "unpack.h"
+#include "config.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -22,7 +23,7 @@ void unpack_end(void) {
     recent = NULL;
 }
 
-bool unpack_take(const uint8_t *data, size_t len, void (*put)(const char *data, size_t len)) {
+HOT bool unpack_take(const uint8_t *data, size_t len, void (*put)(const char *data, size_t len)) {
     const uint8_t *end = data + len;
     size_t given = pos; /* Up to here, put() has it. */
     size_t from = 0;
@@ -34,12 +35,8 @@ bool unpack_take(const uint8_t *data, size_t len, void (*put)(const char *data, 
             if (n > repeat) n = repeat;
             if (n > UNPACK_REACH - at) n = UNPACK_REACH - at;
             repeat = (uint8_t)(repeat - n);
-            if (at > pos || from >= n) {
-                memmove(recent + pos, recent + at, n);
-                pos += n;
-            } else { /* Byte by byte, because this repeats what it writes. */
-                for (; n; n--) recent[pos++] = recent[at++];
-            }
+            copy_forward(recent + pos, recent + at, n); /* This may repeat what it writes. */
+            pos += n;
             if (!repeat) from = 0;
         } else if (repeat && !have_low) {
             low = *data++;

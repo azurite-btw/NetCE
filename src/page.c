@@ -157,17 +157,6 @@ static void before_text(void) {
 
 void page_put(char c) {
     if (full) return;
-    if ((uint8_t)c > ' ' && (uint8_t)c < 127 && line_w > 0 && !space && !bold && !in_button) { /* Most characters, so it is short. */
-        int w = line_w + font_char_width(c, false);
-        if (w <= max_line_w()) {
-            text[pos++] = c;
-            text[pos] = '\0';
-            line_w = w;
-            link_has_text = true;
-            check_full();
-            return;
-        }
-    }
     if (pre && c == '\n') {
         new_line();
     } else if (c == ' ' || c == '\n' || c == '\t' || c == '\r') {
@@ -182,6 +171,45 @@ void page_put(char c) {
         if (in_button && page_link_is_empty()) emit(BUTTON_PAD);
         if (emit(c)) link_has_text = true;
     }
+}
+
+/* The same as page_put() for each character, but much faster. Ends before any text that it leaves to page_put(). */
+HOT size_t page_put_run(const char *data, size_t len) {
+    if (full || line_w == 0 || space || bold || in_button || pre || (column && pos == column_start)) return 0;
+    if ((uint8_t)text[pos - 1] <= ' ' || (uint8_t)text[pos - 1] >= 127) return 0;
+    const int room = hrefs - typing_room - 12 - pos;
+    if (room <= 0) return 0;
+    if (len > (size_t)room) len = (size_t)room;
+    const char *from = data, *end = data + len;
+    char *to = text + pos;
+    int left = max_line_w() - line_w;
+    while (from < end) {
+        char c = *from;
+        if (c == ' ') { /* Only with the character after it, because the line may end here. */
+            if (from + 1 == end) break;
+            char next = from[1];
+            if (next <= ' ' || next >= 127 || next == '<' || next == '&') break;
+            int w = font_char_width(' ', false) + font_char_width(next, false);
+            if (w > left) break;
+            left -= w;
+            *to++ = ' ';
+            *to++ = next;
+            from += 2;
+            continue;
+        }
+        if (c <= ' ' || c >= 127 || c == '<' || c == '&') break;
+        int w = font_char_width(c, false);
+        if (w > left) break;
+        left -= w;
+        *to++ = c;
+        from++;
+    }
+    if (from == data) return 0;
+    *to = '\0';
+    pos = (int)(to - text);
+    line_w = max_line_w() - left;
+    link_has_text = true;
+    return (size_t)(from - data);
 }
 
 void page_break(bool want_gap) {

@@ -2,6 +2,7 @@
 #define PAGE_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* The text of one web page, already broken into lines. Only one page is kept in memory. */
@@ -40,6 +41,7 @@ bool page_init(void); /* Call first. Returns false if there is not enough memory
 #endif
 void page_clear(void);
 void page_put(char c);          /* Joins spaces and wraps lines. */
+size_t page_put_run(const char *data, size_t len); /* Adds what needs no special care, and returns its length. */
 void page_break(bool gap);      /* Ends the line. gap leaves an empty line before the next text. */
 void page_br(void);
 void page_rule(void);           /* Below the current line if it has text. Ends the line. */

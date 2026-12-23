@@ -10,7 +10,7 @@ Ideas for NetCE that are not built yet. Move one out of here when it is done.
 ## Test on a calculator
 
 - [ ] **`NETCE.b84`.** Send it with TI Connect CE to a calculator without NetCE.
-- [ ] **Many tabs in the app.** Open close to 10 tabs and a page with images. The app has about 5 KB less memory for them than the program.
+- [ ] **Many tabs in the app.** Open close to 10 tabs and a page with images. The app has about 7 KB less memory for them than the program.
 
 ## Later
 

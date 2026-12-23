@@ -15,4 +15,7 @@ void unpack_end(void);   /* Frees it. */
 /* Data may arrive in any pieces. Calls put with the result. Returns false for bad data. */
 bool unpack_take(const uint8_t *data, size_t len, void (*put)(const char *data, size_t len));
 
+/* In copy.s. Copies at least one byte, always from the first to the last, also if the parts overlap. */
+void copy_forward(void *dst, const void *src, size_t n);
+
 #endif

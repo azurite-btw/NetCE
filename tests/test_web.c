@@ -35,7 +35,11 @@ void gfx_SetDrawBuffer(void) {}
 static int boxes;
 void gfx_SetColor(uint8_t color) { (void)color; }
 void gfx_FillRectangle(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; boxes++; }
-/* The same as image.s. */
+/* The same as copy.s and image.s. */
+void copy_forward(void *dst, const void *src, size_t n) {
+    for (size_t i = 0; i < n; i++) ((char *)dst)[i] = ((const char *)src)[i];
+}
+
 void image_draw(uint8_t *dst, const uint8_t *src, uint8_t pairs, uint8_t rows, uint8_t color, int skip) {
     for (; rows--; dst += skip)
         for (int i = 0; i < pairs; i++, src++) {
@@ -451,6 +455,27 @@ static void test_wrapping(void) {
         }
         assert(link == page_links());
         for (int i = 0; i < link; i++) assert(strcmp(page_link_href(i), "/l") == 0 || strcmp(part_of(i, PART_NUMBER), "1") == 0);
+    }
+}
+
+/* Text that arrives at once takes a faster way than single characters. The page must be the same. */
+static void test_runs(void) {
+    static const char *const parts[] = { "word", " ", "  ", "\n", "longerword ", "\x7f", "\xc3\xa9", "&amp;", "<a href=/l>", "</a>", "<br>", "<h3>",
+        "</h3>", "<td x=60>", "<pre>", "</pre>", "<li>", "<b>" };
+    static char html[60000], one[40000];
+    srand(1);
+    for (int run = 0; run < 1000; run++) {
+        size_t len = 0;
+        for (int i = rand() % (run % 50 ? 200 : 9000); i > 0; i--)
+            len += (size_t)sprintf(html + len, "%s", parts[rand() % (rand() % 3 ? 5 : sizeof(parts) / sizeof(parts[0]))]);
+        html_begin("http://a.com/", false);
+        for (size_t i = 0; i < len; i++) html_take(html + i, 1);
+        html_end();
+        strcpy(one, page_text());
+        html_begin("http://a.com/", false);
+        html_take(html, len);
+        html_end();
+        assert(strcmp(one, page_text()) == 0);
     }
 }
 
@@ -1073,6 +1098,7 @@ int main(void) {
     test_fields();
     test_field_values();
     test_wrapping();
+    test_runs();
     test_load();
     test_helper();
     test_errors();

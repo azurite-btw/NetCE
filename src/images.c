@@ -1,4 +1,5 @@
 #include "images.h"
+#include "unpack.h"
 #include "config.h"
 #include "page.h"
 #include <graphx.h>
@@ -190,41 +191,6 @@ void images_stop(bool failed) {
     if (failed) images[image].slot = FAILED;
 }
 
-/* Returns the next position in the data, or NULL if it is bad. */
-static const uint8_t *take_part(uint8_t *pixels, const uint8_t *data, size_t len) {
-    const bool large = arriving == LARGE;
-    const int size = large ? SCREEN_WIDTH * VIEWPORT_H : size_of(arriving);
-    if (color_bytes < (large ? IMAGES_COLORS : COLORS) * 2) {
-        uint8_t *colors = (uint8_t *)&gfx_palette[IMAGES_FIRST_COLOR + (large ? 0 : images[arriving].slot * COLORS)];
-        colors[color_bytes++] = *data++;
-    } else if (literals) {
-        int n = literals < len ? literals : (int)len;
-        memcpy(pixels + filled, data, (size_t)n);
-        data += n;
-        filled += n;
-        literals = (uint8_t)(literals - n);
-    } else if (repeat && !have_low) {
-        low = *data++;
-        have_low = true;
-    } else if (repeat) {
-        int distance = low | *data++ << 8;
-        if (distance == 0 || distance > filled) return NULL;
-        /* Byte by byte, because the parts may overlap. */
-        for (uint8_t *out = pixels + filled; repeat; repeat--, out++, filled++) *out = out[-distance];
-        have_low = false;
-    } else {
-        uint8_t n = *data++;
-        if (n < 128) literals = (uint8_t)(n + 1);
-        else repeat = (uint8_t)(n - 125);
-        if (filled + literals + repeat > size) return NULL;
-    }
-    if (filled == size && !literals && !repeat) {
-        arriving = -1;
-        settled = false;
-    }
-    return data;
-}
-
 /* Of the screen, not of the buffer for drawing. */
 static uint8_t *page_area(void) {
     gfx_SetDrawScreen();
@@ -253,12 +219,45 @@ void images_close_large(void) {
     page_colors = NULL;
 }
 
-int images_take(const uint8_t *data, size_t len) {
+HOT int images_take(const uint8_t *data, size_t len) {
     if (arriving < 0) return -1;
-    uint8_t *pixels = arriving == LARGE ? page_area() : slots[images[arriving].slot];
+    const bool large = arriving == LARGE;
     const uint8_t *end = data + len;
-    while (data && data < end && arriving >= 0) data = take_part(pixels, data, (size_t)(end - data));
-    return data ? arriving < 0 : -1;
+    const int size = large ? SCREEN_WIDTH * VIEWPORT_H : size_of(arriving);
+    uint8_t *pixels = large ? page_area() : slots[images[arriving].slot];
+    uint8_t *colors = (uint8_t *)&gfx_palette[IMAGES_FIRST_COLOR + (large ? 0 : images[arriving].slot * COLORS)];
+    while (data < end && color_bytes < (large ? IMAGES_COLORS : COLORS) * 2) colors[color_bytes++] = *data++;
+    while (data < end) {
+        if (literals) {
+            int n = literals < end - data ? literals : (int)(end - data);
+            copy_forward(pixels + filled, data, (size_t)n);
+            data += n;
+            filled += n;
+            literals = (uint8_t)(literals - n);
+        } else if (repeat && !have_low) {
+            low = *data++;
+            have_low = true;
+            continue;
+        } else if (repeat) {
+            int distance = low | *data++ << 8;
+            if (distance == 0 || distance > filled) return -1;
+            copy_forward(pixels + filled, pixels + filled - distance, repeat); /* This may repeat what it writes. */
+            filled += repeat;
+            repeat = 0;
+            have_low = false;
+        } else {
+            uint8_t n = *data++;
+            if (n < 128) literals = (uint8_t)(n + 1);
+            else repeat = (uint8_t)(n - 125);
+            if (filled + literals + repeat > size) return -1;
+        }
+        if (filled == size && !literals && !repeat) {
+            arriving = -1;
+            settled = false;
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static void draw_pixels(int image, int x, int y, int top, int bottom) {
