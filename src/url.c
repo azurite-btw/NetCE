@@ -24,7 +24,7 @@ bool url_split(Url *url, const char *text) {
         uint24_t port = 0;
         for (text++; *text >= '0' && *text <= '9'; text++) {
             port = port * 10 + (uint24_t)(*text - '0');
-            if (port > 65535) return false;
+            if (port > 65535 || port == 0) return false;
         }
         if (port == 0 || (*text && !strchr("/?#", *text))) return false;
         url->port = (uint16_t)port;
@@ -40,18 +40,23 @@ typedef struct {
     bool full;
 } Output;
 
+static char *put_escaped(char *out, uint8_t byte) {
+    static const char hex[] = "0123456789ABCDEF";
+    *out++ = '%';
+    *out++ = hex[byte >> 4];
+    *out++ = hex[byte & 15];
+    return out;
+}
+
 /* Only characters that are safe in a request and in the font. */
 static void put(Output *out, char c) {
-    static const char hex[] = "0123456789ABCDEF";
     uint8_t byte = (uint8_t)c;
     if (byte < ' ' || byte == 127) return;
     bool encode = byte > 127 || strchr(" \"<>\\^`{|}", c) != NULL;
     if (out->end - out->pos < (encode ? 3 : 1)) {
         out->full = true;
     } else if (encode) {
-        *out->pos++ = '%';
-        *out->pos++ = hex[byte >> 4];
-        *out->pos++ = hex[byte & 15];
+        out->pos = put_escaped(out->pos, byte);
     } else {
         *out->pos++ = c;
     }
@@ -129,7 +134,6 @@ bool url_resolve(char *out, const char *base, const char *link) {
 }
 
 char *url_form_encode(char *out, const char *end, const char *text) {
-    static const char hex[] = "0123456789ABCDEF";
     for (; *text; text++) {
         if (out >= end) return NULL;
         char c = *text;
@@ -138,9 +142,7 @@ char *url_form_encode(char *out, const char *end, const char *text) {
         } else if (c == ' ') {
             *out++ = '+';
         } else {
-            *out++ = '%';
-            *out++ = hex[(uint8_t)c >> 4];
-            *out++ = hex[c & 15];
+            out = put_escaped(out, (uint8_t)c);
         }
     }
     return out;

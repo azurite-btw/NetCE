@@ -191,12 +191,12 @@ void web_move_view(BrowserState *state, const char *where) {
 static void load_images(BrowserState *state) {
     static int scroll_y;
     static uint32_t scrolled;
-    if (web_state != WEB_DONE || !through_helper || state->page_type != PAGE_WEB) return;
-    if (connection && (!getting_images || image >= 0)) return;
     if (state->tab->scroll_y != scroll_y) {
         scroll_y = state->tab->scroll_y;
         scrolled = lwip_now_ms();
     }
+    if (web_state != WEB_DONE || !through_helper || state->page_type != PAGE_WEB) return;
+    if (connection && (!getting_images || image >= 0)) return;
     int wanted;
     if (state->focus == FOCUS_IMAGE) {
         if (!want_large) return;
@@ -323,11 +323,11 @@ void web_submit(BrowserState *state, int link) {
 
 bool web_stop(BrowserState *state) {
     if (image < 0 && !web_loading()) return false;
+    no_images = true;
     if (image < 0 && !(web_state == WEB_RECEIVING && http.in_body)) {
         fail(state, "Stopped");
         return true;
     }
-    no_images = true;
     if (image < 0) finish(state, "Stopped");
     else disconnect();
     state->loading_w = 0;
@@ -390,7 +390,7 @@ static void start(BrowserState *state) {
     static char full[MAX_URL_LEN + 8];
     Url url;
     /* Add the scheme and encode what was typed. */
-    strcpy(full, strstr(address, "://") ? "" : "http://");
+    strcpy(full, strncmp(address + strcspn(address, ":/?#"), "://", 3) == 0 ? "" : "http://");
     strcat(full, address);
     if (!url_resolve(address, full, full) || !url_split(&url, address)) {
         fail(state, "This is not a web address");
@@ -444,13 +444,9 @@ static bool send_request(void) {
     strncat(request, host, (size_t)(url.path - host)); /* With the port, if there is one. */
     strcat(request, "\r\nUser-Agent: NetCE (TI-84 Plus CE)\r\nAccept: text/html, text/plain\r\n"
                     "Connection: close\r\nAccept-Encoding: ");
-    if (through_helper) {
-        strcat(request, unpack_begin() ? "netce" : "identity");
-        strcat(request, "\r\nX-NetCE-Room: " IMAGES_ROOM_TEXT "\r\n");
-    } else {
-        strcat(request, "identity\r\n");
-    }
-    strcat(request, "\r\n");
+    strcat(request, through_helper && unpack_begin() ? "netce" : "identity");
+    if (through_helper) strcat(request, "\r\nX-NetCE-Room: " IMAGES_ROOM_TEXT);
+    strcat(request, "\r\n\r\n");
     return lwip_socket_write(connection, (const uint8_t *)request, strlen(request)) == LWIP_OK;
 }
 
@@ -621,14 +617,15 @@ static void step(BrowserState *state) {
 }
 
 bool web_update(BrowserState *state) {
-    if (web_state == WEB_WAITING && !state->needs_redraw) start(state);
+    /* Animations go on while a page loads. Only starting lwIP-CE takes so long that they would seem to hang. */
+    if (web_state == WEB_WAITING && !(network_up ? state->page_changed : state->needs_redraw)) start(state);
     if (!network_up) return false;
     uint32_t begin = lwip_now_ms();
     do {
         lwip_service_events();
         if (connection) step(state);
-        if (!state->needs_redraw) load_images(state);
-    } while (connection && !(getting_images && (image < 0 || state->needs_redraw)) && lwip_now_ms() - begin < PASS_TIME);
+        if (!state->page_changed) load_images(state);
+    } while (connection && !(getting_images && (image < 0 || state->page_changed)) && lwip_now_ms() - begin < PASS_TIME);
     return lwip_now_ms() - begin >= PASS_TIME;
 }
 
