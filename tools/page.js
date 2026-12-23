@@ -66,9 +66,12 @@
     return /flex/.test(style.display) && !/column/.test(style.flexDirection);
   }
 
-  // Text for screen readers is often kept in a box of one pixel.
+  // Text for screen readers is often kept in a box of one pixel, or cut down to one.
   function isTiny(element, style) {
-    if (style.position !== "absolute" || style.overflow === "visible") return false;
+    if (style.position !== "absolute") return false;
+    const [top, right, bottom, left] = (style.clip.match(/-?[\d.]+(?=px)/g) || []).map(Number);
+    if (right - left <= 1 || bottom - top <= 1) return true;
+    if (style.overflow === "visible") return false;
     const box = element.getBoundingClientRect();
     return box.width <= 1 && box.height <= 1;
   }

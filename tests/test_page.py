@@ -48,6 +48,8 @@ PAGES["layout"] = ("""<meta charset=utf-8><style>body { margin: 0; font: 30px se
 <div class=menu>Cookies?</div><div class=menu style='bottom: 100px'>Search <input name=q></div><div class=hide>Hidden</div><hr><ul><li>First</li></ul><p>Name <input name=n style="width: 200px; height: 30px; border: 0; padding: 0"></p>
 <label><input type=checkbox>Agree</label> <button onclick="this.textContent = 'Pressed'">Press</button><p>END</p>""", [], [])
 PAGES["long"] = ("<body style='margin: 0'>" + "".join(f"<p><a href=/{n}>Link {n}</a> and words</p>" for n in range(400)) + "<button onclick=\"this.textContent = 'Done'\">Last</button>", [], [])
+PAGES["broad"] = ("<body style='margin: 0; min-width: 1000px'><a href=/s style='position: absolute; clip: rect(1px, 1px, 1px, 1px)'>Unseen</a>"
+                  f"<main style='margin-left: 40px; width: 900px'>{LONG}<p><a href=/x>Some <b>bold</b> words</a></p><a href=/{'a' * 200}>Long</a></main><p>End</p>", [], [])
 PAGES["dialog"] = ("<p>Page</p><dialog open>Question</dialog>", [], [])
 PAGES["wide"] = ("<div style='width: 3000px; display: flex'>" + "<p style='flex: 0 0 500px'>Column</p>" * 6 + "</div>", [], [])
 
@@ -87,6 +89,14 @@ def check_layout(browser, base):
     html = browser.act([], number("Previous part"))[3]
     assert '"/399"' not in html and "Next part" in html
     assert browser.take_view("at50") and browser.act([], 0)[1] == 200 and browser.evaluate("innerWidth") == 608
+
+    # Too wide, with styles of its own, and a link that is too long for NetCE.
+    html = browser.load(base + "broad", 0, True)[3]
+    lines = html.split("</title>")[1].split("<netcerow>")
+    assert "Unseen" not in html and all(len(re.sub("<.*?>", "", line)) < 70 for line in lines), lines
+    assert re.search(r'<a href="/x">Some bold words</a>', html) and "End" in lines, lines
+    assert browser.evaluate("document.querySelector('main').getAttribute('style')") == "margin-left: 40px; width: 900px"
+    assert browser.act([], number("Long"))[0].endswith("a" * 200)
 
     for name in ("dialog", "wide"):  # Not clear enough, so these stay as they were.
         assert "netcerow" not in browser.load(base + name, 0, True)[3], name

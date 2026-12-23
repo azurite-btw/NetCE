@@ -1,11 +1,11 @@
   // Part of page.js. Keeps the places where Chrome puts everything, like a text version of a screenshot. chrome.py
   // makes the page PAGE_W wide, and font.py gives it letters as wide as NetCE's, so two pixels here are one of NetCE's.
   const PAGE_W = 608, ROW_H = 22, SPACE = 6; // ROW_H is one line of NetCE, SPACE the width of a space.
-  const SAME_ROW = 13, BLANK_ROW = 30; // Closer than this is the same row, and farther apart leaves an empty one.
+  const SAME_ROW = 13, SAME_LINE = 4, BLANK_ROW = 30; // Closer than this is the same row, the same line of text, and farther apart leaves an empty one.
   const MAX_SIZE = 9500, MAX_LINKS = 150, SAME_LINKS = 8, MAX_ROWS = 5000; // Below the limits in page.c.
   const LAYOUT_STYLE = `*, *::before, *::after { font: 16px/22px NetCE !important; letter-spacing: 0 !important; word-spacing: 0 !important;
       text-transform: none !important; animation: none !important; transition: none !important; text-indent: 0 !important;
-      hyphens: none !important; max-width: 100vw !important; min-width: 0 !important }
+      hyphens: none !important; -webkit-line-clamp: none !important; max-width: 100vw !important; min-width: 0 !important }
     h1, h1 *, h2, h2 *, h3, h3 *, h4, h4 *, h5, h5 *, h6, h6 * { font-weight: 700 !important }
     sup, sub { vertical-align: baseline !important } pre, pre * { white-space: pre-wrap !important }`;
   const NARROW_STYLE = "* { white-space: normal !important } pre, pre * { white-space: pre-wrap !important }"; // If the page is still too wide.
@@ -23,7 +23,7 @@
   // Finds what is visible, and where. Returns false if this does not show enough of the page.
   function findRows() {
     const items = [];
-    let shown = 0, lost = 0;
+    let shown = 0, lost = 0, skipped = 0;
 
     const add = (item, around) => {
       const { clip } = around;
@@ -75,6 +75,11 @@
       if (!link || !isLarge && !text) return;
       named.add(link);
       if (!isLarge && lengthOf(text, false) > box.width) text = text.split(" ")[0]; // An icon.
+      // Below its picture, not below the next one too.
+      if (isLarge && lengthOf(text, false) * 2 > box.width) {
+        while (text && lengthOf(`${text}...`, false) * 2 > box.width) text = text.slice(0, -1);
+        text = text.trim() && `${text.trim()}...`;
+      }
       const y = isLarge ? box.bottom - ROW_H / 2 : box.top + box.height / 2;
       add({ x: box.left, right: box.right, y: y + around.top, text: text || "Image", node, link }, around);
     }
@@ -94,13 +99,17 @@
       }
       if (node.nodeType !== Node.ELEMENT_NODE || node.namespaceURI.endsWith("svg")) return;
       const tag = node.tagName, style = getComputedStyle(node), field = isField(node);
-      if (!field && (SKIP.has(tag) && tag !== "IFRAME" || style.display === "none" || isTiny(node, style)) || node.matches(NOTICES)) return;
+      if (!field && (SKIP.has(tag) && tag !== "IFRAME" || style.display === "none" || isTiny(node, style))) return;
       const box = node.getBoundingClientRect(), isFixed = style.position === "fixed";
       // Text that fades in later counts, but not menus that are only transparent.
       if (style.opacity === "0" && /absolute|fixed/.test(style.position) && !field) return;
       // Of what stays on screen, only a menu at the top has a place on the page. What one can type into is too important to leave out.
       if (isFixed && (box.top > 5 || box.height > 200)
-        && ![...node.querySelectorAll("input, textarea, [contenteditable]")].some(inner => fieldType(inner) === "text" && isField(inner))) return;
+        && ![...node.querySelectorAll("input, textarea, [contenteditable]")].some(inner => fieldType(inner) === "text" && isField(inner))
+        || node.matches(NOTICES)) {
+        skipped += clean(node.innerText).length;
+        return;
+      }
       const top = isFixed ? 0 : around.top;
       around = { ...around, style, top, block: /^(inline|contents)$/.test(style.display) ? around.block : node };
       const place = { x: box.left, right: box.right, y: box.top + box.height / 2 + top, node };
@@ -154,7 +163,8 @@
 
     named.clear();
     visit(root, { clip: [-1e9, -1e9, 1e9, 1e9], top: scrollY, link: null, button: null, heading: false, raised: false, style: rootStyle });
-    if (!shown || lost > shown / 5 || shown < clean(root.innerText).length * 0.5) return false;
+    const rest = clean(root.innerText).length - skipped;
+    if (!shown || lost > shown / 5 || shown < rest * 0.5 || shown < 300 && skipped > shown) return false;
 
     items.sort((a, b) => a.y - b.y || a.x - b.x);
     rows = [];
@@ -162,8 +172,15 @@
     for (const item of items) {
       const isSame = row && !item.rule && !row[0].rule && item.y - row[0].y < SAME_ROW
         && !row.some(other => item.x < other.right - 4 && other.x < item.right - 4);
-      if (isSame) row.push(item);
-      else rows.push(row = [item]);
+      if (isSame) {
+        row.push(item);
+        continue;
+      }
+      // The start of its line may have fit next to the line above.
+      const isStart = other => item.block && other.block === item.block && item.y - other.y < SAME_LINE && other.y - row[0].y >= SAME_LINE;
+      const line = row?.filter(isStart) || [];
+      if (line.length) rows[rows.length - 1] = row.filter(other => !isStart(other));
+      rows.push(row = [...line, item]);
     }
     for (const row of rows) row.sort((a, b) => a.x - b.x);
     rows.length = Math.min(rows.length, MAX_ROWS);
@@ -191,6 +208,9 @@
     return known.get(link);
   }
 
+  // NetCE can't open such addresses, but Chrome can if the link works like a button.
+  const isLong = link => new URL(hrefs(link), document.baseURI).href.length > 127;
+
   // Returns the HTML of an item, and its width in NetCE's pixels.
   function draw(item, bold) {
     if (item.frame) return [item.frame, lengthOf(item.text, bold)];
@@ -203,6 +223,10 @@
       const text = item.text || number && ascii(cut(textOf(html), 20));
       if (!number) return html === "" && !item.text ? ["", 0] : [escape(text || ""), lengthOf(text || "", bold)];
       return [`${number}${escape(text)}</netcebutton>`, lengthOf(text, bold) + 8];
+    }
+    if (item.link && isLong(item.link)) {
+      controls.set(number, item.link);
+      return [`<netcebutton n=${number++}>${escape(item.text)}</netcebutton>`, lengthOf(item.text, bold) + 8];
     }
     const text = escape(item.text), href = item.link && hrefs(item.link);
     return [href ? `<a href="${escape(href)}">${text}</a>` : text, lengthOf(item.text, bold)];
@@ -243,7 +267,7 @@
       before = row.at(-1).y;
       const texts = row.filter(item => !item.picture), bold = texts.length > 0 && texts.every(item => item.heading);
       if (bold) html += "<netceh>";
-      let edge = 0, wasRight = null, twin = null, block = null;
+      let edge = 0, wasRight = null, twin = null, block = null, lastLink = null;
       for (const item of row) {
         if (item.picture) {
           const place = Math.max(0, Math.round(left(item) / 2) * 2), picture = addImage(item.picture, item.style, 0.5, item.lower);
@@ -276,7 +300,10 @@
         }
         const [part, width] = isBox ? drawBox(item, x) : [early, needed];
         if (!part) continue;
-        html += space + part;
+        // Words with styles of their own can be parts of one link.
+        const joins = item.link && item.link === lastLink && !space.trim() && !item.button && !isLong(item.link) && html.endsWith("</a>");
+        html = joins ? html.slice(0, -4) + space + part.slice(part.indexOf(">") + 1) : html + space + part;
+        lastLink = item.link;
         edge = x + width;
         wasRight = item.right;
         block = item.block;
@@ -326,15 +353,30 @@
       for (const node of root.querySelectorAll("*")) if (node.shadowRoot) roots.push(node.shadowRoot);
     }
     for (const root of roots) root.adoptedStyleSheets = [...root.adoptedStyleSheets, ...sheets];
+    const narrowed = new Map(); // With their own styles.
     try {
       const wait = () => new Promise(end => requestAnimationFrame(() => setTimeout(end, 100))); // Some scripts place things themselves.
       await wait();
+      // A page with enough text is read early, maybe before its styles are there.
+      for (let i = 0; i < 10 && [...document.querySelectorAll("link[rel=stylesheet]")].some(link => !link.sheet && !link.disabled && matchMedia(link.media).matches); i++) await wait();
       if (document.documentElement.scrollWidth > PAGE_W + 8) {
         sheets[1].replaceSync(NARROW_STYLE);
         await wait();
+        // What begins farther right still reaches out of the page.
+        for (let i = 0; i < 4; i++) {
+          const wide = [...root.querySelectorAll("*")].map(node => [node, node.getBoundingClientRect()])
+            .filter(([node, { left, right }]) => left > 0 && left < PAGE_W / 2 && right > PAGE_W && !narrowed.has(node));
+          if (!wide.length) break;
+          for (const [node, { left }] of wide) {
+            narrowed.set(node, node.getAttribute("style"));
+            node.style.setProperty("max-width", `${Math.floor(PAGE_W - left)}px`, "important");
+            node.style.setProperty("box-sizing", "border-box", "important");
+          }
+        }
       }
       return findRows();
     } finally {
+      for (const [node, style] of narrowed) style === null ? node.removeAttribute("style") : node.setAttribute("style", style);
       for (const root of roots) root.adoptedStyleSheets = root.adoptedStyleSheets.filter(sheet => !sheets.includes(sheet));
       fonts.forEach(font => document.fonts.delete(font));
     }
