@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <fileioc.h>
 #include <graphx.h>
@@ -101,9 +102,14 @@ void web_stop(BrowserState *state) { (void)state; loading = false; web_stops++; 
 bool web_loading(void) { return loading; }
 int font_char_width(char c, bool bold) { (void)c; return 6 + bold; }
 
+static void restart(void) {
+    for (int i = 0; i < MAX_TABS; i++) free(s.tabs[i]); /* On the calculator, they end with the program. */
+    browser_state_init(&s);
+}
+
 static void fresh(void) {
     vars[0].exists = vars[1].exists = vars[2].exists = false;
-    browser_state_init(&s);
+    restart();
 }
 
 static void test_navigation(void) {
@@ -180,7 +186,7 @@ static void test_save(void) {
     /* Header, 2 tabs, bookmark count, 3 bookmarks. */
     assert(vars[0].exists && vars[0].len == 9 + 2 * 933 + 1 + 3 * 160 && !vars[1].exists);
 
-    browser_state_init(&s);
+    restart();
     assert(s.sync_enabled && s.tab_count == 2 && s.active_tab == 1);
     assert(s.page_type == PAGE_HELP);
 
@@ -195,7 +201,7 @@ static void test_save(void) {
         browser_navigate(&s, i % 2 ? "y" : "w");
         assert(strstr(s.status_msg, "Autosave failed") && !vars[1].exists);
         space = sizeof(vars[0].data);
-        browser_state_init(&s);
+        restart();
         assert(s.sync_enabled && s.tab_count == 3 && strcmp(s.tab->url, "x") == 0);
     }
 
@@ -203,26 +209,26 @@ static void test_save(void) {
     vars[1] = vars[0];
     vars[0].exists = false;
     int before = holds;
-    browser_state_init(&s);
+    restart();
     assert(s.tab_count == 3 && vars[0].exists && !vars[1].exists);
     assert(holds == before + 1); /* A restored web page asks first. */
 
     /* Interrupted while writing: the partial copy must be ignored. */
     vars[1] = vars[0];
     vars[1].len = 100;
-    browser_state_init(&s);
+    restart();
     assert(s.tab_count == 3);
     browser_set_sync(&s, false);
     assert(!vars[0].exists && !vars[1].exists);
 
     browser_set_sync(&s, true);
     vars[0].len--; /* A truncated save must be rejected. */
-    browser_state_init(&s);
+    restart();
     assert(!s.sync_enabled && s.home_active && s.tab_count == 0 && s.bookmark_count == 3);
 
     vars[0].len++;
     vars[0].data[0] = 'X'; /* So must a bad magic. */
-    browser_state_init(&s);
+    restart();
     assert(!s.sync_enabled && s.tab_count == 0);
 }
 
@@ -242,7 +248,7 @@ static void test_old_save(void) {
     ti_Write(s.bookmarks, sizeof(s.bookmarks), 1, handle);
     assert(vars[0].len == 10940);
 
-    browser_state_init(&s);
+    restart();
     assert(s.sync_enabled && s.tab_count == 2 && s.active_tab == 1 && strcmp(s.tab->url, "page") == 0);
     assert(browser_can_go_back(&s) && s.bookmark_count == 4 && browser_is_bookmarked(&s, "page"));
 }
@@ -252,7 +258,7 @@ static void test_empty_save(void) {
     while (s.bookmark_count) browser_remove_bookmark(&s, 0);
     browser_set_sync(&s, true);
     assert(vars[0].len == 10);
-    browser_state_init(&s);
+    restart();
     assert(s.sync_enabled && s.home_active && s.tab_count == 0 && s.bookmark_count == 0);
 }
 
@@ -572,11 +578,11 @@ static void test_theme_selector(void) {
     press(6, kb_Enter);
     assert(s.theme == 2 && s.focus == FOCUS_VIEWPORT);
     browser_delete_save(); /* What quitting with autosave off does. */
-    browser_state_init(&s);
+    restart();
     assert(s.theme == 2 && s.saved_theme == 2 && !s.sync_enabled);
 
     vars[2].data[1] = THEME_COUNT; /* Unknown theme, e.g. from a newer version. */
-    browser_state_init(&s);
+    restart();
     assert(s.theme == 0);
 
     s.theme = 3;

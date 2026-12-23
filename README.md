@@ -12,7 +12,7 @@ You need the [CE C/C++ Toolchain](https://ce-programming.github.io/toolchain/), 
 make
 ```
 
-The output is `bin/NETCE.8xp`. The Makefile sets the program name, icon (`icon.png`), compression, link-time optimization and the archived flag.
+The output is `bin/NETCE.8xp`. The Makefile sets the program name, icon (`icon.png`), compression, link-time optimization and the archived flag. It also stops with an error if NetCE needs more RAM at launch than `MAX_PROGRAM_RAM`.
 
 ## Test
 
