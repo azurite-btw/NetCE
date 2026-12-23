@@ -22,8 +22,8 @@ VIEW_W = 640  # How wide pages are in pictures of them. NetCE shows these at hal
 QUIET_TIME = 0.6  # The text must stay the same this long after loading.
 ACT_TIME = 20    # The same after input.
 IMAGE_TIME = 4
-EARLY_QUIET_TIME = 1  # For the text while something else, such as an image, is still loading,
-ENOUGH_TEXT = 1000    # if there are this many characters. With less, the page may still be about to build itself.
+ENOUGH_TEXT = 1000  # With this many characters, nothing else that still loads delays the text, such as images or ads.
+                    # With less, the page may still be about to build itself.
 PENDING_TIME = 8  # The text may stay the same this long while the page waits for an answer, as from a chatbot.
 REREAD_TIME = 2
 COMMAND_TIME = 5
@@ -258,7 +258,8 @@ class Chrome:
                         pending.add(number)
                 elif method in ("Network.loadingFinished", "Network.loadingFailed") and number in pending:
                     pending.remove(number)
-                    since = time.monotonic()
+                    if pending_time or (size or 0) < ENOUGH_TEXT:
+                        since = time.monotonic()
                 elif method == "Page.loadEventFired" or method == "Network.loadingFailed" and number == moving:
                     moving, since = None, max(since, time.monotonic() - QUIET_TIME / 2)
                     pending.clear()
@@ -276,7 +277,7 @@ class Chrome:
                 state, now = "", -1
             if size is None or abs(now - size) > (0 if pending_time else size / 100):
                 size, since = now, time.monotonic()
-            if moving and state == "interactive" and now >= ENOUGH_TEXT and time.monotonic() - since >= EARLY_QUIET_TIME:
+            if moving and state == "interactive" and now >= ENOUGH_TEXT and time.monotonic() - since >= quiet_time:
                 return
 
     def document(self):

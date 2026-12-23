@@ -335,6 +335,9 @@ VIEW_SITE = """<!DOCTYPE html><style>body{margin:0;width:1100px}p{margin:0;heigh
 <nav style="position:fixed;top:0;left:0;width:100%;height:50px;background:red">Menu</nav>""" + "".join(
     f"<p style='background:{'#0f0' if n % 2 == 0 else '#00f'}'>Band {n:02}</p>" for n in range(40)) + """
 <button style="margin-left:600px" onclick="document.body.append(innerWidth)">Go</button>"""
+# Ads that load one after the other do not delay the text.
+BUSY_SITE = "<!DOCTYPE html><p>" + "Text " * 300 + """<script>
+let n = 0; setInterval(() => n++ < 20 && fetch("/view?" + n), 300)</script>"""
 MATH_SITE = """<!DOCTYPE html><meta charset=utf-8><title>T</title><style>.r div{float:left;width:33%%}.r{overflow:auto}</style><p>If <math><mi>a</mi><mo>\u2260</mo><mn>0</mn></math> then</p>
 <math display=block><mi>x</mi><mo>=</mo><mfrac><mrow><mo>\u2212</mo><mi>b</mi><mo>\u00b1</mo><msqrt><msup><mi>b</mi><mn>2</mn></msup><mo>\u2212</mo><mn>4</mn>
 <mi>a</mi><mi>c</mi></msqrt></mrow><mrow><mn>2</mn><mi>a</mi></mrow></mfrac></math><p>x<sup>2</sup> 1<sup>st</sup></p>
@@ -374,7 +377,7 @@ class Site(BaseHTTPRequestHandler):
             self.send_header("Content-Type", {"/red": "image/png", "/file": "application/zip"}.get(self.path, "text/html"))
         self.end_headers()
         self.wfile.write({"/red": RED, "/images": IMAGE_SITE, "/slowpage": SLOW_SITE, "/links": LINKS, "/form": FORM_SITE.encode(), "/chat": CHAT_SITE.encode(),
-            "/structure": STRUCTURE_SITE.encode(), "/math": MATH_SITE.encode(), "/view": VIEW_SITE.encode(), "/many": MANY_SITE.encode(),
+            "/structure": STRUCTURE_SITE.encode(), "/math": MATH_SITE.encode(), "/view": VIEW_SITE.encode(), "/busy": BUSY_SITE.encode(), "/many": MANY_SITE.encode(),
             "/ads": b"Text<script src=http://doubleclick.net/a.js></script><script src=http://x.doubleclick.net/a.js></script>"}.get(
             self.path, self.path.encode() if self.path.startswith("/result") else SITE))
 
@@ -498,6 +501,8 @@ if program := chrome.find():
                 pass
             assert "netceimg" not in browser.load(base + "images", 0)[3]
             check_view(browser, base)
+            began = time.monotonic()
+            assert "Text Text" in browser.load(base + "busy")[3] and time.monotonic() - began < 3
             # They don't fit in one window, and are smaller than usual to fit in NetCE's memory.
             html, take = browser.load(base + "many", 3000)[3:]
             assert html.count("<netceimg w=76 h=77>") == 40, html
