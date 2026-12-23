@@ -86,7 +86,8 @@ static void autosave(BrowserState *state) {
 
 /* Call after changing which tab is shown or its URL. */
 static void show_page(BrowserState *state) {
-    BrowserTab *tab = state->tab = state->home_active ? &state->home_tab : state->tabs[state->active_tab];
+    static BrowserTab home_tab; /* Always empty. Not in BrowserState, which counts as program size. */
+    BrowserTab *tab = state->tab = state->home_active ? &home_tab : state->tabs[state->active_tab];
     state->page_type = browser_page_type(tab->url);
     /* Without lwIP-CE, web addresses keep their built-in pages. */
     if (web_available() && (state->page_type == PAGE_UNKNOWN || state->page_type == PAGE_TIPLANET ||

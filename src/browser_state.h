@@ -15,7 +15,8 @@
 #define TEMP_APPVAR_NAME "NETCETMP"
 #define SETTINGS_APPVAR_NAME "NETCESET"
 
-typedef enum {
+/* Packed enums take one byte instead of three, which makes the code smaller. */
+typedef enum __attribute__((packed)) {
     PAGE_UNKNOWN = 0,
     PAGE_NEW_TAB,
     PAGE_BOOKMARKS,
@@ -26,7 +27,7 @@ typedef enum {
     PAGE_WEB /* A real page. Never returned by browser_page_type(). */
 } BrowserPageType;
 
-typedef enum {
+typedef enum __attribute__((packed)) {
     FOCUS_VIEWPORT = 0,
     FOCUS_OMNIBAR,
     FOCUS_MENU,
@@ -66,13 +67,12 @@ typedef struct {
     bool page_changed; /* Anything else changed too. Set with browser_redraw_page(). */
     bool page_moved;   /* With page_changed: only by scrolling or selecting a link. Set with browser_move_page(). */
 
-    BrowserTab *tab; /* What is on screen: the active tab, or the empty home_tab. */
+    BrowserTab *tab; /* What is on screen: the active tab, or an empty one on Home. */
     BrowserPageType page_type;
     int16_t max_scroll_y; /* Set when drawn. */
     uint8_t scroll_timer; /* Not 0 just after scrolling: the scroll bar is lit and the header shows the position. */
 
     BrowserTab *tabs[MAX_TABS]; /* On the heap. In the program, 10 tabs would need 9 KB of RAM at launch. */
-    BrowserTab home_tab;
     bool home_active; /* Home is a separate view, not one of the tabs. */
     uint8_t tab_count;
     uint8_t active_tab;

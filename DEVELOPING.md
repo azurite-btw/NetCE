@@ -164,7 +164,7 @@ Colors come from the official palettes, except where one was changed because it 
 
 ### Active tab state
 
-`BrowserState.tab` points to what is on screen: the active entry of `tabs[]`, or the empty `home_tab` on Home. In `browser_state.c`, call `show_page()` after changing which tab that is or its URL; it updates the pointer, the page type and the selected link.
+`BrowserState.tab` points to what is on screen: the active entry of `tabs[]`, or an empty tab on Home. In `browser_state.c`, call `show_page()` after changing which tab that is or its URL; it updates the pointer, the page type and the selected link.
 
 The address bar edits a separate buffer, `edit_url`. The tab's URL changes only when the address is submitted, so canceling needs no cleanup.
 
