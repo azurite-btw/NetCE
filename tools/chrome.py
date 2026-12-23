@@ -18,7 +18,7 @@ import images
 NAMES = ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser",
          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 LOAD_TIME = 15   # Seconds until the page is taken as it is. NetCE gives up after 30.
-VIEW_W = 480  # How wide pages are in pictures of them. NetCE shows these at two thirds of their size.
+VIEW_W = 640  # How wide pages are in pictures of them. NetCE shows these at half their size.
 QUIET_TIME = 0.6  # The text must stay the same this long after loading.
 ACT_TIME = 20    # The same after input.
 IMAGE_TIME = 4

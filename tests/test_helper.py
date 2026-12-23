@@ -352,7 +352,7 @@ STRUCTURE = ("<TABLE><CAPTION>Cap</CAPTION><TR><NETCEHEAD><TD>Name</TD><TD x=40>
              "<TD><H2>Layout</H2></TD><TD>right</TD>", "<div> Jan  Feb </div>")
 # Formulas, boxes next to each other, and what only looks like that.
 # 40 bands of 100 pixels, green for even numbers, under a red menu that stays. Then a button, 600 pixels from the left.
-VIEW_SITE = """<!DOCTYPE html><style>body{margin:0;width:900px}p{margin:0;height:100px;color:transparent}</style>
+VIEW_SITE = """<!DOCTYPE html><style>body{margin:0;width:1100px}p{margin:0;height:100px;color:transparent}</style>
 <nav style="position:fixed;top:0;left:0;width:100%;height:50px;background:red">Menu</nav>""" + "".join(
     f"<p style='background:{'#0f0' if n % 2 == 0 else '#00f'}'>Band {n:02}</p>" for n in range(40)) + """
 <button style="margin-left:600px" onclick="document.body.append(innerWidth)">Go</button>"""
@@ -478,13 +478,14 @@ def check_view(browser, base):
 
     red, green, blue = (images.color(*rgb).to_bytes(2, "little") for rgb in ((255, 0, 0), (0, 255, 0), (0, 0, 255)))
     button = re.search("netcebutton n=([0-9]+)", browser.load(base + "view")[3])[1]
-    top, first_half, before = look("at0", 10, 50, 100)
+    top, first_half, before = look("at0", 10, 40, 75)
     assert top == [red, green, blue]
     half, second_half, colors = look("at50", 10)
     assert first_half == {False} and second_half == {True} and before[:208] == colors[:208]
     assert 1500 < browser.evaluate("scrollY") < 2100 and half[0] != red  # The menu is gone.
     y = browser.evaluate("scrollY")
-    assert look("down", 10)[1] == {False} and browser.evaluate("scrollY") - y == 235
+    third_half, moved = look("down", 10)[1], browser.evaluate("scrollY") - y
+    assert third_half == {False} and abs(moved - 0.8 * 392) < 2, (third_half, moved)  # Chrome rounds it.
     browser.take_view("right")
     assert browser.evaluate("scrollX") > 300
     browser.take_view("bottom")

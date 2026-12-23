@@ -185,7 +185,7 @@ With an image selected, `CLEAR` only removes the selection. Any other key remove
 
 ### Pages as pictures
 
-`PRGM` on a web page shows it as Chrome draws it in a window 480 pixels wide, at two thirds of the size. It starts near the part that the text view shows. Each picture takes a few seconds.
+`PRGM` on a web page shows it as Chrome draws it in a window 640 pixels wide, at half the size. It starts near the part that the text view shows. Each picture takes a few seconds.
 
 | Key | Action |
 |---|---|
