@@ -49,30 +49,37 @@ static void put_rows(int y, const uint8_t *from, int count) {
     else memset(to, COL_BG_PRIMARY, (size_t)count * SCREEN_WIDTH);
 }
 
+/* Moves the colors of the pictures a quarter of the way to the page color, but only every fourth color each time.
+ * themes_mix() would take several screen refreshes for all of them, so that closing took longer with more pictures. */
+static void fade_pictures(uint16_t to, int time) {
+    uint16_t *color = &gfx_palette[IMAGES_FIRST_COLOR], *const end = color + images_colors();
+    const uint16_t halves = 15 << 10 | 15 << 5 | 15, quarters = 7 << 10 | 7 << 5 | 7; /* What stays of red, green and blue. */
+    const uint16_t half = to >> 1 & halves, quarter = to >> 2 & quarters;
+    for (color += time & 3; color < end; color += 4) {
+        if (time > FADE_TIME - 4) *color = to;
+        else if (time > FADE_TIME * 2 / 3) *color = (uint16_t)(*color - (*color >> 1 & halves) + half); /* Quarters would leave a tint. */
+        else *color = (uint16_t)(*color - (*color >> 2 & quarters) + quarter);
+    }
+}
+
 /* Fades the page in or out while the bars slide. The back buffer holds the complete page, and the
  * screen the same without the bars (opening) or with them (closing). */
 static bool slide_page(uint8_t theme, bool opening) {
     const uint8_t *page = gfx_vbuffer[0];
     bool finished = true;
-    const int picture_colors = images_colors();
-    uint16_t *const pictures = &gfx_palette[IMAGES_FIRST_COLOR];
-    uint16_t from[IMAGES_COLORS], next[IMAGES_COLORS];
-    memcpy(from, pictures, sizeof(from));
     gfx_SetDrawScreen();
     for (int time = 1; time <= FADE_TIME && finished; time++) {
         uint16_t colors[COL_COUNT];
         int hidden = opening ? FADE_TIME - time : time;
         for (int i = 0; i < COL_COUNT; i++)
             colors[i] = themes_blend(theme, (uint8_t)i, (FADE_TIME - hidden) / 2);
-        for (int i = 0; i < picture_colors; i++)
-            next[i] = themes_mix(from[i], colors[COL_BG_PRIMARY], (FADE_TIME - hidden) / 2);
         /* The bars slow down on their way in and speed up on their way out. */
         int header_h = HEADER_HEIGHT - HEADER_HEIGHT * hidden * hidden / (FADE_TIME * FADE_TIME);
         int navbar_h = NAVBAR_HEIGHT - NAVBAR_HEIGHT * hidden * hidden / (FADE_TIME * FADE_TIME);
 
         finished = next_refresh();
         gfx_SetPalette(colors, sizeof(colors), 0);
-        memcpy(pictures, next, (size_t)picture_colors * 2);
+        fade_pictures(colors[COL_BG_PRIMARY], time); /* There are none when opening. */
         put_rows(0, page + (HEADER_HEIGHT - header_h) * SCREEN_WIDTH, header_h);
         put_rows(header_h, NULL, HEADER_HEIGHT - header_h);
         put_rows(NAVBAR_Y, NULL, NAVBAR_HEIGHT - navbar_h);
