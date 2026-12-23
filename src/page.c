@@ -141,16 +141,15 @@ static void before_text(void) {
         bullet = false;
     } else if (space) {
         space = false;
-        bool link_starts = page_link_is_empty() && text[pos - 1] == LINK_START;
-        if (!link_starts) {
-            emit(' ');
-        } else if (line_w + font_char_width(' ', bold) > max_line_w()) {
-            new_line();
-        } else { /* The space goes before the link. */
+        if (line_w + font_char_width(' ', bold) > max_line_w()) {
+            new_line(); /* emit() would move the last word too. */
+        } else if (page_link_is_empty() && text[pos - 1] == LINK_START) { /* The space goes before the link. */
             text[--pos] = '\0';
             emit(' ');
             text[pos++] = LINK_START;
             text[pos] = '\0';
+        } else {
+            emit(' ');
         }
     }
 }
@@ -456,7 +455,7 @@ const char *page_link_href(int link) {
 /* Returns NULL if there is no such part. */
 static char *find_part(int link, char part) {
     char *p = text + links[link].href;
-    if (*p >= PART_END) return NULL;
+    if ((uint8_t)*p >= PART_END) return NULL;
     while (*p && *p != part && !(part == PART_VALUE && *p == PART_CHANGED)) p++;
     return *p ? p + 1 : NULL;
 }
@@ -470,7 +469,7 @@ static int part_length(const char *part) {
 char page_field_type(int link) {
     const char *type = find_part(link, PART_TYPE);
     if (type && strchr("crsb", *type)) return *type;
-    return text[links[link].href] < PART_END ? FIELD_TEXT : 0;
+    return (uint8_t)text[links[link].href] < PART_END ? FIELD_TEXT : 0;
 }
 
 bool page_has_fields(void) {

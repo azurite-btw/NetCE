@@ -12,7 +12,7 @@
 #define COLORS 16
 #define SLOTS (IMAGES_COLORS / COLORS) /* Loaded images */
 
-enum { NOT_LOADED = SLOTS, FAILED };
+enum { NOT_LOADED = SLOTS, NO_MEMORY, FAILED }; /* NO_MEMORY is tried again after scrolling. */
 static struct { uint16_t line, w; uint8_t h, slot; } images[MAX_IMAGES];
 static uint8_t count;
 static uint8_t *slots[SLOTS]; /* Pixels, or NULL if the slot is free. */
@@ -142,9 +142,16 @@ static bool make_room(int image, int distance, bool *redraw) {
     return true;
 }
 
-int images_want(int scroll_y, bool *redraw) {
-    if (scroll_y != scroll) settled = false;
+void images_scroll_to(int scroll_y) {
+    if (scroll_y == scroll) return;
     scroll = scroll_y;
+    settled = false;
+    for (int i = 0; i < count; i++)
+        if (images[i].slot == NO_MEMORY) images[i].slot = NOT_LOADED;
+}
+
+int images_want(int scroll_y, bool *redraw) {
+    images_scroll_to(scroll_y);
     int last = -1, last_distance = -1;
     while (!settled) {
         int best = -1, least = NEAR + 1;
@@ -173,7 +180,7 @@ bool images_begin(int image) {
     int slot = free_slot();
     uint8_t *pixels = slot < SLOTS ? malloc((size_t)size_of(image)) : NULL;
     if (!pixels) {
-        images[image].slot = FAILED;
+        images[image].slot = NO_MEMORY;
         return false;
     }
     slots[slot] = pixels;

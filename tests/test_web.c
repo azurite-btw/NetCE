@@ -295,6 +295,10 @@ static void test_html(void) {
     check_html("x <a href='/y?a=1&amp;b=2'>link</a>, <a href=z>two</a>.", "x [link], [two].|");
     assert(page_links() == 2 && strcmp(page_link_href(0), "/y?a=1&b=2") == 0);
     check_html("<a href=x><h2>Title</h2></a><p>text", "*_[Title||text|");
+    check_html("<a href='\xC3\xA9.html'>x</a>", "[x]|"); /* Not a field, although its first byte is negative. */
+    assert(page_field_type(0) == 0 && !page_has_fields());
+    /* 50 characters fit. The space after them does not, but the last word stays. */
+    check_html("aaaaaaaaa bbbbbbbbb ccccccccc ddddddddd eeeeeeeeee ffff", "aaaaaaaaa bbbbbbbbb ccccccccc ddddddddd eeeeeeeeee|ffff|");
 }
 
 static void test_find(void) {
@@ -743,6 +747,16 @@ static void test_culling(void) {
     for (int i = 0; i < MAX_IMAGES; i++) images_add(20, 120), images_set_line(i, 0);
     assert(load_wanted(0, 20) == 13 && loaded_images() == 13);
     images_clear();
+
+    /* An image without room is tried again after scrolling, but not before. One that failed is not. */
+    for (int i = 0; i < 12; i++) images_add(20, 120), images_set_line(i, 0);
+    assert(load_wanted(0, 20) == 12);
+    images_add(20, 120), images_set_line(12, 0);
+    images_add(20, 120), images_set_line(13, 30);
+    assert(images_want(0, &redraw) == 12 && images_begin(12) && !images_begin(13));
+    images_stop(true); /* Now there is room. */
+    assert(images_want(0, &redraw) == -1 && images_want(10, &redraw) == 13 && images_want(0, &redraw) == 13);
+    images_clear();
     assert(images_count() == 0);
 }
 
@@ -924,6 +938,18 @@ static void test_images(void) {
     web_update(&state);
     assert(strstr(last_request, "netce:images/0"));
     piece = 7;
+
+    /* An image that arrives after scrolling to it is drawn. */
+    sites[0].answer = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<netceimg w=4 h=3>x";
+    web_reload(&state);
+    while (web_loading() || !strstr(last_request, "netce:images/0") || the_socket.pos < 5) run(1);
+    images_set_line(0, 30); /* Below the screen, and wanted there. */
+    state.tab->scroll_y = 200;
+    bool drawn = false;
+    for (int i = 0; i < 100; i++) run(1), drawn |= state.page_changed;
+    assert(is_loaded(0) && drawn);
+    state.tab->scroll_y = 0;
+    sites[0].answer = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<netceimg w=4 h=3><netceimg w=2 h=2>x";
 
     /* An image that the helper does not have. */
     sites[1].answer = "HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n";

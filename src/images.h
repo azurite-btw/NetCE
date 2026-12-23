@@ -23,7 +23,8 @@ int images_line(int image);          /* Line of the page. */
 /* Returns the next image to load, or -1. Frees images that are farther away. Sets redraw if one of them was still
  * partly visible: its colors are about to change. */
 int images_want(int scroll_y, bool *redraw);
-bool images_is_visible(int image);
+void images_scroll_to(int scroll_y); /* images_want() does this too. */
+bool images_is_visible(int image);   /* At that position. */
 bool images_begin(int image);        /* Before the data. Returns false if there is not enough memory. */
 int images_take(const uint8_t *data, size_t len); /* Returns 1 if the image is complete, or -1 for bad data. */
 void images_stop(bool failed);       /* Forgets an incomplete image. A failed one is not wanted again. */
