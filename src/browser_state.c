@@ -292,7 +292,7 @@ const PageLink *browser_fixed_links(BrowserPageType type, int *count) {
 }
 
 int browser_links_top(BrowserPageType type) {
-    return type == PAGE_HELP ? 191 : type == PAGE_TIPLANET || type == PAGE_CEMETECH ? 64 : LIST_TOP;
+    return type == PAGE_HELP ? 202 : type == PAGE_TIPLANET || type == PAGE_CEMETECH ? 64 : LIST_TOP;
 }
 
 int browser_link_count(const BrowserState *state) {

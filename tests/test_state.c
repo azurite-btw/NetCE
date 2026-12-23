@@ -779,6 +779,9 @@ static void test_web_page_keys(void) {
     press(7, kb_Down);
     press(7, kb_Down);
     assert(s.tab->selected_link == 3 && s.tab->scroll_y == s.max_scroll_y);
+    s.tab->selected_link = 0;
+    press(7, kb_Left); /* Starts from what is on screen. */
+    assert(s.tab->selected_link == 3 && s.tab->scroll_y == s.max_scroll_y);
     press(7, kb_Right); /* Wraps to the first link. */
     assert(s.tab->selected_link == 0 && s.tab->scroll_y == 0);
     press(7, kb_Left);
@@ -845,12 +848,12 @@ static void test_far_keys(void) {
     }
     s.max_scroll_y = 8 + 60 * PAGE_LINE_H + 4 - VIEWPORT_H;
 
-    press(2, kb_Alpha); /* Where the link leads. */
+    press(5, kb_Vars); /* Where the link leads. */
     assert(s.status_timer > 100 && strcmp(s.status_msg, "https://a.com/first") == 0);
     press(6, kb_Add);
     assert(s.tab->scroll_y == VIEWPORT_H - 22 && s.scroll_timer > 0);
     s.status_msg = "";
-    press(2, kb_Alpha); /* The link is not visible any more. */
+    press(5, kb_Vars); /* The link is not visible any more. */
     assert(s.status_msg[0] == '\0');
     press(6, kb_Sub);
     assert(s.tab->scroll_y == 0);
@@ -862,6 +865,22 @@ static void test_far_keys(void) {
     assert(s.tab->scroll_y == 0);
     for (int i = 0; i < 100; i++) press(0, 0);
     assert(s.scroll_timer == 0);
+
+    /* ALPHA switches to fast scrolling, which passes by the links. */
+    press(2, kb_Alpha);
+    press(7, kb_Down);
+    assert(s.tab->scroll_y == 8 * PAGE_LINE_H);
+    hold(7, kb_Down, 100);
+    assert(s.tab->scroll_y == s.max_scroll_y);
+    hold(7, kb_Up, 200);
+    assert(s.tab->scroll_y == 0 && s.focus == FOCUS_VIEWPORT);
+    press(7, kb_Up);
+    assert(s.focus == FOCUS_OMNIBAR);
+    press(3, kb_GraphVar);
+    press(2, kb_Alpha);
+    press(7, kb_Down);
+    assert(s.tab->scroll_y == 3 * PAGE_LINE_H);
+    press(4, kb_LParen);
 
     press(6, kb_Mul);
     assert(s.tab->scroll_y == 10 * PAGE_LINE_H);

@@ -19,6 +19,7 @@ static const char keymap[2][5][8] = {
 #define REPEAT_RATE_TEXT 1
 #define REPEAT_RATE_LIST 4 /* Slower, because lists and menus are short. */
 #define CLEAR_CONFIRM_TIME 180
+#define FAST_LINES 8 /* About half a screen, so that the eyes can follow. */
 #define SCROLL_TIME 60 /* About a second. */
 #define ADDRESS_TIME 150
 #define IDLE_EXIT 18750 /* About 5 minutes. */
@@ -182,17 +183,25 @@ static bool web_link_visible(const BrowserState *state, int link) {
     return y >= 0 && y <= VIEWPORT_H - PAGE_LINE_H * (type == FIELD_TEXT || type == FIELD_SELECT ? 2 : 1);
 }
 
-/* Selects the next link on screen in this direction, or scrolls if there is none. */
-static void move_on_web_page(BrowserState *state, int dir) {
+/* Returns the next link in this direction, which may be past the last one. If the selected one was scrolled away,
+ * it starts at the edge of the screen. */
+static int next_web_link(const BrowserState *state, int dir) {
     int links = page_links();
     int link = state->tab->selected_link;
-    if (link < links && web_link_visible(state, link)) {
-        link += dir;
-    } else { /* Scrolled away, so start at the edge of the screen. */
-        link = dir > 0 ? 0 : links - 1;
-        while (link >= 0 && link < links && !web_link_visible(state, link)) link += dir;
+    if (link < links && web_link_visible(state, link)) return link + dir;
+    link = dir > 0 ? 0 : links - 1;
+    while (link >= 0 && link < links && !web_link_visible(state, link)) link += dir;
+    return link;
+}
+
+/* Selects the next link on screen in this direction, or scrolls if there is none. */
+static void move_on_web_page(BrowserState *state, int dir) {
+    if (state->fast_scroll) {
+        scroll_to(state, state->tab->scroll_y + dir * FAST_LINES * PAGE_LINE_H);
+        return;
     }
-    if (link >= 0 && link < links && web_link_visible(state, link)) {
+    int link = next_web_link(state, dir);
+    if (link >= 0 && link < page_links() && web_link_visible(state, link)) {
         state->tab->selected_link = (uint8_t)link;
         browser_move_page(state);
     } else {
@@ -291,19 +300,24 @@ static bool update_web_page(BrowserState *state) {
         start_finding(state);
     } else if (key_pressed(6, kb_Mul | kb_Div) && page_lines()) {
         jump_to_heading(state, key_pressed(6, kb_Mul) ? 1 : -1);
-    } else if (key_pressed(2, kb_Alpha) && selected < links && !page_field_type(selected) &&
+    } else if (key_pressed(2, kb_Alpha) && page_lines()) {
+        state->fast_scroll = !state->fast_scroll;
+        browser_set_status(state, state->fast_scroll ? "UP/DOWN: scroll fast" : "UP/DOWN: links and text");
+    } else if (key_pressed(5, kb_Vars) && selected < links && !page_field_type(selected) &&
                web_link_visible(state, selected)) {
         show_link_address(state, selected);
     } else if (key_pressed(7, kb_Down)) {
         move_on_web_page(state, 1);
     } else if (key_pressed(7, kb_Up)) {
-        if (state->tab->scroll_y == 0 && (links == 0 || selected == 0 || !web_link_visible(state, 0))) {
+        if (state->tab->scroll_y == 0 && (state->fast_scroll || links == 0 || selected == 0 || !web_link_visible(state, 0))) {
             state->tab->selected_link = 0;
             return false; /* To the address bar. */
         }
         move_on_web_page(state, -1);
     } else if (key_pressed(7, kb_Left | kb_Right)) {
-        if (links) jump_to_web_link(state, (selected + (key_pressed(7, kb_Left) ? links - 1 : 1)) % links);
+        int dir = key_pressed(7, kb_Left) ? -1 : 1, link = next_web_link(state, dir);
+        if (link < 0 || link >= links) link = selected + dir; /* None on screen, or the last one. */
+        if (links) jump_to_web_link(state, (link + links) % links);
     } else if (key_pressed(6, kb_Enter)) {
         if (selected < links && web_link_visible(state, selected)) use_web_link(state, selected);
     } else {

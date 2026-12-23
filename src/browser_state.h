@@ -70,6 +70,7 @@ typedef struct {
     BrowserTab *tab; /* What is on screen: the active tab, or an empty one on Home. */
     BrowserPageType page_type;
     int16_t max_scroll_y; /* Set when drawn. */
+    bool fast_scroll; /* On web pages, UP and DOWN scroll half a screen and don't stop at links. */
     uint8_t scroll_timer; /* Not 0 just after scrolling: the scroll bar is lit and the header shows the position. */
 
     BrowserTab *tabs[MAX_TABS]; /* On the heap. In the program, 10 tabs would need 9 KB of RAM at launch. */

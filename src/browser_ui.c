@@ -409,14 +409,15 @@ static void draw_help(int y) {
         { "ENTER", "Open, press, type or send" },
         { "2ND", "Select an image, ENTER enlarges it" },
         { "PRGM", "Show the page as a picture" },
-        { "ALPHA", "Show link, or type digit/symbol" },
+        { "ALPHA", "Fast scrolling, or a digit/symbol" },
+        { "VARS", "Show the address of a link" },
         { "CLEAR", "Erase text, close or quit" },
         { "DEL", "Delete text, bookmark or tab" },
         { "In Tabs", "F1 close, F2 twice close all, F5 new" }
     };
     print_heading("NetCE Browser Controls", y);
     y += 16;
-    for (int i = 0; i < 15; i++, y += 11) {
+    for (int i = 0; i < 16; i++, y += 11) {
         print(keys[i][0], CONTENT_X, y, COL_TEXT_PRIMARY);
         print(keys[i][1], CONTENT_X + 64, y, COL_TEXT_SECONDARY);
     }

@@ -46,13 +46,14 @@ sudo systemctl disable --now netce-network; sudo rm /etc/systemd/system/netce-ne
 | `TRACE` | Tabs |
 | `Y=` `WINDOW` `ZOOM` `GRAPH` | Back, Reload, Home, Forward |
 | `UP` / `DOWN` | Select links, fields and buttons, or scroll |
-| `LEFT` / `RIGHT` | Previous or next link |
+| `LEFT` / `RIGHT` | Previous or next link, from what is on screen |
 | `ENTER` | Open the link, or use the field or button |
 | `+` / `-` | One screen down or up |
 | `(` / `)` | Top or bottom |
 | `*` / `/` | Next or previous heading |
 | `COS` | Find text. `DOWN` and `UP` go to the next and previous match |
-| `ALPHA` | Show the address of the selected link |
+| `ALPHA` | Switch `UP` and `DOWN` between links and fast scrolling |
+| `VARS` | Show the address of the selected link |
 | `2ND` | Select an image. `ENTER` enlarges it |
 | `PRGM` | Show the page as a picture |
 | `STAT` | Apply changed fields without a button |
