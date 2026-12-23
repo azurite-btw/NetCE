@@ -199,22 +199,24 @@
     ready: () => sheetReady,
     uncover: () => host?.remove(),
 
-    // Covers the page with one image, as large as it fits. Returns its size, or null.
+    // Covers the page with one image, as large as it fits. Returns its place on the page, which may be scrolled, and its size, or null.
     async enlarge(n, maxW, maxH) {
       if (!images[n]) return null;
       const copy = document.createElement("img");
+      let loaded = false;
       for (const src of new Set([images[n].large, images[n].src])) {
         copy.src = src;
         // Chrome must answer chrome.py in time.
-        if (await Promise.race([copy.decode().then(() => true, () => false), new Promise(end => setTimeout(end, 2000))])) break;
+        if (loaded = await Promise.race([copy.decode().then(() => true, () => false), new Promise(end => setTimeout(end, 2000))])) break;
       }
+      if (!loaded && !copy.naturalWidth) return null; // It would be blank.
       const w = copy.naturalWidth || images[n].w, h = copy.naturalHeight || images[n].h;
       const scale = Math.min(maxW / w, maxH / h, 3); // Tiny ones would only get blurry.
       const size = [Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale))];
       copy.style.cssText = `position: absolute; left: 0; top: 0; width: ${size[0]}px; height: ${size[1]}px`;
       host.remove();
       cover().append(copy);
-      return size;
+      return [scrollX, scrollY, ...size];
     },
     unhide() {
       for (const [node, css] of hidden.splice(0)) node.style.cssText = css;

@@ -494,6 +494,10 @@ if program := chrome.find():
             red = pixels.index(max(pixels))
             assert pixels[red] >= 48 and colors[(pixels[red] - 48) * 2:][:2] == b"\0\x7c" and pixels[0] == 0
             assert browser.evaluate("document.elementFromPoint(100, 50).tagName") == "IMG"  # Nothing covers the page.
+            # The same after a picture of the page has scrolled it.
+            browser.evaluate("document.body.style.height = '4000px'")
+            browser.take_view("bottom")
+            assert decode(browser.take_large_image(1), [320 * 196], 208)[0] == (colors, pixels) and browser.evaluate("scrollY") > 900
             try:
                 browser.take_large_image(2)
                 sys.exit("an image that does not exist")
