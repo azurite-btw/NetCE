@@ -46,6 +46,16 @@ As an app: `make app` builds it into `bin/app/`. Send all files in there and run
 
 `lib/clibs.8xg` is the unmodified [v15.0 release](https://github.com/CE-Programming/libraries/releases/tag/v15.0) from CE-Programming, matching the toolchain version used to build NetCE. Its source is in the [toolchain repository](https://github.com/CE-Programming/toolchain/tree/v15.0). The license files from both repositories are in `lib/`.
 
+## Publish a release
+
+1. Run `make`, `make bundle` and all tests above. `make bundle` builds the app too.
+2. Install `bin/NETCE.b84` on a calculator and try it.
+3. Commit the source together with `bin/`, which Git tracks except for the bundle, and push `main`.
+4. Tag that commit, for example with `git tag -a v1.4 -m "NetCE 1.4"`, and push the tag.
+5. Create the GitHub release from the tag. Attach `bin/NETCE.b84`, `LICENSE` and the three license files in `lib/`.
+6. In the notes, say whether the helper changed, because then users must update the source code on the computer too.
+7. Download the files again and compare them with yours.
+
 ## Internet access without the helper
 
 NetCE is built for lwIP-CE 4.0.4, whose [documentation](https://cagscalclabs.github.io/lwip-ce/getting-started.html) covers other connections, such as an ESP32 Wi-Fi bridge. NetCE uses the helper only on the bridge's network, where the gateway is `10.84.0.1`. If the helper isn't running, the calculator loads pages itself:
@@ -144,7 +154,11 @@ The page has only the sizes of its images. After the text, `load_images()` in `w
 
 `layout.js` keeps everything where Chrome puts it, like a text version of a screenshot. Chrome shows the page 608 pixels wide, twice the width of NetCE's text area, with a font from `font.py` that has the widths of NetCE's letters and no shapes. So lines break where they fit on the calculator. The script then collects the places of all text, links, fields, buttons, images and long lines, sorts them into rows of 10 pixels and shortens empty space to one row. NetCE gets each row with the column of each item (`<TD x=60>`) and `<netcerow>` at its end. `<netceh>` makes a row a heading, `x` places an image (one more than its column), and `wide` a field. Rows that don't fit into NetCE's memory form the next part of the page, for which `layout.js` adds a button. The answer to that button has the status 201, so NetCE goes to its top.
 
+Bing gets the extra rules in `BING_STYLE`, which hide everything but the search box, All and Images, the results and the page numbers. They use Bing's own class names and no test covers them, so look there first if Bing's results look wrong.
+
 `page.js` is still used if a dialog is open, if less than half of the text would be visible, or if much of it is too far right. NetCE up to 1.2 does not send `X-NetCE-Layout` and always gets the pages of `page.js`. Lines of the same link share its address in `page.c`, so they are selected together.
+
+Zooming works the same way for an image and a picture of the page: `web.c` asks for `netce:images/zoom<level>/large`, from `zoom0` to `zoom4`, and then moves with `up`, `down`, `left`, `right`, `top` and `bottom`. The request has the level and not a step, because a new key press can cancel a request before it arrives. The helper remembers what is open (`large_image`), and `aim()` in `page.js` the place and the scale, which is 1.6 to the power of the level. Chrome draws each picture again at that scale, so details get sharper.
 
 `Bridge` keeps the bridge running, and waits for it to clean up at the end.
 

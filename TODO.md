@@ -19,7 +19,6 @@ Ideas for NetCE that are not built yet. Move one out of here when it is done.
 - [ ] **Wi-Fi without a computer.** lwIP-CE supports an ESP32 as a Wi-Fi bridge. Pages would have no images, scripts or forms.
 - [ ] **Faster page loading in the app.** One page took about 2.6 seconds to arrive, and 1.7 in one earlier run of the program. The cause is not known. Code in flash is slower than in RAM.
 - [ ] **Page colors.** Only where a color means something. Images and themes already use much of the palette.
-- [ ] **Zoom further into an image,** and move around in it.
 - [ ] **Password fields.** What is typed crosses the USB cable unencrypted.
 
 ## Decided against
