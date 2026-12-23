@@ -7,6 +7,7 @@
 #include "url.h"
 #include "web.h"
 #include <graphx.h>
+#include <stdlib.h>
 #include <string.h>
 
 static void fill(int x, int y, int w, int h, uint8_t color) {
@@ -423,6 +424,7 @@ static void draw_help(int y) {
     }
 }
 
+#define MIN_FIELD_W 140
 static int field_x, field_y; /* Of the selected field, when the page was drawn. */
 
 /* A 6x3 arrow that points down (dir 1) or up (dir -1). y is its tip. */
@@ -433,7 +435,7 @@ static void draw_list_arrow(int x, int y, int dir, uint8_t color) {
 
 /* A text field or select. It covers what was there, so it can be redrawn without the page. */
 static void draw_field(BrowserState *state, int link, int x, int y) {
-    const int w = CONTENT_X + CONTENT_W - x;
+    int w = CONTENT_X + CONTENT_W - x;
     const bool selected = link == state->tab->selected_link;
     const bool choosing = selected && state->focus == FOCUS_OPTIONS;
     const bool is_list = page_field_type(link) == FIELD_SELECT;
@@ -441,6 +443,18 @@ static void draw_field(BrowserState *state, int link, int x, int y) {
     if (selected) {
         field_x = x;
         field_y = y;
+    }
+    /* As wide as on the page, but there must be room to type. */
+    if (page_field_get(link, PART_WIDTH, text) > 0) {
+        int wide = (int)strtoul(text, NULL, 10);
+        y -= 6;
+        if (selected && state->focus == FOCUS_FIELD) {
+            if (wide < MIN_FIELD_W) wide = MIN_FIELD_W;
+            if (wide > w) x -= wide - w;
+            w = wide;
+        } else if (wide < w) {
+            w = wide;
+        }
     }
     if (selected && state->focus == FOCUS_FIELD) {
         page_field_get(link, PART_LABEL, text);
@@ -473,7 +487,7 @@ static int part_width(const char *part, int count, bool bold) {
 
 /* Draws n characters of a link, field or button. Returns the x after them. */
 static int draw_link_part(BrowserState *state, int link, const char *part, int n, int x, int y, bool bold) {
-    bool selected = link == state->tab->selected_link;
+    bool selected = page_link_same(link, state->tab->selected_link);
     char type = page_field_type(link);
     if (*part == FIELD_BOX) {
         draw_field(state, link, x, y + 1);
@@ -550,6 +564,8 @@ static void draw_match(const char *line, const PageMatch *match, int y) {
     }
 }
 
+#define ABOVE_LINE 5 /* Fields can start this far above their line, and buttons two rows. */
+
 /* Draws the part of the page between two rows of the screen. clear is for rows that are not empty yet. */
 static void draw_web_rows(BrowserState *state, int top, int bottom, bool clear) {
     if (top < VIEWPORT_Y) top = VIEWPORT_Y;
@@ -564,25 +580,29 @@ static void draw_web_rows(BrowserState *state, int top, int bottom, bool clear) 
     int link = 0;
     while (link < page_links() && page_link_line(link) < line) link++;
     const char *text = page_line(line);
-    /* Buttons start two rows above their line. */
-    for (int y = page_y + line * PAGE_LINE_H; line < lines && y < bottom + 2; line++, y += PAGE_LINE_H) {
+    for (int y = page_y + line * PAGE_LINE_H; line < lines && y < bottom + ABOVE_LINE; line++, y += PAGE_LINE_H) {
         link = draw_web_line(state, text, link, y);
         if (state->focus == FOCUS_FIND && state->find_done && state->match.count && line == state->match.line)
             draw_match(text, &state->match, y);
         text += strlen(text) + 1;
     }
     for (int i = 0; i < images_count(); i++)
-        images_draw(i, CONTENT_X, page_y + images_line(i) * PAGE_LINE_H, top, bottom);
+        images_draw(i, CONTENT_X + images_x(i), page_y + images_line(i) * PAGE_LINE_H, top, bottom);
     font_set_clip(VIEWPORT_Y, NAVBAR_Y);
+}
+
+static void draw_link_rows(BrowserState *state, int link) {
+    char type = page_field_type(link);
+    int line = page_link_line(link), end = line + (type == FIELD_TEXT || type == FIELD_SELECT ? 2 : 1);
+    for (const char *text = page_line(end); end < page_lines() && (*text & LINE_IN_LINK); end++) text += strlen(text) + 1;
+    int y = VIEWPORT_Y + 8 - state->tab->scroll_y;
+    draw_web_rows(state, y + line * PAGE_LINE_H - ABOVE_LINE, y + end * PAGE_LINE_H, true);
 }
 
 static void draw_web_link(BrowserState *state, int link) {
     if (link >= page_links()) return;
-    char type = page_field_type(link);
-    int line = page_link_line(link), end = line + (type == FIELD_TEXT || type == FIELD_SELECT ? 2 : 1);
-    for (const char *text = page_line(end); end < page_lines() && (*text & LINE_IN_LINK); end++) text += strlen(text) + 1;
-    int y = VIEWPORT_Y + 8 - state->tab->scroll_y; /* Buttons start two rows above their line. */
-    draw_web_rows(state, y + line * PAGE_LINE_H - 2, y + end * PAGE_LINE_H, true);
+    for (int i = 0; i < page_links(); i++)
+        if (page_link_same(i, link)) draw_link_rows(state, i);
 }
 
 static int drawn_scroll_y; /* Of the web page on screen. */

@@ -1,4 +1,5 @@
 """Checks what tools/page.js makes of small pages, without the internet. Needs Chrome."""
+import re
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -6,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "tools"))
 import chrome
+import font
 
 LONG = "Long " * 50
 # For each page: its HTML, what must be in the result, and what must not.
@@ -40,6 +42,56 @@ PAGES = {
 }
 
 
+PAGES["layout"] = ("""<meta charset=utf-8><style>body { margin: 0; font: 30px serif } .row { display: flex } .row > * { width: 200px } p { margin: 40px 0 }
+.menu { position: fixed; bottom: 0 } .hide { position: absolute; opacity: 0 }</style><a href="#main">Skip to content</a>
+<h1>Two <b>words</b></h1><div class=row><div>Left</div><div>Middle <a href=/x>link</a>, too</div><div>Caf\u00e9 x<sup>2</sup></div></div>
+<div class=menu>Cookies?</div><div class=menu style='bottom: 100px'>Search <input name=q></div><div class=hide>Hidden</div><hr><ul><li>First</li></ul><p>Name <input name=n style="width: 200px; height: 30px; border: 0; padding: 0"></p>
+<label><input type=checkbox>Agree</label> <button onclick="this.textContent = 'Pressed'">Press</button><p>END</p>""", [], [])
+PAGES["long"] = ("<body style='margin: 0'>" + "".join(f"<p><a href=/{n}>Link {n}</a> and words</p>" for n in range(400)) + "<button onclick=\"this.textContent = 'Done'\">Last</button>", [], [])
+PAGES["dialog"] = ("<p>Page</p><dialog open>Question</dialog>", [], [])
+PAGES["wide"] = ("<div style='width: 3000px; display: flex'>" + "<p style='flex: 0 0 500px'>Column</p>" * 6 + "</div>", [], [])
+
+
+def check_layout(browser, base):
+    source = (Path(__file__).parent.parent / "src/font.c").read_text()
+    widths = re.findall(r"\d+", re.search(r"font_spacing\[128\] = \{(.*?)\}", source, re.S)[1])
+    assert "".join(widths[32:127]) == font.WIDTHS and widths[1:5] == ["8"] * 4
+
+    def number(label):
+        return int(re.search(rf"<netcebutton n=(\d+)>{label}<", html)[1])
+
+    html = browser.load(base + "layout", 0, True)[3]
+    lines = re.sub(r" n=\d+", "", html.split("</title>")[1]).split("<netcerow>")
+    assert lines[0] == "<netceh>Two words", lines
+    for line in ('Left<TD x=100>Middle <a href="/x">link</a>, too<TD x=200>Cafe x^2', "<HR><TD x=12>- First", '<netcefield type=check value="0"> Agree',
+                 "END"):
+        assert any(line in found for found in lines), (line, lines)
+    assert re.search(r'Name <netcefield type=text value="" label="n" wide=100>', "".join(lines)), lines
+    assert "<HR>" in html and 'label="q"' in html and not re.search("Skip|Cookies|Hidden", html), html
+    result = browser.act([], number("Press"))
+    html = result[3]
+    assert result[1] == 200 and number("Pressed"), html
+
+    html, seen, status = browser.load(base + "long", 0, True)[3], [], 200
+    while True:
+        seen += re.findall(r'"/(\d+)">', html)
+        assert len(re.findall("<a ", html)) <= 150 and html.startswith("<title></title>") and "Previous part" in html or status == 200
+        if "Next part" not in html:
+            break
+        _, status, _, html, _ = browser.act([], number("Next part"))
+        assert status == 201
+    assert seen == [str(n) for n in range(400)]
+    result = browser.act([], number("Last"))  # Stays at the same part.
+    html = result[3]
+    assert result[1] == 200 and number("Done") and '"/399"' in html
+    html = browser.act([], number("Previous part"))[3]
+    assert '"/399"' not in html and "Next part" in html
+    assert browser.take_view("at50") and browser.act([], 0)[1] == 200 and browser.evaluate("innerWidth") == 608
+
+    for name in ("dialog", "wide"):  # Not clear enough, so these stay as they were.
+        assert "netcerow" not in browser.load(base + name, 0, True)[3], name
+
+
 class Site(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
@@ -67,6 +119,7 @@ try:
             wrong.append("repeated labels are clutter")
         if wrong:
             problems.append("\n  ".join([name, *wrong, html]))
+    check_layout(browser, f"http://127.0.0.1:{site.server_port}/")
 finally:
     browser.close()
 assert not problems, "\n".join(problems)

@@ -211,8 +211,11 @@ class Pages:
             self.worker = threading.Thread(target=work, daemon=True)
             self.worker.start()
 
-    def get(self, url, user_agent, room=0):
-        """Returns who loaded the page, the status, the headers and the body. room is for images, in bytes."""
+    def get(self, url, user_agent, room=0, layout=False):
+        """Returns who loaded the page, the status, the headers and the body. room is for images, in bytes.
+
+        layout is whether NetCE can show things in their places. Versions up to 1.2 can't.
+        """
         if url.startswith(IMAGES):
             return self.get_image(url[len(IMAGES):])
         try:
@@ -227,7 +230,7 @@ class Pages:
             return moved[1]
         number = self.new_request()
         with self.lock:
-            page = self.browse(url, room, number) if self.forget_page(number) else None
+            page = self.browse(url, room, layout, number) if self.forget_page(number) else None
         if not page and number != self.newest:
             return OUTDATED
         return page or ("helper", *fetch_or_explain(url, user_agent))
@@ -265,7 +268,7 @@ class Pages:
             if not self.browser:
                 return "helper", 410, text, b"This page is no longer open."
             try:
-                address, _, kind, html, take = self.browser.act(changes, go, room if images.Image else 0)
+                address, status, kind, html, take = self.browser.act(changes, go, room if images.Image else 0)
             except chrome.Gone as error:
                 return "Chrome", 410, text, str(error).encode()
             except ValueError as error:
@@ -283,9 +286,9 @@ class Pages:
         address = address.split("#")[0]
         if len(address) <= MAX_URL:
             headers["X-NetCE-Address"] = address
-        return "Chrome", 200, headers, html.encode("utf-8", "replace")
+        return "Chrome", 201 if status == 201 else 200, headers, html.encode("utf-8", "replace")
 
-    def browse(self, url, room, number, again=True):
+    def browse(self, url, room, layout, number, again=True):
         """Returns None if Chrome can't load the page."""
         if self.program and not self.browser:
             self.start_browser()
@@ -293,7 +296,7 @@ class Pages:
             return None
         start = time.monotonic()
         try:
-            address, status, kind, html, take = self.browser.load(url, room if images.Image else 0)
+            address, status, kind, html, take = self.browser.load(url, room if images.Image else 0, layout)
         except chrome.PageError:
             return None
         except chrome.ChromeError as error:
@@ -301,7 +304,7 @@ class Pages:
             self.close_browser()
             # If it had stopped before, there is enough time left for this page.
             if again and isinstance(error, chrome.Stopped) and time.monotonic() - start < 3:
-                return self.browse(url, room, number, False)
+                return self.browse(url, room, layout, number, False)
             return None
         if status in REFUSED:
             return None
@@ -328,7 +331,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         start = time.monotonic()
         loader, status, headers, body = self.server.pages.get(
-            self.path, self.headers.get("User-Agent", "NetCE"), self.room())
+            self.path, self.headers.get("User-Agent", "NetCE"), self.room(), "X-NetCE-Layout" in self.headers)
         if (self.headers.get("Accept-Encoding") == PACKED and "Content-Encoding" not in headers
                 and 0 < len(body) <= MAX_PACKED and not self.path.startswith(IMAGES)):
             headers, body = {**headers, "Content-Encoding": PACKED}, images.compress(body, REACH)

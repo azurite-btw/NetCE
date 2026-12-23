@@ -346,9 +346,34 @@ static void test_structure(void) {
     /* The second column wraps to its own start, and moves down if the first one is too long. */
     check_html("<tr><td>a<td x=200>one two three four five six<br>seven</tr>b", "a{200}one two three|{200}four five six|{200}seven|b|");
     check_html("<tr><td>much too long for it<td x=40>x</tr>", "much too long for it|{40}x|");
-    check_html("<tr><td>a<td x=296>b</tr>", "a b|");
+    check_html("<tr><td>a<td x=300>b</tr>", "a b|");
     check_html("<tr><td>a<a href=x><td x=60>b</a></tr>", "a{60}[b]|");
     check_html("<figure>a<figcaption>b</figcaption></figure>c<hr>d<blockquote>e</blockquote>f", "a|%b||c|_|d|>|>\"e||f|");
+}
+
+/* As in tools/layout.js. */
+static void test_placed(void) {
+    check_html("<netceh>Head<TD x=60>x<netcerow><netcerow>a<TD x=100><a href=/b>b</a><netcerow><HR>c<netcerow>", "*Head{60}x||a{100}[b]|_|c|");
+    check_html("Name <TD x=40><netcefield n=1 type=text value='v' wide=90><TD x=140>x<netcerow>y", "Name{40}[\f]{140}x|y|");
+    char wide[MAX_URL_LEN];
+    assert(page_field_get(0, PART_WIDTH, wide) == 2 && strcmp(wide, "90") == 0);
+
+    images_clear();
+    static const char html[] = "a<netceimg w=100 h=30 x=51>b<netcerow><netceimg w=20 h=10 x=1>c<netcerow><netceimg w=280 h=10 x=101>";
+    html_begin("http://a.com/", false);
+    html_take(html, sizeof(html) - 1);
+    html_end();
+    assert(strcmp(page_text(), "ab|c|") == 0);
+    assert(images_count() == 3 && images_line(0) == 0 && images_x(0) == 50 && images_line(1) == 1 && images_x(1) == 0);
+    assert(images_x(2) == 0); /* It would not fit there. */
+    images_clear();
+
+    /* The lines of a link share its address, but fields never do. */
+    check_html("<a href=/one>a</a><netcerow><a href=/two>b</a><netcerow><a href=/one>c</a><netcebutton n=1>d</netcebutton><netcebutton n=1>e</netcebutton>",
+               "[a]|[b]|[c][\vd\v][\ve\v]|");
+    assert(page_links() == 5 && page_link_same(0, 2) && !page_link_same(0, 1) && !page_link_same(3, 4) && !page_link_same(0, 5));
+    assert(page_link_repeats(2) && !page_link_repeats(0) && !page_link_repeats(1) && !page_link_repeats(4));
+    assert(strcmp(page_link_href(1), "/two") == 0 && strcmp(page_link_href(2), "/one") == 0);
 }
 
 static const char *part_of(int link, char part) {
@@ -715,7 +740,7 @@ static void test_culling(void) {
     images_clear();
     for (int i = 0; i < 6; i++) { /* There is memory for three. */
         assert(images_add(130, 120) == i);
-        images_set_line(i, i * 20); /* 220 pixels apart, starting at 8. */
+        images_place(i, i * 20, 0); /* 220 pixels apart, starting at 8. */
     }
     assert(load_wanted(0, 130) == 2 && is_loaded(0) && is_loaded(1) && images_want(0, &redraw) == -1);
     assert(images_is_visible(0) && !images_is_visible(1));
@@ -725,7 +750,7 @@ static void test_culling(void) {
 
     /* Two images are visible, with memory for one: the one that is less hidden is loaded. */
     images_clear();
-    for (int i = 0; i < 3; i++) images_add(280, 120), images_set_line(i, i * 12);
+    for (int i = 0; i < 3; i++) images_add(280, 120), images_place(i, i * 12, 0);
     assert(load_wanted(0, 280) == 1 && is_loaded(0) && !is_loaded(1) && images_is_visible(1));
     redraw = false;
     assert(load_wanted(20, 280) == 0 && load_wanted(70, 280) == 1 && !is_loaded(0) && is_loaded(1) && images_is_visible(0) && redraw);
@@ -734,7 +759,7 @@ static void test_culling(void) {
 
     /* All positions, both ways: no picture is missing on the screen. */
     images_clear();
-    for (int i = 0; i < MAX_IMAGES; i++) images_add(130, 120), images_set_line(i, i * 12);
+    for (int i = 0; i < MAX_IMAGES; i++) images_add(130, 120), images_place(i, i * 12, 0);
     for (int y = 0; y < 2 * MAX_IMAGES * 132; y += 7) {
         int scroll_y = y < MAX_IMAGES * 132 ? y : 2 * MAX_IMAGES * 132 - y;
         load_wanted(scroll_y, 130);
@@ -744,15 +769,15 @@ static void test_culling(void) {
 
     /* Many small ones: only 13 have colors. */
     images_clear();
-    for (int i = 0; i < MAX_IMAGES; i++) images_add(20, 120), images_set_line(i, 0);
+    for (int i = 0; i < MAX_IMAGES; i++) images_add(20, 120), images_place(i, 0, 0);
     assert(load_wanted(0, 20) == 13 && loaded_images() == 13);
     images_clear();
 
     /* An image without room is tried again after scrolling, but not before. One that failed is not. */
-    for (int i = 0; i < 12; i++) images_add(20, 120), images_set_line(i, 0);
+    for (int i = 0; i < 12; i++) images_add(20, 120), images_place(i, 0, 0);
     assert(load_wanted(0, 20) == 12);
-    images_add(20, 120), images_set_line(12, 0);
-    images_add(20, 120), images_set_line(13, 30);
+    images_add(20, 120), images_place(12, 0, 0);
+    images_add(20, 120), images_place(13, 30, 0);
     assert(images_want(0, &redraw) == 12 && images_begin(12) && !images_begin(13));
     images_stop(true); /* Now there is room. */
     assert(images_want(0, &redraw) == -1 && images_want(10, &redraw) == 13 && images_want(0, &redraw) == 13);
@@ -841,7 +866,7 @@ static void test_images(void) {
     assert(images_add(3, 2) == -1 && images_add(282, 2) == -1 && images_add(2, 121) == -1);
     assert(images_want(0, &redraw) == -1); /* No images. */
     assert(images_add(4, 3) == 0 && images_add(2, 2) == 1);
-    images_set_line(0, 0), images_set_line(1, 1);
+    images_place(0, 0, 0), images_place(1, 1, 0);
     assert(images_want(0, &redraw) == 0 && images_begin(0));
     for (size_t i = 0; i < FIRST_LEN; i++) assert(images_take(data + i, 1) == (i + 1 == FIRST_LEN));
     assert(images_want(0, &redraw) == 1 && images_begin(1) && !is_loaded(1) && images_take(data + FIRST_LEN, size - FIRST_LEN) == 1);
@@ -861,7 +886,7 @@ static void test_images(void) {
     /* Bad data: too long, and a repeat from before the start. A failed image is not wanted again. */
     images_clear();
     images_add(4, 3), images_add(2, 2);
-    images_set_line(0, 0), images_set_line(1, 1);
+    images_place(0, 0, 0), images_place(1, 1, 0);
     assert(images_want(0, &redraw) == 0 && images_begin(0) && images_take(data, 5) == 0);
     images_draw(0, 10, 19, 20, 21);
     assert(boxes == 1);
@@ -903,7 +928,7 @@ static void test_images(void) {
     run(1);
     assert(!socket_open && is_loaded(0));
     state.tab->scroll_y = 20000; /* The next image is wanted after a pause, on a new connection. */
-    images_add(2, 2), images_set_line(2, 1819);
+    images_add(2, 2), images_place(2, 1819, 0);
     sites[3] = sites[2];
     sites[3].start = "- 10.84.0.1 GET netce:images/2 ";
     run(5);
@@ -943,7 +968,7 @@ static void test_images(void) {
     sites[0].answer = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<netceimg w=4 h=3>x";
     web_reload(&state);
     while (web_loading() || !strstr(last_request, "netce:images/0") || the_socket.pos < 5) run(1);
-    images_set_line(0, 30); /* Below the screen, and wanted there. */
+    images_place(0, 30, 0); /* Below the screen, and wanted there. */
     state.tab->scroll_y = 200;
     bool drawn = false;
     for (int i = 0; i < 100; i++) run(1), drawn |= state.page_changed;
@@ -1106,6 +1131,15 @@ static void test_forms(void) {
         assert(state.tab->history_count == entries && state.tab->scroll_y == 5 && state.focus == FOCUS_VIEWPORT);
     }
 
+    /* Another part of the page starts at its top. */
+    sites[1].answer = "HTTP/1.1 201 Created\r\nContent-Type: text/html\r\nX-NetCE-Address: http://a.com/form\r\n\r\nMore";
+    open_form();
+    state.tab->scroll_y = 5;
+    state.tab->selected_link = 4;
+    web_submit(&state, 4);
+    run(200);
+    assert(strcmp(page_text(), "More|") == 0 && state.tab->scroll_y == 0 && state.tab->selected_link == 0);
+
     /* Expired: loads the page again, without the form. */
     sites[1].answer = "HTTP/1.1 410 Gone\r\nContent-Type: text/plain\r\n\r\nx";
     open_form();
@@ -1124,7 +1158,7 @@ static void test_forms(void) {
     web_submit(&state, 4);
     web_stop(&state);
     assert(!web_loading() && page_links() == 5 && strcmp(state.status_msg, "Stopped") == 0);
-    images_add(2, 2), images_set_line(0, 50); /* The helper may have those of the next page already. */
+    images_add(2, 2), images_place(0, 50, 0); /* The helper may have those of the next page already. */
     state.tab->scroll_y = 500;
     int tries = helper_tries;
     run(100);
@@ -1189,6 +1223,7 @@ int main(void) {
     test_http();
     test_html();
     test_structure();
+    test_placed();
     test_find();
     test_html_details();
     test_fields();

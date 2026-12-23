@@ -78,7 +78,7 @@ def start(client, pages):
 class FakeChrome:
     loads = 0
 
-    def load(self, url, room):
+    def load(self, url, room, layout):
         FakeChrome.loads += 1
         if "refused" in url:
             return url, 403, "text/html", "no robots", None
@@ -136,7 +136,7 @@ assert ask(server, helper.IMAGES + "0")[2] == (b"99" if images.Image else b"0")
 assert ask(server, helper.IMAGES + "3/large")[0::2] == (200, b"large 3")
 assert ask(server, helper.IMAGES + "at50/large")[0::2] == (200, b"at50")
 long_page = "".join(f"<p>Line {n * n % 97} of a page</p>" for n in range(900))
-FakeChrome.load, real_load = lambda self, url, room: (url, 200, "text/html", long_page, None), FakeChrome.load
+FakeChrome.load, real_load = lambda self, url, room, layout: (url, 200, "text/html", long_page, None), FakeChrome.load
 for encoding in ("netce", "identity"):
     connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=30)
     connection.request("GET", "https://a.com/long", headers={"Accept-Encoding": encoding})
@@ -181,7 +181,7 @@ assert ask(server, helper.IMAGES + "0")[2] == b""
 assert pages.browser is None  # It is started again for the next page.
 # Of requests that wait for a slow page, only the last one still counts.
 loaded = []
-FakeChrome.load = lambda self, url, room: loaded.append(url[-1]) or time.sleep(0.6) or (url, 200, "text/html", url[-1], None)
+FakeChrome.load = lambda self, url, room, layout: loaded.append(url[-1]) or time.sleep(0.6) or (url, 200, "text/html", url[-1], None)
 pages.browser = FakeChrome()
 waiting = []
 for name in "123":
@@ -194,7 +194,7 @@ assert loaded == ["1", "3"] and not pages.browser.interrupted, loaded
 
 
 # A Chrome that has stopped is replaced before the page loads, but only once.
-def stopped(self, url, room):
+def stopped(self, url, room, layout):
     raise chrome.Stopped("test")
 
 
@@ -203,7 +203,7 @@ pages.program, real_start = "x", helper.Pages.start_browser
 helper.Pages.start_browser = lambda self: setattr(self, "browser", FakeChrome())
 assert ask(server, "https://a.com/4")[2] == b"plain" and pages.browser is None
 pages.browser = FakeChrome()
-pages.browser.load = lambda url, room: stopped(None, url, room)
+pages.browser.load = lambda url, room, layout: stopped(None, url, room, layout)
 FakeChrome.load = slow_load
 assert ask(server, "https://a.com/5") == (200, None, b"5")
 helper.Pages.start_browser, FakeChrome.load, pages.program, pages.browser = real_start, real_load, None, None

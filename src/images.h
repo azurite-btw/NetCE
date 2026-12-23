@@ -16,9 +16,10 @@
 
 void images_clear(void);             /* Also selects none. */
 int images_add(int w, int h);        /* Returns the image's number, or -1 if it can't be shown. */
-void images_set_line(int image, int line);
+void images_place(int image, int line, int x);
 int images_count(void);
 int images_line(int image);          /* Line of the page. */
+int images_x(int image);
 
 /* Returns the next image to load, or -1. Frees images that are farther away. Sets redraw if one of them was still
  * partly visible: its colors are about to change. */

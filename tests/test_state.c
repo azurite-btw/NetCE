@@ -74,7 +74,7 @@ uint8_t ti_Rename(const char *old_name, const char *new_name) {
 }
 
 int images_add(int w, int h) { (void)w; (void)h; return -1; }
-void images_set_line(int image, int line) { (void)image; (void)line; }
+void images_place(int image, int line, int x) { (void)image; (void)line; (void)x; }
 /* Three images, 300 pixels apart. */
 static int picture = -1, pictures;
 int images_selected(void) { return picture; }
@@ -741,7 +741,7 @@ static void test_web_page_keys(void) {
     page_clear();
     for (int i = 0; i < 60; i++) {
         bool link = i < 2 || i == 30 || i == 59;
-        if (link) page_link(i == 30 ? "/thirty" : "/other");
+        if (link) page_link(i == 30 ? "/thirty" : i ? "/other" : "/first");
         page_put('x');
         if (link) page_link_end();
         page_break(false);

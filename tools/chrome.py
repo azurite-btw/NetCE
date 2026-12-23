@@ -14,6 +14,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import font
 import images
 
 NAMES = ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser",
@@ -37,7 +38,11 @@ google-analytics.com googleadservices.com googlesyndication.com googletagmanager
 indexww.com moatads.com nr-data.net openx.net outbrain.com permutive.app permutive.com pubmatic.com quantserve.com
 rubiconproject.com scorecardresearch.com sharethrough.com smartadserver.com taboola.com teads.tv""".split()
 BLOCKED = [f"*://{host}/*" for ad in ADS for host in (ad, f"*.{ad}")]
-READ_PAGE = (Path(__file__).parent / "page.js").read_text()
+LAYOUT = {"width": 608, "height": 900, "deviceScaleFactor": 1, "mobile": False}  # PAGE_W in layout.js.
+LAYOUT_TIME = 10
+READ_PAGE = (Path(__file__).parent / "page.js").read_text().replace(
+    "LAYOUT\n", (Path(__file__).parent / "layout.js").read_text(), 1)
+FONTS = font.make(False), font.make(True)
 
 
 class ChromeError(Exception):
@@ -87,6 +92,8 @@ class Chrome:
         self.session = None  # Of the open page.
         self.world = 0  # Where page.js runs. No world has this number.
         self.interrupted = False  # Set by another thread when nobody waits for the current page any more.
+        self.layout = False  # Whether NetCE can show things in their places.
+        self.part, self.address = 0, ""  # Of a long page.
         self.first = 1  # The next page's first number, so that numbers from an older page don't fit.
         try:
             self.call("Browser.setDownloadBehavior", behavior="deny", timeout=20)
@@ -178,15 +185,20 @@ class Chrome:
         self.call("Network.enable", self.session)
         self.call("Network.setBlockedURLs", self.session, urls=BLOCKED)
         self.call("Emulation.setFocusEmulationEnabled", self.session, enabled=True)
+        if self.layout:
+            self.set_size()
+            self.call("Emulation.setScrollbarsHidden", self.session, hidden=True)  # They take space.
         self.frame = self.call("Page.getFrameTree", self.session)["frameTree"]["frame"]["id"]
 
-    def load(self, url, room=0):
+    def load(self, url, room=0, layout=False):
         """Returns the final address, the status, the content type, the visible page as HTML, and a function.
 
         The function gives one image after the other, and must end before the next load() or act(). It is None without
         images. room is how many bytes NetCE has for images. Below 2048, they are left out. The page stays open for act().
+        With layout, everything keeps its place on the page if possible, and a long page is only its first part.
         """
         self.session = None
+        self.layout, self.part = layout, 0
         self.close_tabs(self.tabs() - self.blank)
         self.events.clear()
         self.open_tab(self.call("Target.createTarget", url="about:blank")["targetId"])
@@ -217,6 +229,8 @@ class Chrome:
     def act(self, changes, go, room=0):
         """Changes fields, given as pairs of number and text, and presses go. Returns the same as load().
 
+        The status is 201 for another part of the same page.
+
         go is a button, or a field for ENTER. 0 presses nothing and only reads the page again.
         """
         if not self.session:
@@ -231,6 +245,10 @@ class Chrome:
             raise Gone("This part of the page is no longer there")
         if problem:
             raise ValueError("This value does not fit the field")
+        if (part := self.netce("partOf", go)) is not None:
+            if not changes:
+                return self.answer(self.netce("drawPart", part, self.address), 201)
+            self.part, go = part, 0
         self.call("Network.enable", self.session)
         before = self.tabs()
         end = time.monotonic() + ACT_TIME
@@ -249,7 +267,8 @@ class Chrome:
             self.settle(end)
         elif not self.tabs() - self.blank:
             raise Gone("The page has closed itself")
-        return self.read(room)
+        address, status, *rest = self.read(room)
+        return address, 201 if part is not None else status, *rest
 
     def netce(self, name, *values):
         """Calls what page.js left in the page."""
@@ -325,12 +344,21 @@ class Chrome:
         info = self.document()
         self.world = self.call("Page.createIsolatedWorld", self.session, frameId=self.frame)["executionContextId"]
         script = READ_PAGE.replace("ROOM,", f"{room},", 1).replace("FIRST,", f"{self.first},", 1)
-        page = self.evaluate(script, contextId=self.world)
+        self.evaluate(script, contextId=self.world)
+        try:
+            shown = self.layout and self.evaluate(f"netce.layOut({', '.join(map(json.dumps, FONTS))})", contextId=self.world, timeout=LAYOUT_TIME)
+        except PageError:  # It is too unusual for this.
+            shown = False
+        page = self.netce("drawPart", self.part, self.address) if shown else self.netce("read")
         if not page["url"].startswith(("http://", "https://")):  # Chrome's own error page.
             raise PageError("The page moved to an address that does not work")
-        self.first = page["next"] if page["next"] < 9000 else 1
         self.call("Network.disable", self.session)  # Nobody reads the events until the next input.
-        return page["url"], info["status"], info["mimeType"], page["html"], page["images"] and (
+        return self.answer(page, info["status"], info["mimeType"])
+
+    def answer(self, page, status, kind="text/html"):
+        self.first = page["next"] if page["next"] < 9000 else 1
+        self.part, self.address = page["part"], page["url"]
+        return page["url"], status, kind, page["html"], page["images"] and (
             lambda: self.take_images(page["images"])) or None
 
     def take_large_image(self, number):
@@ -363,13 +391,20 @@ class Chrome:
         return data
 
     def end_view(self):
+        """Gives the page its usual size back."""
         if self.view_colors is not None:
             self.view_colors = None
-            self.call("Emulation.clearDeviceMetricsOverride", self.session)
+            self.set_size()
             try:
                 self.netce("unhide")
             except PageError:  # The page has moved to another address by itself.
                 pass
+
+    def set_size(self):
+        if self.layout:
+            self.call("Emulation.setDeviceMetricsOverride", self.session, **LAYOUT)
+        else:
+            self.call("Emulation.clearDeviceMetricsOverride", self.session)
 
     def take_images(self, boxes):
         sheets = []

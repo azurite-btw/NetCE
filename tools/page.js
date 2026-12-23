@@ -1,10 +1,11 @@
 // Runs in the page. Returns what is visible as plain HTML with only the tags that NetCE knows. It also
 // covers the page with a sheet of its images, in the size NetCE shows them, for screenshots. ROOM is NetCE's memory for
 // them, at half a byte per pixel. It loads only those near its screen, so each one may take all of it. Fields and buttons are numbered from FIRST. netce, which stays behind
-// for chrome.py, finds them again. The page can't see it, because this runs in a world of its own.
+// for chrome.py, finds them again. The page can't see it, because this runs in a world of its own. chrome.py puts
+// layout.js into it, which keeps the places of everything. read() is for pages where that does not work.
 (() => {
   const MAX_IMAGES = 40, MAX_W = 280, MAX_H = 120; // As in images.h.
-  const room = ROOM, MIN_ROOM = 2048, MAX_PIXELS = Math.min(16000, room * 2), COLUMNS = 3, ROWS = Math.max(1, Math.floor(innerHeight / (MAX_H + 4)));
+  const room = ROOM, MIN_ROOM = 2048, MAX_PIXELS = Math.min(16000, room * 2), COLUMNS = Math.max(1, Math.min(3, Math.floor(innerWidth / (MAX_W + 8)))), ROWS = Math.max(1, Math.floor(innerHeight / (MAX_H + 4)));
   const MAX_LABEL = 60, MAX_VALUE = 200, MAX_OPTIONS = 60, MAX_FIELDS = 40, MAX_BUTTONS = 40, MAX_SAME = 3;
   const MAX_ALT = 40; // Longer texts only describe what the image shows.
   const MIN_FRAME_W = 200, MIN_FRAME_H = 100; // Smaller ones are rarely content.
@@ -16,6 +17,7 @@
   let used = 0; // At least this much of it.
   const done = new Set(), menus = []; // What is shown already, and what waits until the article has ended.
   const hidden = []; // By scroll(), with their own styles.
+  const parts = new Map(); // The buttons that show another part of a long page.
   const marks = []; // Which element the text was from, and how much came before it.
   const named = new Set(); // Links that already have the text of an image.
   let menusWait = true, inCell = false;
@@ -206,6 +208,8 @@
   }
 
   globalThis.netce = {
+    layOut, drawPart, read,
+    partOf: n => parts.get(n) ?? null,
     ready: () => sheetReady,
     uncover: () => host?.remove(),
 
@@ -318,10 +322,11 @@
     return best && new URL(best.src, document.baseURI).href;
   }
 
-  function addImage(node, style) {
-    const box = node.getBoundingClientRect(), src = node.currentSrc || node.src;
+  // Of the image's own size, most is how much NetCE shows, without the lowest pixels.
+  function addImage(node, style, most = 1, lowest = 0) {
+    const { width, height } = node.getBoundingClientRect(), box = { width, height: height - lowest }, src = node.currentSrc || node.src;
     if (!src || node.complete && !node.naturalWidth || box.width < 40 || box.height < 24 || room < MIN_ROOM || images.length === MAX_IMAGES) return "";
-    const scale = Math.min(1, MAX_W / box.width, MAX_H / box.height, Math.sqrt(MAX_PIXELS / (box.width * box.height)));
+    const scale = Math.min(most, MAX_W / box.width, MAX_H / box.height, Math.sqrt(MAX_PIXELS / (box.width * box.height)));
     const w = Math.max(8, Math.floor(box.width * scale / 2) * 2), h = Math.max(8, Math.floor(box.height * scale));
     if (w / 2 * h > room) return "";
     images.push({ src, large: largeSource(node) || src, w, h, fit: style.objectFit });
@@ -346,6 +351,7 @@
 
   // Has several pages if not all images fit in the window. An image that does not load stays empty, because NetCE has already left room for it.
   function showSheet() {
+    sheetReady = false;
     cover();
     const loads = images.map((image, i) => {
       image.x = i % COLUMNS * (MAX_W + 8);
@@ -579,31 +585,41 @@
     return tag === "LI" ? `<li>${inner}</li>` : `<div>${inner}</div>`;
   }
 
-  // An open dialog comes first, then the article, then everything around it, and the menus last.
+LAYOUT
   const root = document.body || document.documentElement, rootStyle = getComputedStyle(root);
-  const biggest = selector => [...document.querySelectorAll(selector)].filter(isUsable)
-    .sort((a, b) => b.innerText.length - a.innerText.length)[0];
-  const dialog = biggest("dialog[open], [aria-modal=true]");
-  let main = biggest("main, [role=main]") || biggest("article");
-  if (main && main.innerText.length < 200) main = null;
-  const show = node => {
-    const html = node ? walk(node, rootStyle, false) : "";
-    done.add(node);
-    return html.trim() && html;
-  };
-  const first = show(dialog) + show(main || root);
-  const rest = main ? show(root) : "";
-  menusWait = false;
-  const around = rest + menus.map(show).join("");
-  const html = first && around ? `${first}<HR>${around}` : first + around;
-  if (images.length) showSheet();
-  return {
-    url: location.href,
-    next: number,
-    html: `<title>${escape(document.title)}</title>${html}`,
-    images: images.map(({ x, y, w, h }, i) => {
-      const page = Math.floor(i / COLUMNS / ROWS);
-      return { page, x, y: y - page * ROWS * (MAX_H + 4), w, h };
-    }),
-  };
+
+  // Returns the page for chrome.py. Its images are ready soon after.
+  function result(html) {
+    if (images.length) showSheet();
+    return {
+      url: location.href,
+      next: number,
+      html: `<title>${escape(document.title)}</title>${html}`,
+      images: images.map(({ x, y, w, h }, i) => {
+        const page = Math.floor(i / COLUMNS / ROWS);
+        return { page, x, y: y - page * ROWS * (MAX_H + 4), w, h };
+      }),
+      part: 0,
+    };
+  }
+
+  // An open dialog comes first, then the article, then everything around it, and the menus last.
+  function read() {
+    named.clear();
+    const biggest = selector => [...document.querySelectorAll(selector)].filter(isUsable)
+      .sort((a, b) => b.innerText.length - a.innerText.length)[0];
+    const dialog = biggest("dialog[open], [aria-modal=true]");
+    let main = biggest("main, [role=main]") || biggest("article");
+    if (main && main.innerText.length < 200) main = null;
+    const show = node => {
+      const html = node ? walk(node, rootStyle, false) : "";
+      done.add(node);
+      return html.trim() && html;
+    };
+    const first = show(dialog) + show(main || root);
+    const rest = main ? show(root) : "";
+    menusWait = false;
+    const around = rest + menus.map(show).join("");
+    return result(first && around ? `${first}<HR>${around}` : first + around);
+  }
 })()

@@ -27,7 +27,7 @@
 #define LINK_END   '\x0f'
 
 /* Fields and buttons are links too. Instead of an address they have parts, each with one of these before it. */
-enum { PART_VALUE = 1, PART_NUMBER, PART_TYPE, PART_LABEL, PART_OPTIONS, PART_GROUP, PART_CHANGED, PART_END };
+enum { PART_VALUE = 1, PART_NUMBER, PART_TYPE, PART_LABEL, PART_OPTIONS, PART_GROUP, PART_WIDTH, PART_CHANGED, PART_END };
 #define FIELD_TEXT   't' /* The first letter of the type. */
 #define FIELD_CHECK  'c'
 #define FIELD_RADIO  'r'
@@ -46,6 +46,7 @@ void page_break(bool gap);      /* Ends the line. gap leaves an empty line befor
 void page_br(void);
 void page_rule(void);           /* Below the current line if it has text. Ends the line. */
 void page_column(int x);        /* The next text starts here, and wraps to here until page_break(). */
+void page_row(void);            /* Ends the line, also if it is empty. */
 void page_bullet(void);
 void page_set_bold(bool bold);  /* Bold and indent apply to whole lines, so call page_break() first. */
 void page_set_heading(bool heading); /* Bold, and found by page_heading(). */
@@ -53,7 +54,8 @@ void page_set_dim(bool dim);
 void page_set_quote(bool quote);
 void page_set_pre(bool pre);    /* Keeps spaces and line ends. */
 int page_indent(int change);     /* Returns the new level. */
-void page_image(int w, int h);  /* Leaves empty lines for an image, and adds it to images.c. */
+/* Adds an image to images.c, and leaves empty lines for it. With an x above 0, it leaves none, and x - 1 is its place. */
+void page_image(int w, int h, int x);
 void page_link(const char *href);
 void page_link_end(void);       /* Removes the link if it has no text. */
 bool page_link_is_empty(void);  /* Inside a link without text so far. */
@@ -76,8 +78,10 @@ void page_find(const char *words, int dir, PageMatch *match);
 int page_links(void);
 int page_link_line(int link);
 const char *page_link_href(int link);
+bool page_link_same(int a, int b);  /* Links close to each other with the same address, such as the lines of one link. */
+bool page_link_repeats(int link);   /* The same as an earlier one. */
 
-/* parts must have at least a number and a value. Buttons use page_link() and page_link_end() instead. */
+/* With a width, the field takes no line of its own. parts must have at least a number and a value. Buttons use page_link() and page_link_end() instead. */
 void page_field(const char *parts);
 bool page_has_fields(void);     /* Or buttons. */
 char page_field_type(int link); /* 0 for a normal link. */

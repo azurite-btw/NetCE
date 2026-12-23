@@ -8,6 +8,7 @@
 #define TEXT_SIZE 10048
 #define MAX_LINKS 160
 #define TYPING_ROOM 256 /* Kept free on pages with text fields, even if the page is too long. */
+#define SAME_LINKS 8 /* How far apart links can be to share their address. */
 #define MAX_LINES 2500 /* Keeps scroll positions within 16 bits. */
 
 /* Lines from the start, link addresses from the end. */
@@ -26,7 +27,7 @@ static uint8_t link_count;
 static int pos, line_start, line_w, lines, hrefs, typing_room;
 static int column, column_start; /* Its x, or 0 for none, and where its text starts in the current line. */
 static bool full, heading, bold, dim, quote, pre, gap, bullet, space, last_blank;
-static bool in_link, link_has_text, in_button;
+static bool in_link, link_has_text, in_button, shared_href;
 static uint8_t indent;
 
 static void set_style(bool continues_link) {
@@ -231,7 +232,7 @@ void page_rule(void) {
 
 void page_column(int x) {
     if (full) return;
-    if (x < 4 || x + 40 > max_line_w()) {
+    if (x < 4 || x + 8 > max_line_w()) {
         page_put(' ');
         return;
     }
@@ -248,6 +249,14 @@ void page_column(int x) {
     if (move_link) text[pos++] = LINK_START;
     text[pos] = '\0';
     check_full();
+}
+
+void page_row(void) {
+    if (full) return;
+    column = 0;
+    gap = bullet = false;
+    new_line();
+    page_set_heading(false);
 }
 
 void page_bullet(void) {
@@ -297,10 +306,14 @@ int page_indent(int change) {
     return indent;
 }
 
-void page_image(int w, int h) {
+void page_image(int w, int h, int x) {
     if (full) return;
     int image = images_add(w, h);
     if (image < 0) return;
+    if (x) {
+        images_place(image, lines, x - 1);
+        return;
+    }
     bool move_link = page_link_is_empty() && text[pos - 1] == LINK_START; /* Below the image. */
     if (move_link) {
         text[--pos] = '\0';
@@ -309,7 +322,7 @@ void page_image(int w, int h) {
     page_break(false);
     if (gap && !last_blank) new_line();
     gap = false;
-    images_set_line(image, lines);
+    images_place(image, lines, 0);
     for (h += 4; h > 0 && !full; h -= PAGE_LINE_H) new_line(); /* With a margin. */
     if (!move_link) return;
     if (full) {
@@ -328,10 +341,16 @@ void page_link(const char *href) {
     if (full) return;
     before_text();
     if (full || link_count == MAX_LINKS || pos + (int)size + 16 + typing_room > hrefs) return;
-    hrefs -= (int)size;
-    memcpy(text + hrefs, href, size);
+    int same = (uint8_t)href[0] >= PART_END ? link_count : 0; /* Fields have their own. */
+    while (--same >= 0 && link_count - same <= SAME_LINKS && strcmp(page_link_href(same), href) != 0) {}
+    shared_href = same >= 0 && link_count - same <= SAME_LINKS;
+    if (!shared_href) {
+        hrefs -= (int)size;
+        memcpy(text + hrefs, href, size);
+    }
     links[link_count].line = (uint16_t)lines;
-    links[link_count++].href = (uint16_t)hrefs;
+    links[link_count].href = shared_href ? links[same].href : (uint16_t)hrefs;
+    link_count++;
     text[pos++] = LINK_START;
     text[pos] = '\0';
     in_link = true;
@@ -344,7 +363,7 @@ void page_link_end(void) {
     if (in_button && link_has_text && line_w > 0) emit(BUTTON_PAD);
     in_link = false;
     if (!link_has_text && text[pos - 1] == LINK_START) {
-        hrefs += (int)strlen(text + hrefs) + 1;
+        if (!shared_href) hrefs += (int)strlen(text + hrefs) + 1;
         link_count--;
         text[--pos] = '\0';
     } else if (pos == line_start + 1) {
@@ -452,6 +471,16 @@ const char *page_link_href(int link) {
     return text + links[link].href;
 }
 
+bool page_link_same(int a, int b) {
+    return a < link_count && b < link_count && links[a].href == links[b].href;
+}
+
+bool page_link_repeats(int link) {
+    for (int i = link - 1; i >= 0 && link - i <= SAME_LINKS; i--)
+        if (page_link_same(i, link)) return true;
+    return false;
+}
+
 /* Returns NULL if there is no such part. */
 static char *find_part(int link, char part) {
     char *p = text + links[link].href;
@@ -493,10 +522,12 @@ bool page_field_set(int link, const char *value) {
     int more = len - old_len;
     if (old_len == len && memcmp(old, value, (size_t)len) == 0) return true;
     if (pos + 12 + more > hrefs) return false;
-    /* This link and all later ones are stored before the end of the value. */
+    /* This link's address and all later ones are stored before the end of the value. */
+    const uint16_t last = links[link].href;
     memmove(text + hrefs - more, text + hrefs, (size_t)(old - (text + hrefs)));
     hrefs -= more;
-    for (int i = link; i < link_count; i++) links[i].href = (uint16_t)(links[i].href - more);
+    for (int i = 0; i < link_count; i++)
+        if (links[i].href <= last) links[i].href = (uint16_t)(links[i].href - more);
     old -= more;
     old[-1] = PART_CHANGED;
     memcpy(old, value, (size_t)len);
@@ -580,7 +611,8 @@ void page_field(const char *parts) {
         space = line_w > 0;
         return;
     }
-    page_break(false);
+    const bool placed = strchr(parts, PART_WIDTH) != NULL;
+    if (!placed) page_break(false);
     bullet = false;
     if (!type || type[1] != FIELD_SELECT) typing_room = TYPING_ROOM;
     page_link(parts);
@@ -589,6 +621,7 @@ void page_field(const char *parts) {
     text[pos] = '\0';
     link_has_text = true;
     page_link_end();
+    if (placed) return;
     new_line();
     if (!full) new_line();
 }

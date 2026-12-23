@@ -188,7 +188,10 @@ static bool web_link_visible(const BrowserState *state, int link) {
 static int next_web_link(const BrowserState *state, int dir) {
     int links = page_links();
     int link = state->tab->selected_link;
-    if (link < links && web_link_visible(state, link)) return link + dir;
+    if (link < links && web_link_visible(state, link)) {
+        do link += dir; while (link >= 0 && link < links && page_link_repeats(link));
+        return link;
+    }
     link = dir > 0 ? 0 : links - 1;
     while (link >= 0 && link < links && !web_link_visible(state, link)) link += dir;
     return link;

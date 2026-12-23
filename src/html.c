@@ -176,7 +176,7 @@ static void end_field(void) {
 }
 
 static void start_part(void) {
-    static const char names[][6] = { "value", "n", "type", "label", "opts", "group" }; /* In the order of page.h. */
+    static const char names[][6] = { "value", "n", "type", "label", "opts", "group", "wide" }; /* In the order of page.h. */
     part = 0;
     code_left = 0;
     for (uint8_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
@@ -201,7 +201,11 @@ static void end_tag(void) {
         alt[alt_len] = '\0';
         if (page_link_is_empty()) put_text(alt);
     } else if (strcmp(tag, "netceimg") == 0) { /* From tools/page.js */
-        page_image(image_w, image_h);
+        page_image(image_w, image_h, column);
+    } else if (strcmp(tag, "netcerow") == 0) { /* So is this, after each line of a page as Chrome lays it out. */
+        page_row();
+    } else if (strcmp(tag, "netceh") == 0) {
+        page_set_heading(true);
     } else if (strcmp(tag, "netcefield") == 0 || strcmp(tag, "netcebutton") == 0) {
         end_field();
     } else if (strcmp(tag, "br") == 0) {

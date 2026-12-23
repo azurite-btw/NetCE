@@ -13,7 +13,7 @@
 #define SLOTS (IMAGES_COLORS / COLORS) /* Loaded images */
 
 enum { NOT_LOADED = SLOTS, NO_MEMORY, FAILED }; /* NO_MEMORY is tried again after scrolling. */
-static struct { uint16_t line, w; uint8_t h, slot; } images[MAX_IMAGES];
+static struct { uint16_t line, w; uint8_t h, slot, half_x; } images[MAX_IMAGES];
 static uint8_t count;
 static uint8_t *slots[SLOTS]; /* Pixels, or NULL if the slot is free. */
 static int used;          /* Bytes of all slots. */
@@ -66,8 +66,9 @@ int images_add(int w, int h) {
     return count++;
 }
 
-void images_set_line(int image, int line) {
+void images_place(int image, int line, int x) {
     images[image].line = (uint16_t)line;
+    images[image].half_x = (uint8_t)(x + images[image].w <= CONTENT_W ? x / 2 : 0);
 }
 
 int images_count(void) {
@@ -76,6 +77,10 @@ int images_count(void) {
 
 int images_line(int image) {
     return images[image].line;
+}
+
+int images_x(int image) {
+    return images[image].half_x * 2;
 }
 
 static int scroll;

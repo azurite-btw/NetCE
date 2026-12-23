@@ -89,7 +89,7 @@ sudo systemctl disable --now netce-network; sudo rm /etc/systemd/system/netce-ne
 
 - **Saving:** autosave is off at first. Without it, tabs and bookmarks are lost when NetCE closes. A RAM reset also erases them.
 - **Idle:** NetCE closes after about 5 minutes without a key, to save the battery.
-- **Long pages** are cut off after about 10 KB of text or 160 links.
+- **Long pages** come in parts of about 10 KB of text or 150 links. The last line opens the next part. Without the helper or Chrome, they are cut off there.
 - **Limits:** 10 tabs, 10 bookmarks, and addresses of 127 characters.
 - **Some sites refuse automated browsers.** They then load without scripts, fields and buttons. chatgpt.com loads, but you can't start a chat.
 - **Privacy:** pages load in an empty Chrome profile without your logins. They cross the USB cable unencrypted, so don't type passwords.

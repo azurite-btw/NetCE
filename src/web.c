@@ -428,7 +428,7 @@ static void start(BrowserState *state) {
 }
 
 static bool send_request(void) {
-    static char request[MAX_URL_LEN + MAX_HOST_LEN + 190];
+    static char request[MAX_URL_LEN + MAX_HOST_LEN + 210];
     if (sending) {
         strcpy(request, "POST netce:act HTTP/1.1\r\nHost: netce\r\nConnection: close\r\n"
                         "Content-Type: application/x-www-form-urlencoded\r\nX-NetCE-Room: " IMAGES_ROOM_TEXT
@@ -448,7 +448,7 @@ static bool send_request(void) {
     strcat(request, "\r\nUser-Agent: NetCE (TI-84 Plus CE)\r\nAccept: text/html, text/plain\r\n"
                     "Connection: close\r\nAccept-Encoding: ");
     strcat(request, through_helper && unpack_begin() ? "netce" : "identity");
-    if (through_helper) strcat(request, "\r\nX-NetCE-Room: " IMAGES_ROOM_TEXT);
+    if (through_helper) strcat(request, "\r\nX-NetCE-Layout: 1\r\nX-NetCE-Room: " IMAGES_ROOM_TEXT);
     strcat(request, "\r\n\r\n");
     return lwip_socket_write(connection, (const uint8_t *)request, strlen(request)) == LWIP_OK;
 }
@@ -518,6 +518,7 @@ static bool begin_body(BrowserState *state) {
     }
     if (sending) {
         size_t len = strlen(address);
+        if (http.status == 201) state->tab->scroll_y = state->tab->selected_link = 0; /* Another part of a long page. */
         sending = false;
         clear_page(state);
         /* Chrome adds the "/" after a host. */
