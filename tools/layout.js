@@ -1,6 +1,6 @@
   // Part of page.js. Keeps the places where Chrome puts everything, like a text version of a screenshot. chrome.py
   // makes the page PAGE_W wide, and font.py gives it letters as wide as NetCE's, so two pixels here are one of NetCE's.
-  const PAGE_W = 608, LINE_H = 10, ROW_H = 22, SPACE = 6; // ROW_H is one line of the page and LINE_H one of NetCE, SPACE the width of a space.
+  const PAGE_W = 608, PAIR_W = 270, LINE_H = 10, ROW_H = 22, SPACE = 6; // ROW_H is one line of the page and LINE_H one of NetCE, SPACE the width of a space.
   const SAME_ROW = 13, SAME_LINE = 4, BLANK_ROW = 30; // Closer than this is the same row, the same line of text, and farther apart leaves an empty one.
   const MAX_SIZE = 9500, MAX_LINKS = 150, SAME_LINKS = 8, MAX_ROWS = 5000; // Below the limits in page.c.
   const LAYOUT_STYLE = `*, *::before, *::after { font: 16px/22px NetCE !important; letter-spacing: 0 !important; word-spacing: 0 !important;
@@ -13,6 +13,8 @@
   const ASCII = { "Æ": "AE", "æ": "ae", "Ø": "O", "ø": "o", "ß": "ss", "Ð": "D", "ð": "d", "Þ": "T", "þ": "t", "Ł": "L", "ł": "l", "ı": "i",
     "×": "x", "÷": "/", "·": "-", "•": "-", "…": "...", "©": "(c)", "®": "(R)", "™": "TM", "€": "EUR", "°": "deg", "‘": "'", "’": "'", "“": '"',
     "”": '"', "«": '"', "»": '"', "‹": "<", "›": ">", "←": "<-", "→": "->" };
+  // Icons for what NetCE can't do, like sending pictures and sound.
+  const USELESS = /\b(search|add|create|upload)\b.*\b(images?|photos?|pictures?)\b|\bvoice\b|\bmicrophone\b|\bcamera\b|^profile picture$|\brewards$/i;
   let rows = [], starts = [0]; // starts has the first row of each part that is known.
 
   // As put_code() in html.c does it, so that the width is known. Leaves out icons.
@@ -27,7 +29,7 @@
 
     const add = (item, around) => {
       const { clip } = around;
-      if (item.y < clip[1] || item.y > clip[3] || item.x + 2 < clip[0] || item.x >= clip[2] || item.right <= 0) return false;
+      if (item.y < 0 || item.y < clip[1] || item.y > clip[3] || item.x + 2 < clip[0] || item.x >= clip[2] || item.right <= 0) return false;
       if (item.x >= PAGE_W) {
         lost += item.text?.length || 0;
         return false;
@@ -156,6 +158,7 @@
       if (/^H[1-6]$/.test(tag)) around.heading = true;
       if (tag === "SUP") around.raised = /^[-−+]?(\d{1,3}|[nxk])$/.test(clean(node.textContent)); // A power, not a footnote.
       const button = !around.button && !around.link && isButton(node) && { node, shown: false };
+      if (button && !/\S\s+\S/.test(node.innerText) && USELESS.test(nameOf(node) || clean(node.title || node.querySelector("img[alt]")?.alt))) return;
       if (button) around.button = button;
       for (const child of childrenOf(node)) visit(child, around);
       if (button && !button.shown && isUsable(node)) add({ ...place, button: node }, around); // An icon, or an <input>.
@@ -220,7 +223,7 @@
     }
     if (item.button) {
       const html = addButton(item.button), number = /<netcebutton n=\d+>/.exec(html || "")?.[0];
-      const text = item.text || number && ascii(cut(textOf(html), 20));
+      const text = item.text || number && ascii(textOf(html).split(/ and | & /)[0]);
       if (!number) return html === "" && !item.text ? ["", 0] : [escape(text || ""), lengthOf(text || "", bold)];
       return [`${number}${escape(text)}</netcebutton>`, lengthOf(text, bold) + 8];
     }
@@ -240,7 +243,7 @@
 
   // Returns the first rows from start on that fit into NetCE's memory, and where the next part starts.
   function drawRows(start) {
-    let html = "", size = 0, links = 0, line = 0, before = null, rule = false, last = start;
+    let html = "", size = 0, links = 0, line = 0, free = 0, before = null, rule = false, last = start;
     const recent = [], taken = []; // The lines that images fill.
     const end = () => { html += "<netcerow>"; line++; };
     for (; last < rows.length; last++) {
@@ -256,7 +259,9 @@
       used = size;
       const isFar = before !== null && row[0].y - before > BLANK_ROW, right = item => item.right / 2, left = item => item.x / 2;
       let wanted = line + (isFar ? 1 : 0);
-      if (row.some(item => item.field === "text" || item.field === "select") && line && !isFar) wanted++; // It reaches into the line above.
+      const hasBox = row.some(item => item.field === "text" || item.field === "select");
+      if (hasBox && line && !isFar) wanted++; // It reaches into the line above.
+      wanted = Math.max(wanted, free);
       for (const { x, right: edge, until } of taken) if (row.some(item => left(item) < edge && right(item) > x)) wanted = Math.max(wanted, until);
       if (rule && line && wanted > line && !taken.some(({ until }) => until > line)) {
         html += "<HR>";
@@ -270,7 +275,8 @@
       let edge = 0, wasRight = null, twin = null, block = null, wasButton = false, lastLink = null;
       for (const item of row) {
         if (item.picture) {
-          const place = Math.max(0, Math.round(left(item) / 2) * 2), picture = addImage(item.picture, item.style, 0.5, item.lower);
+          const place = Math.max(0, Math.round(left(item) / 2) * 2), shrunk = Math.min(1, (item.right - item.x) / item.picture.offsetWidth);
+          const picture = addImage(item.picture, item.style, 0.5 * shrunk, item.lower);
           const [, w, h] = /w=(\d+) h=(\d+)/.exec(picture) || [];
           if (!picture) continue;
           const x = Math.min(place, LINE_W - w);
@@ -313,6 +319,7 @@
         if (recent.length > SAME_LINKS) recent.shift();
       }
       end();
+      if (hasBox) free = line + 1; // And into the line below.
     }
     for (const { until } of taken) while (line < until) end();
     return [html, last];
@@ -374,6 +381,18 @@
             node.style.setProperty("box-sizing", "border-box", "important");
           }
         }
+      }
+      // Two pictures in a row, if they are only a little too wide for that.
+      const pictures = [...root.querySelectorAll("img")].filter(({ offsetWidth }) => offsetWidth > PAGE_W / 2 - 10 && offsetWidth < PAIR_W * 1.25);
+      if (pictures.length > 1) {
+        for (const picture of pictures) {
+          for (let node = picture; node && node.offsetWidth < PAIR_W * 1.25; node = node.parentElement) {
+            if (narrowed.has(node)) continue;
+            narrowed.set(node, node.getAttribute("style"));
+            node.style.setProperty("max-width", `${PAIR_W}px`, "important");
+          }
+        }
+        await wait();
       }
       return findRows();
     } finally {

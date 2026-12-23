@@ -50,6 +50,12 @@ PAGES["layout"] = ("""<meta charset=utf-8><style>body { margin: 0; font: 30px se
 PAGES["long"] = ("<body style='margin: 0'>" + "".join(f"<p><a href=/{n}>Link {n}</a> and words</p>" for n in range(400)) + "<button onclick=\"this.textContent = 'Done'\">Last</button>", [], [])
 PAGES["broad"] = ("<body style='margin: 0; min-width: 1000px'><a href=/s style='position: absolute; clip: rect(1px, 1px, 1px, 1px)'>Unseen</a>"
                   f"<main style='margin-left: 40px; width: 900px'>{LONG}<p><a href=/x>Some <b>bold</b> words</a></p><a href=/{'a' * 200}>Long</a></main><p>End</p>", [], [])
+PAGES["tight"] = ("<body style='margin: 0'><div style='position: absolute; top: -40px'>Above</div>"
+                  "<input style='display: block; width: 400px; height: 22px'><p style='margin: 0'>Below</p>"
+                  "<button aria-label='Search using an image'><svg width=20 height=20></svg></button>"
+                  "<button aria-label='Settings and quick links'><svg width=20 height=20></svg></button><div>"
+                  + "<span style='display: inline-block; width: 306px; margin-right: 8px'><img width=306 height=200 src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%22306%22 height=%22200%22><rect width=%22306%22 height=%22200%22/></svg>'></span>" * 2
+                  + f"</div>{LONG}", [], [])
 PAGES["dialog"] = ("<p>Page</p><dialog open>Question</dialog>", [], [])
 PAGES["wide"] = ("<div style='width: 3000px; display: flex'>" + "<p style='flex: 0 0 500px'>Column</p>" * 6 + "</div>", [], [])
 
@@ -97,6 +103,14 @@ def check_layout(browser, base):
     assert re.search(r'<a href="/x">Some bold words</a>', html) and "End" in lines, lines
     assert browser.evaluate("document.querySelector('main').getAttribute('style')") == "margin-left: 40px; width: 900px"
     assert browser.act([], number("Long"))[0].endswith("a" * 200)
+
+    # A search box with a row right below it, useless icons, and two pictures that nearly fit side by side.
+    html = browser.load(base + "tight", 24000, True)[3]
+    lines = html.split("</title>")[1].split("<netcerow>")
+    box = next(i for i, line in enumerate(lines) if "<netcefield" in line)
+    assert lines[box + 1] == "" and "Below" in lines[box + 2], lines
+    assert "Above" not in html and "using an image" not in html and "Settings</netcebutton>" in html, lines
+    assert any(line.count("<netceimg") == 2 for line in lines), lines
 
     for name in ("dialog", "wide"):  # Not clear enough, so these stay as they were.
         assert "netcerow" not in browser.load(base + name, 0, True)[3], name
