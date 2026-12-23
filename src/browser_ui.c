@@ -503,10 +503,10 @@ static int draw_link_part(BrowserState *state, int link, const char *part, int n
     int w = part_width(part, n, bold) - 1;
     if (type == FIELD_BUTTON) {
         gfx_SetColor(selected ? COL_ACCENT : COL_TEXT_SECONDARY);
-        fill_soft(x, y - 2, w + 1, PAGE_LINE_H - 1);
+        fill_soft(x, y - 2, w + 1, 10);
         return print_part(part, n, x, y, COL_BG_PRIMARY, bold);
     }
-    if (selected) fill(x - 1, y - 1, w + 2, PAGE_LINE_H, COL_BG_ELEVATED);
+    if (selected) fill(x - 1, y, w + 2, PAGE_LINE_H, COL_BG_ELEVATED);
     if (selected || !type) { /* The label of a checkbox does not look like a link. */
         gfx_SetColor(selected ? COL_ACCENT : COL_ICON_MUTED);
         gfx_HorizLine(x, y + 9, w);
@@ -556,7 +556,7 @@ static void draw_match(const char *line, const PageMatch *match, int y) {
         } else if (line[i] != LINK_START && line[i] != LINK_END) {
             int w = font_char_width(line[i], bold);
             if (i >= match->start && i < match->start + match->length) {
-                fill(x - 1, y - 1, w + 1, PAGE_LINE_H - 1, COL_ACCENT);
+                fill(x - 1, y - 1, w + 1, 10, COL_ACCENT);
                 print_part(line + i, 1, x, y, COL_BG_PRIMARY, bold);
             }
             x += w;

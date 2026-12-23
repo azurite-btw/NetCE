@@ -740,7 +740,7 @@ static void test_culling(void) {
     images_clear();
     for (int i = 0; i < 6; i++) { /* There is memory for three. */
         assert(images_add(130, 120) == i);
-        images_place(i, i * 20, 0); /* 220 pixels apart, starting at 8. */
+        images_place(i, i * 22, 0); /* 220 pixels apart, starting at 8. */
     }
     assert(load_wanted(0, 130) == 2 && is_loaded(0) && is_loaded(1) && images_want(0, &redraw) == -1);
     assert(images_is_visible(0) && !images_is_visible(1));
@@ -750,7 +750,7 @@ static void test_culling(void) {
 
     /* Two images are visible, with memory for one: the one that is less hidden is loaded. */
     images_clear();
-    for (int i = 0; i < 3; i++) images_add(280, 120), images_place(i, i * 12, 0);
+    for (int i = 0; i < 3; i++) images_add(280, 120), images_place(i, i * 13, 0);
     assert(load_wanted(0, 280) == 1 && is_loaded(0) && !is_loaded(1) && images_is_visible(1));
     redraw = false;
     assert(load_wanted(20, 280) == 0 && load_wanted(70, 280) == 1 && !is_loaded(0) && is_loaded(1) && images_is_visible(0) && redraw);
@@ -759,9 +759,9 @@ static void test_culling(void) {
 
     /* All positions, both ways: no picture is missing on the screen. */
     images_clear();
-    for (int i = 0; i < MAX_IMAGES; i++) images_add(130, 120), images_place(i, i * 12, 0);
-    for (int y = 0; y < 2 * MAX_IMAGES * 132; y += 7) {
-        int scroll_y = y < MAX_IMAGES * 132 ? y : 2 * MAX_IMAGES * 132 - y;
+    for (int i = 0; i < MAX_IMAGES; i++) images_add(130, 120), images_place(i, i * 13, 0);
+    for (int y = 0; y < 2 * MAX_IMAGES * 130; y += 7) {
+        int scroll_y = y < MAX_IMAGES * 130 ? y : 2 * MAX_IMAGES * 130 - y;
         load_wanted(scroll_y, 130);
         for (int i = 0; i < MAX_IMAGES; i++) assert(is_loaded(i) || !images_is_visible(i));
         assert(loaded_images() <= 3);
@@ -928,7 +928,7 @@ static void test_images(void) {
     run(1);
     assert(!socket_open && is_loaded(0));
     state.tab->scroll_y = 20000; /* The next image is wanted after a pause, on a new connection. */
-    images_add(2, 2), images_place(2, 1819, 0);
+    images_add(2, 2), images_place(2, 20009 / PAGE_LINE_H, 0);
     sites[3] = sites[2];
     sites[3].start = "- 10.84.0.1 GET netce:images/2 ";
     run(5);

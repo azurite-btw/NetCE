@@ -6,7 +6,7 @@
 #include <stdint.h>
 
 /* The text of one web page, already broken into lines. Only one page is kept in memory. */
-#define PAGE_LINE_H 11
+#define PAGE_LINE_H 10 /* LINE_H in tools/layout.js */
 #define PAGE_INDENT 8 /* Pixels per level. */
 
 /* The first byte of each line is a style. The text follows it. */

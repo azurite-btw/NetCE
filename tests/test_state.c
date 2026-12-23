@@ -609,7 +609,7 @@ static void test_image_keys(void) {
     assert(picture == 0 && s.tab->scroll_y == 0);
     s.page_changed = false;
     press(7, kb_Down); /* Also scrolls. */
-    assert(picture == -1 && s.tab->scroll_y == 33 && !s.page_moved);
+    assert(picture == -1 && s.tab->scroll_y == 3 * PAGE_LINE_H && !s.page_moved);
     pictures = 0;
     with_web = false;
 }
@@ -763,7 +763,7 @@ static void test_web_page_keys(void) {
     assert(s.page_changed && !s.page_moved); /* The new page is not drawn yet. */
     s.page_changed = false;
     press(7, kb_Down);
-    assert(s.tab->selected_link == 1 && s.tab->scroll_y == 33); /* No more links on screen. */
+    assert(s.tab->selected_link == 1 && s.tab->scroll_y == 3 * PAGE_LINE_H); /* No more links on screen. */
     assert(s.page_changed && s.page_moved);
     browser_redraw_page(&s);
     assert(!s.page_moved);
@@ -851,7 +851,7 @@ static void test_far_keys(void) {
     press(5, kb_Vars); /* Where the link leads. */
     assert(s.status_timer > 100 && strcmp(s.status_msg, "https://a.com/first") == 0);
     press(6, kb_Add);
-    assert(s.tab->scroll_y == VIEWPORT_H - 22 && s.scroll_timer > 0);
+    assert(s.tab->scroll_y == VIEWPORT_H - 2 * PAGE_LINE_H && s.scroll_timer > 0);
     s.status_msg = "";
     press(5, kb_Vars); /* The link is not visible any more. */
     assert(s.status_msg[0] == '\0');

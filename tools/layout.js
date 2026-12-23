@@ -1,6 +1,6 @@
   // Part of page.js. Keeps the places where Chrome puts everything, like a text version of a screenshot. chrome.py
   // makes the page PAGE_W wide, and font.py gives it letters as wide as NetCE's, so two pixels here are one of NetCE's.
-  const PAGE_W = 608, ROW_H = 22, SPACE = 6; // ROW_H is one line of NetCE, SPACE the width of a space.
+  const PAGE_W = 608, LINE_H = 10, ROW_H = 22, SPACE = 6; // ROW_H is one line of the page and LINE_H one of NetCE, SPACE the width of a space.
   const SAME_ROW = 13, SAME_LINE = 4, BLANK_ROW = 30; // Closer than this is the same row, the same line of text, and farther apart leaves an empty one.
   const MAX_SIZE = 9500, MAX_LINKS = 150, SAME_LINKS = 8, MAX_ROWS = 5000; // Below the limits in page.c.
   const LAYOUT_STYLE = `*, *::before, *::after { font: 16px/22px NetCE !important; letter-spacing: 0 !important; word-spacing: 0 !important;
@@ -267,7 +267,7 @@
       before = row.at(-1).y;
       const texts = row.filter(item => !item.picture), bold = texts.length > 0 && texts.every(item => item.heading);
       if (bold) html += "<netceh>";
-      let edge = 0, wasRight = null, twin = null, block = null, lastLink = null;
+      let edge = 0, wasRight = null, twin = null, block = null, wasButton = false, lastLink = null;
       for (const item of row) {
         if (item.picture) {
           const place = Math.max(0, Math.round(left(item) / 2) * 2), picture = addImage(item.picture, item.style, 0.5, item.lower);
@@ -275,7 +275,7 @@
           if (!picture) continue;
           const x = Math.min(place, LINE_W - w);
           html += picture.replace(">", ` x=${x + 1}>`);
-          taken.push({ x, right: x + +w, until: line + Math.ceil((+h + 2) / 11) });
+          taken.push({ x, right: x + +w, until: line + Math.ceil((+h + 2) / LINE_H) });
           continue;
         }
         if (twin && twin.text === item.text && item.text && Math.abs(item.x - twin.x) < 4) continue; // Such as a shadow.
@@ -285,7 +285,7 @@
         let x = Math.max(0, Math.round((left(item) - (item.button && item.text ? 4 : 0)) / 4) * 4), space = "";
         const isBox = item.field === "text" || item.field === "select", [early, needed] = isBox ? [" ", 24] : draw(item, bold);
         if (!early) continue;
-        if (gap < SPACE + 4) {
+        if (gap < SPACE + 4 && !(item.button && wasButton)) {
           space = gap > 2 || item.block !== block ? " " : ""; // Cells of a table can touch.
           x = edge + (space ? 3 + bold : 0);
         } else {
@@ -307,6 +307,7 @@
         edge = x + width;
         wasRight = item.right;
         block = item.block;
+        wasButton = !!item.button;
         const href = item.link && hrefs(item.link);
         if (href && !recent.includes(href)) recent.push(href);
         if (recent.length > SAME_LINKS) recent.shift();
