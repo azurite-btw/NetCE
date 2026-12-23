@@ -13,6 +13,10 @@
   const ASCII = { "Æ": "AE", "æ": "ae", "Ø": "O", "ø": "o", "ß": "ss", "Ð": "D", "ð": "d", "Þ": "T", "þ": "t", "Ł": "L", "ł": "l", "ı": "i",
     "×": "x", "÷": "/", "·": "-", "•": "-", "…": "...", "©": "(c)", "®": "(R)", "™": "TM", "€": "EUR", "°": "deg", "‘": "'", "’": "'", "“": '"',
     "”": '"', "«": '"', "»": '"', "‹": "<", "›": ">", "←": "<-", "→": "->" };
+  // Bing without everything but the search box, All and Images, the results, and the page numbers.
+  const BING_STYLE = `.b_scopebar li:not(#b-scopeListItem-web, #b-scopeListItem-images), #b_header #id_h, #id_sc, #b_skip_to_content, #b_a11y_feedback,
+    #sb_sbi, #b_tween, #fltIdtCon, #rfPane, #miniheader, #fbpgbt, #b_footer, .b_ad, .b_algo .tpic, .b_algo .tpmeta, .b_algoReadMore, .scperslbl
+    { display: none !important }`;
   // Icons for what NetCE can't do, like sending pictures and sound.
   const USELESS = /\b(search|add|create|upload)\b.*\b(images?|photos?|pictures?)\b|\bvoice\b|\bmicrophone\b|\bcamera\b|^profile picture$|\brewards$/i;
   let rows = [], starts = [0]; // starts has the first row of each part that is known.
@@ -70,7 +74,7 @@
     }
 
     function addPicture(node, box, style, around) {
-      const link = around.link && !around.link.textContent.trim() && !named.has(around.link) && around.link;
+      const link = !/^image result for /i.test(node.alt) && around.link && !around.link.textContent.trim() && !named.has(around.link) && around.link;
       let text = link && cut(ascii(clean(node.alt)), 47);
       const isLarge = box.width >= 40 && box.height >= (link ? 46 : 24) && room >= MIN_ROOM && (node.currentSrc || node.src);
       if (isLarge) add({ x: box.left, right: box.right, y: box.top + around.top + ROW_H / 2, picture: node, style, lower: link ? ROW_H : 0 }, around);
@@ -356,7 +360,7 @@
       new FontFace("NetCE", Uint8Array.from(atob(data), c => c.charCodeAt(0)).buffer, { weight }).load()));
     fonts.forEach(font => document.fonts.add(font));
     const sheets = [new CSSStyleSheet(), new CSSStyleSheet()], roots = [document];
-    sheets[0].replaceSync(LAYOUT_STYLE);
+    sheets[0].replaceSync(LAYOUT_STYLE + (/(^|\.)bing\.com$/.test(location.hostname) ? BING_STYLE : ""));
     for (const root of roots) {
       for (const node of root.querySelectorAll("*")) if (node.shadowRoot) roots.push(node.shadowRoot);
     }
