@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "page.h"
 
 #define MAX_URL_LEN      128
 #define MAX_TITLE_LEN    32
@@ -34,6 +35,7 @@ typedef enum {
     FOCUS_FIELD,  /* Typing in the selected field of a web page */
     FOCUS_OPTIONS, /* Choosing in the selected list of a web page */
     FOCUS_CLOSE,  /* Asking whether to close NetCE */
+    FOCUS_FIND,   /* Finding text on a web page */
     FOCUS_IMAGE   /* The large view of an image of a web page */
 } UIFocusMode;
 
@@ -67,6 +69,7 @@ typedef struct {
     BrowserTab *tab; /* What is on screen: the active tab, or the empty home_tab. */
     BrowserPageType page_type;
     int16_t max_scroll_y; /* Set when drawn. */
+    uint8_t scroll_timer; /* Not 0 just after scrolling: the scroll bar is lit and the header shows the position. */
 
     BrowserTab tabs[MAX_TABS];
     BrowserTab home_tab;
@@ -82,6 +85,10 @@ typedef struct {
     uint8_t edit_scroll; /* First visible character. Updated when drawn, because it depends on text width. */
     bool alpha_lock; /* Letters. ALPHA switches to digits and symbols for one character. */
     uint8_t blink_time; /* Loop passes since the last key. The cursor is hidden while the CURSOR_BLINK bit is set. */
+
+    char find_text[32]; /* The last one, for the next time. */
+    bool find_done;     /* match belongs to the text. */
+    PageMatch match;
 
     uint8_t menu_selected;
     bool sync_enabled;
@@ -102,7 +109,7 @@ typedef struct {
 
 BrowserPageType browser_page_type(const char *url);
 void browser_title_from_url(char *title, const char *url); /* title holds MAX_TITLE_LEN bytes */
-char *browser_append_number(char *out, int n);             /* 0 to 99. Returns the new end of the text. */
+char *browser_append_number(char *out, int n);             /* Returns the new end of the text. */
 
 void browser_state_init(BrowserState *state);
 void browser_redraw_page(BrowserState *state);
@@ -128,6 +135,7 @@ void browser_remove_bookmark(BrowserState *state, int index);
 
 /* Links of the built-in pages. Bookmarks and History list their own entries instead. */
 const PageLink *browser_fixed_links(BrowserPageType type, int *count);
+int browser_links_top(BrowserPageType type); /* Where their rows start on a built-in page. */
 int browser_link_count(const BrowserState *state);
 const char *browser_link_url(const BrowserState *state, int index);
 

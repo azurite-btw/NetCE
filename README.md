@@ -96,11 +96,29 @@ These keys work on every screen except the theme selector, the large view of an 
 | `GRAPH` | Forward |
 | `UP` / `DOWN` | Select a link, or scroll if there are no more links in that direction. `UP` at the top of a page opens the address bar |
 | `LEFT` / `RIGHT` | Also select a link, except on Bookmarks. On web pages this scrolls to the next link |
+| `+` / `-` | Scroll down or up by one screen. Two lines stay visible |
+| `(` / `)` | Go to the top or bottom of the page |
+| `*` / `/` | On web pages: go to the next or previous heading |
+| `COS` (F) | On web pages: find text |
+| `ALPHA` | On web pages: show the address of the selected link |
+| `1` to `9` | On Home: open that bookmark, in the order of the Bookmarks page |
 | `ENTER` | Open the selected link, or use the selected field or button |
 | `STAT` | On pages with fields or buttons: apply your changes and read the page again, without pressing a button |
 | `CLEAR` | Stop loading, or ask whether to close NetCE |
 
 On the Bookmarks page, `DEL` removes the selected bookmark.
+
+While you scroll, the scroll bar has the accent color and the address bar shows how far down you are in percent. Both end about a second after you stop.
+
+### Finding text on web pages
+
+| Key | Action |
+|---|---|
+| `ENTER` or `DOWN` | Go to the next match, starting from what is on screen |
+| `UP` | Go to the previous match |
+| `CLEAR` | Leave after a search. While typing, erase the text, or leave if it is empty |
+
+Typing works as in the address bar, with up to 31 characters. Upper and lower case are the same. The search includes only the text that NetCE has loaded, and continues at the other end of the page. The numbers beside the text show which match this is and how many there are. NetCE remembers the text until it closes.
 
 ### Closing NetCE
 
@@ -340,7 +358,7 @@ Add its name and a `THEME()` row at the end of both lists in `themes.c`, increas
 
 1. Add a value to `BrowserPageType` in `browser_state.h`.
 2. In `browser_state.c`, match its address in `browser_page_type()` and set its title in `browser_title_from_url()`.
-3. If it has links, add them to `browser_fixed_links()` and their position to `links_top()` in `browser_ui.c`. They are drawn automatically. A page with links must fit on one screen: `select_link()` only knows how to scroll the Bookmarks and History rows.
+3. If it has links, add them to `browser_fixed_links()` and their position to `browser_links_top()`, both in `browser_state.c`. They are drawn automatically, and `select_link()` scrolls to them.
 4. In `browser_ui.c`, draw the rest of it in `draw_page()`.
 5. Give it an icon in `print_page_icon()`.
 

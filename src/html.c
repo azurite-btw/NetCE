@@ -227,7 +227,7 @@ static void end_tag(void) {
     } else if (tag[0] == 'h' && tag[1] >= '1' && tag[1] <= '6' && tag_len == 2) {
         if (closing && tag[1] <= '2' && !page_line_is_empty()) page_rule();
         else page_break(true);
-        page_set_bold(!closing);
+        page_set_heading(!closing);
     } else if (strcmp(tag, "pre") == 0) {
         page_break(true);
         page_set_pre(!closing);

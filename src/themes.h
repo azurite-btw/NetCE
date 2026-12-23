@@ -19,6 +19,9 @@ uint16_t themes_mix(uint16_t a, uint16_t b, int weight);
 /* A color of the theme, mixed with its page color. A weight of 0 gives the page color. */
 uint16_t themes_blend(uint8_t theme, uint8_t color, int weight);
 
+/* Mixes the accent color into the scroll bar. A weight of 0 gives its normal color. */
+void themes_light_scrollbar(uint8_t theme, int weight);
+
 /* Colors changed while the screen refreshes show as a line across it, so call this first. */
 void themes_wait_for_refresh(void);
 

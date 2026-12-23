@@ -46,6 +46,7 @@ enum {
     COL_ICON_DEFAULT,
     COL_ICON_MUTED,
     COL_BG_CHROME,      /* Header and bottom bar */
+    COL_SCROLLBAR,      /* COL_ICON_MUTED, but the accent color while scrolling */
     COL_COUNT,          /* The colors below are computed in themes_apply(). */
     COL_FADE_FAR = COL_COUNT, /* Text fading into COL_BG_SECONDARY */
     COL_FADE_NEAR,

@@ -18,6 +18,8 @@ static const char keymap[2][5][8] = {
 #define REPEAT_RATE_TEXT 1
 #define REPEAT_RATE_LIST 4 /* Slower, because lists and menus are short. */
 #define CLEAR_CONFIRM_TIME 180
+#define SCROLL_TIME 60 /* About a second. */
+#define ADDRESS_TIME 150
 #define IDLE_EXIT 18750 /* About 5 minutes. */
 #define IDLE_WARN (IDLE_EXIT - 1875) /* About 30 seconds before that. */
 
@@ -46,7 +48,7 @@ static bool any_key(void) {
 }
 
 static bool is_typing(const BrowserState *state) {
-    return state->focus == FOCUS_OMNIBAR || state->focus == FOCUS_FIELD;
+    return state->focus == FOCUS_OMNIBAR || state->focus == FOCUS_FIELD || state->focus == FOCUS_FIND;
 }
 
 /* Held arrows repeat everywhere. Characters and DEL repeat only while editing
@@ -136,14 +138,32 @@ static void scroll_to(BrowserState *state, int y) {
     if (y < 0) y = 0;
     if (y == state->tab->scroll_y) return;
     state->tab->scroll_y = (int16_t)y;
+    state->scroll_timer = SCROLL_TIME;
     browser_move_page(state);
 }
 
-/* Assumes the Bookmarks/History row layout. Other link pages fit on one screen. */
+/* The scroll bar returns to its normal color as the time runs out. */
+static void update_scroll_timer(BrowserState *state) {
+    if (state->scroll_timer == 0) return;
+    if (--state->scroll_timer == 0) state->needs_redraw = true;
+    themes_light_scrollbar(state->theme, state->scroll_timer < THEMES_FADE_STEPS ? state->scroll_timer : THEMES_FADE_STEPS);
+}
+
+/* Keys that scroll far, on every page. Returns true if one is used. */
+static bool update_scroll_keys(BrowserState *state) {
+    const int screen = VIEWPORT_H - 2 * PAGE_LINE_H; /* Two lines stay visible. */
+    if (key_pressed(6, kb_Add)) scroll_to(state, state->tab->scroll_y + screen);
+    else if (key_pressed(6, kb_Sub)) scroll_to(state, state->tab->scroll_y - screen);
+    else if (key_pressed(4, kb_LParen)) scroll_to(state, 0);
+    else if (key_pressed(5, kb_RParen)) scroll_to(state, state->max_scroll_y);
+    else return false;
+    return true;
+}
+
 static void select_link(BrowserState *state, int index) {
     state->tab->selected_link = (uint8_t)index;
     state->needs_redraw = true;
-    int row_top = LIST_TOP + index * ROW_PITCH;
+    int row_top = browser_links_top(state->page_type) + index * ROW_PITCH;
     int y = state->tab->scroll_y;
     if (row_top - 4 < y) y = row_top - 4;
     if (index == 0) y = 0; /* Show the heading too. */
@@ -216,7 +236,11 @@ static bool update_images(BrowserState *state) {
         images_select(image);
         scroll_to(state, images_middle(image));
         browser_redraw_page(state);
-        browser_set_status(state, "ENTER: enlarge this image");
+        static char message[] = "Image 40 of 40, ENTER: enlarge";
+        char *end = browser_append_number(message + 6, image + 1);
+        strcpy(end, " of ");
+        strcpy(browser_append_number(end + 4, images_count()), ", ENTER: enlarge");
+        browser_set_status(state, message);
         return true;
     }
     if (images_selected() < 0 || !new_key(0)) return false;
@@ -227,6 +251,27 @@ static bool update_images(BrowserState *state) {
     images_select(-1);
     browser_redraw_page(state);
     return key_pressed(6, kb_Clear);
+}
+
+static void jump_to_heading(BrowserState *state, int dir) {
+    int y = state->tab->scroll_y; /* A heading at the top of the screen is at a multiple of the line height. */
+    int line = page_heading(dir > 0 ? y / PAGE_LINE_H : (y + PAGE_LINE_H - 1) / PAGE_LINE_H, dir);
+    if (line >= 0) scroll_to(state, line * PAGE_LINE_H);
+    if (y == state->tab->scroll_y) browser_set_status(state, dir > 0 ? "No more headings below" : "No more headings above");
+}
+
+static void show_link_address(BrowserState *state, int link) {
+    static char message[MAX_URL_LEN];
+    strcpy(message, browser_link_url(state, link));
+    browser_set_status(state, message);
+    state->status_timer = ADDRESS_TIME;
+}
+
+static void start_finding(BrowserState *state) {
+    strcpy(state->edit_url, state->find_text);
+    start_typing(state, FOCUS_FIND);
+    state->find_done = false;
+    state->status_timer = 0;
 }
 
 /* Returns false for keys that work as on other pages. */
@@ -240,6 +285,13 @@ static bool update_web_page(BrowserState *state) {
         web_reload(state);
     } else if (key_pressed(4, kb_Stat) && page_has_fields()) {
         web_submit(state, -1);
+    } else if (key_pressed(4, kb_Cos) && page_lines()) {
+        start_finding(state);
+    } else if (key_pressed(6, kb_Mul | kb_Div) && page_lines()) {
+        jump_to_heading(state, key_pressed(6, kb_Mul) ? 1 : -1);
+    } else if (key_pressed(2, kb_Alpha) && selected < links && !page_field_type(selected) &&
+               web_link_visible(state, selected)) {
+        show_link_address(state, selected);
     } else if (key_pressed(7, kb_Down)) {
         move_on_web_page(state, 1);
     } else if (key_pressed(7, kb_Up)) {
@@ -261,7 +313,7 @@ static void type_char(BrowserState *state) {
             char c = keymap[state->alpha_lock][g][bit];
             if (!c || !key_pressed(g + 2, (uint8_t)(1 << bit))) continue;
             size_t len = strlen(state->edit_url);
-            if (len >= MAX_URL_LEN - 1) return;
+            if (len + 1 >= (state->focus == FOCUS_FIND ? sizeof(state->find_text) : MAX_URL_LEN)) return;
             char *cursor = &state->edit_url[state->cursor_pos++];
             memmove(cursor + 1, cursor, len + 1 - (size_t)(cursor - state->edit_url));
             *cursor = c;
@@ -324,6 +376,37 @@ static void update_field(BrowserState *state) {
     page_field_get(link, PART_VALUE, state->edit_url);
     state->cursor_pos = (uint8_t)strlen(state->edit_url);
     browser_set_status(state, "This page has no room for more");
+}
+
+static void find_next(BrowserState *state, int dir) {
+    if (!state->find_done) { /* Start with what is on screen. */
+        state->match = (PageMatch){ .line = state->tab->scroll_y / PAGE_LINE_H };
+        state->find_done = true;
+    }
+    page_find(state->find_text, dir, &state->match);
+    if (state->match.count) {
+        int y = 8 + state->match.line * PAGE_LINE_H;
+        int on_screen = y - state->tab->scroll_y;
+        if (on_screen < 0 || on_screen > VIEWPORT_H - PAGE_LINE_H) scroll_to(state, y - VIEWPORT_H / 3);
+    }
+    state->blink_time = 0;
+    browser_redraw_page(state);
+}
+
+static void update_find(BrowserState *state) {
+    if (state->edit_url[0] && key_pressed(6, kb_Enter)) {
+        find_next(state, 1);
+    } else if (state->edit_url[0] && key_pressed(7, kb_Up | kb_Down)) {
+        find_next(state, key_pressed(7, kb_Up) ? -1 : 1);
+    } else if (key_pressed(6, kb_Enter) || (state->find_done && key_pressed(6, kb_Clear))) {
+        set_focus(state, FOCUS_VIEWPORT);
+    } else {
+        update_typing(state);
+        if (state->focus != FOCUS_FIND || strcmp(state->find_text, state->edit_url) == 0) return;
+        strcpy(state->find_text, state->edit_url);
+        if (state->find_done) browser_redraw_page(state); /* Without the old match. */
+        state->find_done = false;
+    }
 }
 
 static void update_options(BrowserState *state) {
@@ -442,6 +525,15 @@ static void update_tabs(BrowserState *state) {
 
 static void update_page(BrowserState *state) {
     if (state->page_type == PAGE_WEB && update_web_page(state)) return;
+    if (update_scroll_keys(state)) return;
+    if (state->home_active) {
+        for (int i = 0; i < state->bookmark_count && i < 9; i++) {
+            /* 1 to 3 are in groups 3 to 5. The rows above them have the next bits. */
+            if (!key_pressed((uint8_t)(3 + i % 3), (uint8_t)(kb_1 << i / 3))) continue;
+            browser_navigate(state, state->bookmarks[i].url);
+            return;
+        }
+    }
     int links = browser_link_count(state);
     int selected = state->tab->selected_link;
     if (key_pressed(6, kb_Clear)) {
@@ -504,6 +596,7 @@ static bool handle_keys(BrowserState *state) {
     } else switch (state->focus) {
         case FOCUS_OMNIBAR: update_typing(state); break;
         case FOCUS_FIELD:   update_field(state); break;
+        case FOCUS_FIND:    update_find(state); break;
         case FOCUS_OPTIONS: update_options(state); break;
         case FOCUS_MENU:    update_menu(state); break;
         case FOCUS_TABS:    update_tabs(state); break;
@@ -524,6 +617,8 @@ void input_init(void) {
 bool input_update(BrowserState *state) {
     kb_Scan();
     if (state->status_timer > 0 && --state->status_timer == 0) state->needs_redraw = true;
+
+    update_scroll_timer(state);
 
     bool running = true;
     if (!update_idle_time(state)) {

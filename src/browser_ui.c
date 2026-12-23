@@ -94,7 +94,7 @@ static void draw_scrollbar(int margin, int visible, int total, int position) {
     int thumb_h = visible * track_h / total;
     if (thumb_h < 14) thumb_h = 14;
     fill(SCREEN_WIDTH - 5, VIEWPORT_Y + margin + position * (track_h - thumb_h) / (total - visible), 3, thumb_h,
-         COL_ICON_MUTED);
+         COL_SCROLLBAR);
 }
 
 /* --- Header --- */
@@ -173,6 +173,13 @@ static void draw_address(const BrowserState *state, int x, int w) {
         print(saved ? GLYPH_STAR_FILLED : GLYPH_STAR, end_x + 3, BAR_Y + 4, saved ? COL_ACCENT : COL_ICON_MUTED);
     }
 
+    if (state->scroll_timer && state->max_scroll_y > 0) {
+        char percent[6];
+        strcpy(browser_append_number(percent, (int)((int32_t)state->tab->scroll_y * 100 / state->max_scroll_y)), "%");
+        end_x -= text_width("100%") + 6;
+        print(percent, end_x + 3 + text_width("100%") - text_width(percent), BAR_Y + 4, COL_TEXT_PRIMARY);
+    }
+
     const char *name = strstr(url, "://");
     name = name ? name + 3 : url;
     if (state->home_active) name = "Home";
@@ -185,12 +192,17 @@ static void draw_address(const BrowserState *state, int x, int w) {
 static bool message_moving;
 
 static int message_full_w(const BrowserState *state) {
-    return state->status_msg ? text_width(state->status_msg) + 16 : 0;
+    int w = state->status_msg ? text_width(state->status_msg) + 16 : 0;
+    return w > OMNI_W ? OMNI_W : w;
 }
 
 /* Leaves out the characters that do not fit. */
 static void draw_message(const BrowserState *state, int x, int w) {
     draw_card(x, BAR_Y, w, BAR_H, COL_BG_ELEVATED, COL_BORDER);
+    if (w == OMNI_W) { /* It may be longer. */
+        print_fit(state->status_msg, x + 8, BAR_Y + 4, w - 16, COL_TEXT_PRIMARY);
+        return;
+    }
     int text_x = x + (w - text_width(state->status_msg)) / 2;
     for (const char *c = state->status_msg; *c; c++) {
         int char_w = font_width(c, 1);
@@ -199,14 +211,26 @@ static void draw_message(const BrowserState *state, int x, int w) {
     }
 }
 
+static void draw_find_bar(BrowserState *state) {
+    const int count_w = state->find_done ? 48 : 0;
+    draw_edit_bar(state, OMNI_X, BAR_Y, OMNI_W - count_w, "Find on this page");
+    if (!count_w) return;
+    char count[16];
+    char *end = browser_append_number(count, state->match.number);
+    *end++ = '/';
+    browser_append_number(end, state->match.count);
+    print_centered(count, OMNI_X + OMNI_W - count_w, count_w, BAR_Y + 4, COL_TEXT_PRIMARY);
+}
+
 /* The address bar shrinks into the message, and grows back when it ends. */
-static void draw_address_or_message(const BrowserState *state) {
+static void draw_address_or_message(BrowserState *state) {
     static int bar_w = OMNI_W;
     static bool is_message;
     const int min_address_w = 100;
     bool show_message = state->status_timer > 0;
     int target_w = show_message ? message_full_w(state) : OMNI_W;
-    if (state->focus == FOCUS_OMNIBAR || (state->page_changed && !show_message)) bar_w = target_w;
+    const bool typing = state->focus == FOCUS_OMNIBAR || state->focus == FOCUS_FIND;
+    if (typing || (state->page_changed && !show_message)) bar_w = target_w;
     else bar_w = ease(bar_w, target_w, 3, 4);
     message_moving = bar_w != target_w;
     /* Never show the address in less space than it needs. */
@@ -215,6 +239,7 @@ static void draw_address_or_message(const BrowserState *state) {
     int x = OMNI_X + (OMNI_W - bar_w) / 2;
     if (is_message) draw_message(state, x, bar_w);
     else if (state->focus == FOCUS_OMNIBAR) draw_edit_bar(state, OMNI_X, BAR_Y, OMNI_W, "Search or type URL");
+    else if (state->focus == FOCUS_FIND) draw_find_bar(state);
     else draw_address(state, x, bar_w);
 }
 
@@ -300,12 +325,8 @@ static void draw_navbar(const BrowserState *state) {
 /* --- Pages --- */
 
 /* Distance of the first link from the top of the page. */
-static int links_top(BrowserPageType type) {
-    return type == PAGE_HELP ? 128 : type == PAGE_TIPLANET || type == PAGE_CEMETECH ? 64 : LIST_TOP;
-}
-
 static int link_y(const BrowserState *state, int index) {
-    return VIEWPORT_Y + links_top(state->page_type) + index * ROW_PITCH - state->tab->scroll_y;
+    return VIEWPORT_Y + browser_links_top(state->page_type) + index * ROW_PITCH - state->tab->scroll_y;
 }
 
 #define LINK_BAR_H (ROW_H - 8)
@@ -363,9 +384,10 @@ void browser_ui_draw_wordmark(int letters, uint8_t net_color, uint8_t ce_color) 
                          i < 3 ? net_color : ce_color);
 }
 
-static void draw_home(void) {
+static void draw_home(const BrowserState *state) {
     browser_ui_draw_wordmark(5, COL_TEXT_PRIMARY, COL_ACCENT);
-    browser_ui_draw_message("UP: address    MODE: menu", COL_TEXT_SECONDARY);
+    browser_ui_draw_message(state->bookmark_count ? "UP: address    MODE: menu    1-9: bookmarks" : "UP: address    MODE: menu",
+                            COL_TEXT_SECONDARY);
 }
 
 static void draw_portal(int y, const char *heading, const char *line1, const char *line2, const char *subheading) {
@@ -381,16 +403,20 @@ static void draw_help(int y) {
         { "MODE", "Menu" },
         { "F1 to F5", "Bottom bar buttons" },
         { "UP/DOWN", "Select links or scroll" },
+        { "+ and -", "One screen down or up" },
+        { "( and )", "Top or bottom of the page" },
+        { "* and /", "Next or previous heading" },
+        { "COS (F)", "Find text on the page" },
         { "ENTER", "Open, press, type or send" },
         { "2ND", "Select an image, ENTER enlarges it" },
-        { "ALPHA", "One digit or symbol" },
+        { "ALPHA", "Show link, or type digit/symbol" },
         { "CLEAR", "Erase text, close or quit" },
         { "DEL", "Delete text, bookmark or tab" },
         { "In Tabs", "F1 close, F2 twice close all, F5 new" }
     };
     print_heading("NetCE Browser Controls", y);
     y += 16;
-    for (int i = 0; i < 10; i++, y += 11) {
+    for (int i = 0; i < 14; i++, y += 11) {
         print(keys[i][0], CONTENT_X, y, COL_TEXT_PRIMARY);
         print(keys[i][1], CONTENT_X + 64, y, COL_TEXT_SECONDARY);
     }
@@ -504,6 +530,25 @@ static int draw_web_line(BrowserState *state, const char *line, int link, int y)
     return in_link ? link + 1 : link;
 }
 
+/* Draws the found text again, in the accent color. */
+static void draw_match(const char *line, const PageMatch *match, int y) {
+    const bool bold = *line & LINE_BOLD;
+    const int left = CONTENT_X + LINE_INDENT(*line) * PAGE_INDENT;
+    int x = left;
+    for (int i = 1; line[i]; i++) {
+        if (line[i] == COLUMN) {
+            x = left + COLUMN_X(line[++i]);
+        } else if (line[i] != LINK_START && line[i] != LINK_END) {
+            int w = font_char_width(line[i], bold);
+            if (i >= match->start && i < match->start + match->length) {
+                fill(x - 1, y - 1, w + 1, PAGE_LINE_H - 1, COL_ACCENT);
+                print_part(line + i, 1, x, y, COL_BG_PRIMARY, bold);
+            }
+            x += w;
+        }
+    }
+}
+
 /* Draws the part of the page between two rows of the screen. clear is for rows that are not empty yet. */
 static void draw_web_rows(BrowserState *state, int top, int bottom, bool clear) {
     if (top < VIEWPORT_Y) top = VIEWPORT_Y;
@@ -521,6 +566,8 @@ static void draw_web_rows(BrowserState *state, int top, int bottom, bool clear) 
     /* Buttons start two rows above their line. */
     for (int y = page_y + line * PAGE_LINE_H; line < lines && y < bottom + 2; line++, y += PAGE_LINE_H) {
         link = draw_web_line(state, text, link, y);
+        if (state->focus == FOCUS_FIND && state->find_done && state->match.count && line == state->match.line)
+            draw_match(text, &state->match, y);
         text += strlen(text) + 1;
     }
     for (int i = 0; i < images_count(); i++)
@@ -591,14 +638,14 @@ static void draw_web_page(BrowserState *state, int old_link) {
 static void draw_page(BrowserState *state) {
     BrowserTab *tab = state->tab;
     int links = browser_link_count(state);
-    int overflow = links_top(state->page_type) + links * ROW_PITCH + 4 - VIEWPORT_H;
+    int overflow = browser_links_top(state->page_type) + links * ROW_PITCH + 4 - VIEWPORT_H;
     state->max_scroll_y = (int16_t)(overflow > 0 ? overflow : 0);
     if (tab->scroll_y > state->max_scroll_y) tab->scroll_y = state->max_scroll_y;
 
     int y = VIEWPORT_Y + 8 - tab->scroll_y;
     switch (state->page_type) {
         case PAGE_NEW_TAB:
-            if (state->home_active) draw_home();
+            if (state->home_active) draw_home(state);
             break;
         case PAGE_BOOKMARKS:
             print_heading("Bookmarks", y);

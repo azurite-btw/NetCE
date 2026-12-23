@@ -80,6 +80,7 @@ int images_selected(void) { return picture; }
 void images_select(int image) { picture = image; }
 int images_next(int scroll_y) { (void)scroll_y; return pictures ? (picture + 1) % pictures : -1; }
 int images_middle(int image) { return image * 300 - 50; }
+int images_count(void) { return pictures; }
 
 static BrowserState s;
 
@@ -730,6 +731,92 @@ static void test_web_page_keys(void) {
     with_web = false;
 }
 
+/* 60 lines. Lines 10 and 40 are headings, and "Needle" is on lines 5 and 50. */
+static void test_far_keys(void) {
+    fresh();
+    with_web = true;
+    browser_navigate(&s, "https://a.com/");
+    page_clear();
+    for (int i = 0; i < 60; i++) {
+        page_set_heading(i == 10 || i == 40);
+        if (i == 0) page_link("/first");
+        for (const char *c = i == 5 || i == 50 ? "a Needle" : "x"; *c; c++) page_put(*c);
+        if (i == 0) page_link_end();
+        page_break(false);
+    }
+    s.max_scroll_y = 8 + 60 * PAGE_LINE_H + 4 - VIEWPORT_H;
+
+    press(2, kb_Alpha); /* Where the link leads. */
+    assert(s.status_timer > 100 && strcmp(s.status_msg, "https://a.com/first") == 0);
+    press(6, kb_Add);
+    assert(s.tab->scroll_y == VIEWPORT_H - 22 && s.scroll_timer > 0);
+    s.status_msg = "";
+    press(2, kb_Alpha); /* The link is not visible any more. */
+    assert(s.status_msg[0] == '\0');
+    press(6, kb_Sub);
+    assert(s.tab->scroll_y == 0);
+    press(5, kb_RParen);
+    assert(s.tab->scroll_y == s.max_scroll_y);
+    press(6, kb_Add);
+    assert(s.tab->scroll_y == s.max_scroll_y);
+    press(4, kb_LParen);
+    assert(s.tab->scroll_y == 0);
+    for (int i = 0; i < 100; i++) press(0, 0);
+    assert(s.scroll_timer == 0);
+
+    press(6, kb_Mul);
+    assert(s.tab->scroll_y == 10 * PAGE_LINE_H);
+    press(6, kb_Mul);
+    assert(s.tab->scroll_y == 40 * PAGE_LINE_H);
+    press(6, kb_Mul);
+    assert(s.tab->scroll_y == 40 * PAGE_LINE_H && strcmp(s.status_msg, "No more headings below") == 0);
+    press(6, kb_Div);
+    assert(s.tab->scroll_y == 10 * PAGE_LINE_H);
+
+    press(4, kb_LParen);
+    press(4, kb_Cos);
+    assert(s.focus == FOCUS_FIND && s.edit_url[0] == '\0');
+    strcpy(s.edit_url, "needl"); /* As typed. */
+    s.cursor_pos = 5;
+    press(5, kb_Cos); /* Types a letter of group 5. */
+    press(1, kb_Del);
+    assert(strcmp(s.find_text, "needl") == 0 && !s.find_done);
+    press(6, kb_Enter);
+    assert(s.focus == FOCUS_FIND && s.match.number == 1 && s.match.count == 2 && s.tab->scroll_y == 0);
+    press(6, kb_Enter);
+    assert(s.match.number == 2 && s.match.line == 50 && s.tab->scroll_y > 0 && s.page_changed && !s.page_moved);
+    press(7, kb_Down);
+    assert(s.match.number == 1);
+    press(7, kb_Up);
+    assert(s.match.number == 2);
+    press(6, kb_Clear);
+    assert(s.focus == FOCUS_VIEWPORT && !quit);
+    press(4, kb_Cos); /* The text is still there. The next key erases it, and the one after that leaves. */
+    assert(strcmp(s.edit_url, "needl") == 0);
+    press(6, kb_Clear);
+    assert(s.focus == FOCUS_FIND && s.edit_url[0] == '\0');
+    for (int i = 0; i < 60; i++) press(5, kb_Sin);
+    assert(strlen(s.edit_url) == sizeof(s.find_text) - 1);
+    press(6, kb_Enter);
+    assert(s.match.count == 0 && s.match.number == 0);
+    press(1, kb_Mode);
+    assert(s.focus == FOCUS_MENU);
+    press(1, kb_Mode);
+    page_clear();
+    press(4, kb_Cos);
+    assert(s.focus == FOCUS_VIEWPORT); /* Nothing to search. */
+    with_web = false;
+
+    fresh();
+    browser_go_home(&s);
+    s.bookmark_count = 5;
+    strcpy(s.bookmarks[4].url, "https://five.com/");
+    press(3, kb_7); /* There are not that many. */
+    assert(s.home_active);
+    press(4, kb_5);
+    assert(!s.home_active && strcmp(s.tab->url, "https://five.com/") == 0);
+}
+
 static const char *value_of(int link) {
     static char out[MAX_URL_LEN];
     page_field_text(link, out);
@@ -829,6 +916,7 @@ int main(void) {
     test_close_all_confirmation();
     test_remove_bookmark_key();
     test_web_page_keys();
+    test_far_keys();
     test_form_keys();
     test_close_question();
     test_image_keys();

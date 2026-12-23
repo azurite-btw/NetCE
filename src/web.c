@@ -79,7 +79,8 @@ static void set_progress(BrowserState *state, int w) {
 static void clear_page(BrowserState *state) {
     page_clear();
     images_clear();
-    if (state->focus == FOCUS_FIELD || state->focus == FOCUS_OPTIONS) state->focus = FOCUS_VIEWPORT;
+    if (state->focus == FOCUS_FIELD || state->focus == FOCUS_OPTIONS || state->focus == FOCUS_FIND)
+        state->focus = FOCUS_VIEWPORT;
 }
 
 /* The connection starts in web_update(), after the page change is drawn. */
@@ -141,13 +142,6 @@ static void fail(BrowserState *state, const char *message) {
     error = message;
     state->loading_w = 0;
     browser_redraw_page(state);
-}
-
-/* printf() would add 5 KB. */
-static char *append_number(char *out, uint32_t n) {
-    if (n >= 10) out = append_number(out, n / 10);
-    *out = (char)('0' + n % 10);
-    return out + 1;
 }
 
 static void close_large(BrowserState *state, const char *message) {
@@ -220,7 +214,7 @@ static void receive_image(BrowserState *state) {
     if (!image_asked) {
         if (status == LWIP_STATUS_CONNECTED) {
             char request[60] = "GET netce:images/";
-            char *end = append_number(request + strlen(request), (uint32_t)(image == LARGE ? images_selected() : image));
+            char *end = browser_append_number(request + strlen(request), image == LARGE ? images_selected() : image);
             strcpy(image == LARGE ? strcpy(end, "/large") + 6 : end, " HTTP/1.1\r\nHost: netce\r\n\r\n");
             image_asked = true;
             ended = lwip_socket_write(connection, (const uint8_t *)request, strlen(request)) != LWIP_OK;
@@ -292,7 +286,7 @@ static bool write_form(int link) {
         if (!out) return false;
         *out++ = '=';
         page_field_get(i, PART_CHANGED, text);
-        if (type == FIELD_SELECT) out = append_number(out, (uint8_t)text[0] - '0');
+        if (type == FIELD_SELECT) out = browser_append_number(out, (uint8_t)text[0] - '0');
         else out = add_encoded(out, text);
         if (!out) return false;
         *out++ = '&';
@@ -395,7 +389,7 @@ static bool send_request(void) {
         strcpy(request, "POST netce:act HTTP/1.1\r\nHost: netce\r\nConnection: close\r\n"
                         "Content-Type: application/x-www-form-urlencoded\r\nX-NetCE-Room: " IMAGES_ROOM_TEXT
                         "\r\nContent-Length: ");
-        *append_number(request + strlen(request), form_len) = '\0';
+        browser_append_number(request + strlen(request), form_len);
         strcat(request, "\r\n\r\n");
         return lwip_socket_write(connection, (const uint8_t *)request, strlen(request)) == LWIP_OK &&
                lwip_socket_write(connection, buffer, form_len) == LWIP_OK;
@@ -439,9 +433,9 @@ static const char *secure_error(void) {
     }
     strcpy(message, reason);
     strcat(message, " (");
-    char *end = append_number(message + strlen(message), first->file);
+    char *end = browser_append_number(message + strlen(message), first->file);
     *end++ = ':';
-    strcpy(append_number(end, first->line), ")");
+    strcpy(browser_append_number(end, first->line), ")");
     return message;
 }
 

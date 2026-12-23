@@ -9,7 +9,7 @@
 #define PAGE_INDENT 8 /* Pixels per level. */
 
 /* The first byte of each line is a style. The text follows it. */
-#define LINE_STYLE  0x40 /* Always set, so that the byte is never 0. */
+#define LINE_STYLE  0x40 /* Set except in headings. Those are bold, so the byte is never 0. */
 #define LINE_BOLD   0x01
 #define LINE_IN_LINK 0x02 /* Starts inside the link of an earlier line. */
 #define LINE_INDENT(style) (((style) >> 2) & 3)
@@ -43,6 +43,7 @@ void page_rule(void);           /* Below the current line if it has text. Ends t
 void page_column(int x);        /* The next text starts here, and wraps to here until page_break(). */
 void page_bullet(void);
 void page_set_bold(bool bold);  /* Bold and indent apply to whole lines, so call page_break() first. */
+void page_set_heading(bool heading); /* Bold, and found by page_heading(). */
 void page_set_dim(bool dim);
 void page_set_quote(bool quote);
 void page_set_pre(bool pre);    /* Keeps spaces and line ends. */
@@ -56,6 +57,17 @@ bool page_line_is_empty(void);
 bool page_full(void);
 int page_lines(void);           /* 0 if there is no text. */
 const char *page_line(int line);
+int page_heading(int line, int dir); /* The next heading below this line, or above it with dir -1. -1 if there is none. */
+
+typedef struct {
+    int line, start, length; /* Bytes of the line. A match can go on in the next one. */
+    int number, count;       /* Which one of how many. 0 of 0 if there is none. */
+} PageMatch;
+
+/* Finds the next match after this one, or before it with dir -1. Goes on at the other end of the page.
+ * Ignores case. A space also matches the end of a line. */
+void page_find(const char *words, int dir, PageMatch *match);
+
 int page_links(void);
 int page_link_line(int link);
 const char *page_link_href(int link);

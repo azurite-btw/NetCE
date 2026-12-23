@@ -13,7 +13,8 @@
     [COL_BG_SECONDARY] = RGB(surface), [COL_BG_ELEVATED] = RGB(raised), \
     [COL_TEXT_PRIMARY] = RGB(text),   [COL_ICON_DEFAULT] = RGB(text), \
     [COL_TEXT_SECONDARY] = RGB(dim),  [COL_BORDER] = RGB(border), \
-    [COL_ACCENT] = RGB(accent),       [COL_ICON_MUTED] = RGB(muted) }
+    [COL_ACCENT] = RGB(accent),       [COL_ICON_MUTED] = RGB(muted), \
+    [COL_SCROLLBAR] = RGB(muted) }
 
 /* The position of a theme is saved in the settings AppVar, so only add themes at the end. */
 const char *const theme_names[THEME_COUNT] = {
@@ -55,6 +56,10 @@ void themes_apply(uint8_t theme) {
 
 uint16_t themes_blend(uint8_t theme, uint8_t color, int weight) {
     return themes_mix(palettes[theme][color], palettes[theme][COL_BG_PRIMARY], weight);
+}
+
+void themes_light_scrollbar(uint8_t theme, int weight) {
+    gfx_palette[COL_SCROLLBAR] = themes_mix(palettes[theme][COL_ACCENT], palettes[theme][COL_ICON_MUTED], weight);
 }
 
 void themes_wait_for_refresh(void) {

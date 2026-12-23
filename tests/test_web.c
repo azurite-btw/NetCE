@@ -251,6 +251,30 @@ static void test_html(void) {
     check_html("<a href=x><h2>Title</h2></a><p>text", "*_[Title||text|");
 }
 
+static void test_find(void) {
+    check_html("<h2>One</h2><p>big <a href=x>Cat</a>s cat<p><b>no</b><h2>Two cats</h2>end",
+               "*_One||big [Cat]s cat||no|*|*_Two cats|end|");
+    assert(page_heading(-1, 1) == 0 && page_heading(0, 1) == 6 && page_heading(6, 1) == -1);
+    assert(page_heading(6, -1) == 0 && page_heading(0, -1) == -1);
+    PageMatch m = { 0 };
+    const int lines[] = { 2, 2, 6, 2 };
+    for (int i = 0; i < 4; i++) {
+        page_find("CAT", 1, &m);
+        assert(m.count == 3 && m.number == i % 3 + 1 && m.line == lines[i]);
+    }
+    page_find("cat", -1, &m); /* Around the start. */
+    assert(m.number == 3);
+    page_find("cat", -1, &m);
+    assert(m.number == 2);
+    m = (PageMatch){ 0 };
+    page_find("big cats cat", 1, &m); /* Through a link. */
+    assert(m.count == 1 && m.length == 14);
+    page_find("two cats end", 1, &m); /* Into the next line. */
+    assert(m.count == 1 && m.line == 6);
+    page_find("ends", 1, &m); /* Not past the end of the page. */
+    assert(m.count == 0 && m.number == 0);
+}
+
 static void test_html_details(void) {
     check_html("<a href='x'><img src=i alt='Logo'></a> <a href=y><img src=i></a> <a href=#z>part</a>", "[Logo] part|");
     assert(page_links() == 1);
@@ -371,7 +395,7 @@ static void test_wrapping(void) {
         for (int i = 0; i < page_lines(); i++) {
             const char *line = page_line(i);
             int style = *line++, w = LINE_INDENT(style) * PAGE_INDENT;
-            assert(style & LINE_STYLE);
+            assert(style & (LINE_STYLE | LINE_BOLD));
             assert(open || !(style & LINE_IN_LINK));
             open = style & LINE_IN_LINK;
             for (; *line; line++) {
@@ -990,6 +1014,7 @@ int main(void) {
     test_http();
     test_html();
     test_structure();
+    test_find();
     test_html_details();
     test_fields();
     test_field_values();

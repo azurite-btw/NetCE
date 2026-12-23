@@ -55,7 +55,7 @@ void browser_set_title(BrowserTab *tab, const char *title) {
 }
 
 char *browser_append_number(char *out, int n) {
-    if (n >= 10) *out++ = (char)('0' + n / 10);
+    if (n >= 10) out = browser_append_number(out, n / 10); /* printf() would add 5 KB. */
     *out++ = (char)('0' + n % 10);
     *out = '\0';
     return out;
@@ -274,6 +274,10 @@ const PageLink *browser_fixed_links(BrowserPageType type, int *count) {
         case PAGE_HELP:     *count = 2; return help;
         default:            *count = 0; return NULL;
     }
+}
+
+int browser_links_top(BrowserPageType type) {
+    return type == PAGE_HELP ? 180 : type == PAGE_TIPLANET || type == PAGE_CEMETECH ? 64 : LIST_TOP;
 }
 
 int browser_link_count(const BrowserState *state) {

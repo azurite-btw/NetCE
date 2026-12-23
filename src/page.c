@@ -15,13 +15,13 @@ static struct { uint16_t line, href; } links[MAX_LINKS];
 static uint8_t link_count;
 static int pos, line_start, line_w, lines, hrefs, typing_room;
 static int column, column_start; /* Its x, or 0 for none, and where its text starts in the current line. */
-static bool full, bold, dim, quote, pre, gap, bullet, space, last_blank;
+static bool full, heading, bold, dim, quote, pre, gap, bullet, space, last_blank;
 static bool in_link, link_has_text, in_button;
 static uint8_t indent;
 
 static void set_style(bool continues_link) {
     int level = indent > 3 ? 3 : indent;
-    text[line_start] = (char)(LINE_STYLE | (bold ? LINE_BOLD : 0) | (continues_link ? LINE_IN_LINK : 0) | level << 2 |
+    text[line_start] = (char)((heading ? 0 : LINE_STYLE) | (bold ? LINE_BOLD : 0) | (continues_link ? LINE_IN_LINK : 0) | level << 2 |
                               (dim ? LINE_DIM : 0) | (quote ? LINE_QUOTE : 0));
 }
 
@@ -38,7 +38,7 @@ void page_clear(void) {
     hrefs = TEXT_SIZE;
     link_count = indent = 0;
     column = 0;
-    full = bold = dim = quote = pre = gap = bullet = space = in_link = link_has_text = false;
+    full = heading = bold = dim = quote = pre = gap = bullet = space = in_link = link_has_text = false;
     last_blank = true;
     set_style(false);
     text[pos] = '\0';
@@ -230,6 +230,13 @@ static void update_style(void) {
 void page_set_bold(bool value) {
     if (line_w > 0) return; /* As in a table with a heading in the middle of a row. */
     bold = value;
+    heading = false;
+    update_style();
+}
+
+void page_set_heading(bool value) {
+    if (line_w > 0) return;
+    heading = bold = value;
     update_style();
 }
 
@@ -336,6 +343,69 @@ const char *page_line(int line) {
     const char *p = text;
     while (line-- > 0) p += strlen(p) + 1;
     return p;
+}
+
+int page_heading(int line, int dir) {
+    int found = -1;
+    bool in_heading = false; /* It can have several lines. */
+    const char *p = text;
+    for (int i = 0; i < page_lines(); i++, p += strlen(p) + 1) {
+        bool is_heading = !(*p & LINE_STYLE) && p[1];
+        if (is_heading && !in_heading) {
+            if (dir > 0 ? i > line : i < line) found = i;
+            if (dir > 0 && found >= 0) break;
+        }
+        in_heading = is_heading;
+    }
+    return found;
+}
+
+static char lower(char c) {
+    return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c;
+}
+
+/* Returns how many bytes of the page match all words, or 0. */
+static int match_length(const char *start, const char *words) {
+    const char *p = start;
+    for (; *words; p++) {
+        char c = *p;
+        if (c == LINK_START || c == LINK_END) continue;
+        if (c == '\0' || c == COLUMN) { /* One more byte belongs to each of these. */
+            if (++p >= text + pos) return 0;
+            c = ' ';
+        }
+        if (lower(c) != lower(*words++)) return 0;
+    }
+    return (int)(p - start);
+}
+
+void page_find(const char *words, int dir, PageMatch *match) {
+    const int old_line = match->line, old_start = match->start;
+    const char first = lower(words[0]);
+    const char *p = text;
+    bool wrapped = true; /* The match is not on the wanted side of the old one. */
+    int count = 0;
+    for (int line = 0; line < page_lines(); line++, p += strlen(p) + 1) {
+        for (int i = 1; p[i]; i++) {
+            if (p[i] == COLUMN) {
+                i++;
+                continue;
+            }
+            if (lower(p[i]) != first) continue;
+            int length = match_length(p + i, words);
+            if (!length) continue;
+            count++;
+            bool after = line > old_line || (line == old_line && i > old_start);
+            bool before = line < old_line || (line == old_line && i < old_start);
+            bool wanted = dir > 0 ? after && wrapped : before;
+            if (wanted || (dir > 0 ? count == 1 : wrapped)) {
+                *match = (PageMatch){ line, i, length, count, 0 };
+                if (wanted) wrapped = false;
+            }
+        }
+    }
+    if (!count) match->number = 0;
+    match->count = count;
 }
 
 int page_links(void) {
