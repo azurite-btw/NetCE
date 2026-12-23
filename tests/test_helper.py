@@ -1,6 +1,8 @@
 """Checks tools/web_helper.py without the internet. Also checks chrome.py if Chrome is installed."""
 import base64
+import contextlib
 import http.client
+import io
 import os
 import re
 import signal
@@ -17,6 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "tools"))
 import chrome
 import images
+import transfer_log
 import web_helper as helper
 
 assert helper.visible(b"a<SCRIPT x>if (1) '<!--'</script >b<style></style><!-->c<!-- <p> -->d<svg><title>t</title></svg>e") == b"abcde"
@@ -260,6 +263,25 @@ with tempfile.TemporaryDirectory() as folder:
     assert len(runs(0.8)) == 4
     failing.stop(False)
     helper.SYS, helper.find_calculator, helper.address_of = real
+
+# --log: the reader waits, so the window is full and nothing arrives for a while.
+if sys.platform == "linux":
+    with socket.create_server(("127.0.0.1", 0)) as listener, socket.socket() as reader:
+        reader.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        reader.connect(listener.getsockname())
+        sender = listener.accept()[0]
+        output = io.StringIO()
+        with sender, contextlib.redirect_stdout(output):
+            log = transfer_log.TransferLog(sender, "page")
+            sender.sendall(bytes(20480))
+            log.sent = True
+            time.sleep(0.6)
+            left = 20480
+            while left:
+                left -= len(reader.recv(4096))
+            log.join(5)
+        found = re.search("of page: 20.0 KB arrived in .* pause ([0-9.]+) s,.* full for ([0-9.]+) s", output.getvalue())
+        assert found and float(found[1]) > 0.4 and float(found[2]) > 0.4, output.getvalue()
 
 # As root, neither Chrome nor the bridge would start.
 root = subprocess.run([sys.executable, "-c", "import os, sys; os.geteuid = lambda: 0; sys.path.insert(0, sys.argv.pop(1)); "

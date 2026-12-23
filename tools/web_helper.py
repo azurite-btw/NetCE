@@ -25,6 +25,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 
 import chrome
 import images
+import transfer_log
 
 BRIDGE = Path(__file__).resolve().parent.parent / "lwip/tools/lwip-acm-bridge.py"
 MAX_BODY = 4 << 20
@@ -322,6 +323,7 @@ class Handler(BaseHTTPRequestHandler):
     def answer(self, start, loader, status, headers, body):
         loaded = time.monotonic()
         try:
+            log = self.server.log and transfer_log.TransferLog(self.connection, self.path)
             self.send_response(status)
             for name, value in headers.items():
                 self.send_header(name, " ".join(value.split()))
@@ -329,6 +331,8 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             self.wfile.flush()
+            if log:
+                log.sent = True
             if self.path.startswith(IMAGES):
                 self.close_connection = False  # NetCE asks for the next image on the same connection.
             else:
@@ -346,6 +350,7 @@ class Handler(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    log = False
 
     def __init__(self, address, client, pages):
         self.client = client
@@ -494,6 +499,7 @@ def main():
     parser.add_argument("--no-chrome", action="store_true", help="load pages without running their scripts")
     parser.add_argument("--no-bridge", action="store_true", help="only load pages; run the bridge yourself")
     parser.add_argument("--setup", action="store_true", help="Linux: stop the password questions, once and for all")
+    parser.add_argument("--log", action="store_true", help="Linux: print what slows each transfer to NetCE")
     args = parser.parse_args()
     if not args.no_bridge and hasattr(os, "geteuid") and os.geteuid() == 0:
         sys.exit("Run this without sudo. Chrome and the bridge refuse to run as root. --setup stops the password questions.")
@@ -513,6 +519,7 @@ def main():
         sys.exit(f"Could not use {args.host_ip}:{args.port}: {error.strerror}. On macOS, start the bridge first.")
     pages = None
     try:
+        server.log = args.log
         server.pages = pages = Pages(None if args.no_chrome else chrome.find())
         print(f"Ready to load pages for NetCE {'with' if pages.browser else 'without'} Chrome. Press Ctrl+C to stop.",
               flush=True)

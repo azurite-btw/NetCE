@@ -51,6 +51,8 @@ NetCE is built for lwIP-CE 4.0.4, whose [documentation](https://cagscalclabs.git
 
 After `--setup`, the calculator reaches only the helper, not the internet. To use lwIP-CE's bridge without the helper, first run `sudo systemctl stop netce-network`. `web_helper.py --no-bridge` runs only the helper, and `--no-chrome` loads every page without scripts.
 
+`--log` prints after each transfer how many packets were sent again, how long NetCE's window was full, which means that the calculator was busy, and how the data arrived over time. It needs Linux.
+
 ## Limits
 
 | Item | Maximum | Constant |
