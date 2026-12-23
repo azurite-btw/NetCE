@@ -188,6 +188,7 @@ static void test_url(void) {
     assert(url_split(&url, "a.com") && !url.secure && url.port == 80 && url.path[0] == '\0');
     assert(!url_split(&url, "word") && !url_split(&url, "") && !url_split(&url, "http://"));
     assert(!url_split(&url, "a.com:0") && !url_split(&url, "a.com:70000") && !url_split(&url, "a.com:8x"));
+    assert(!url_split(&url, "a.com:0000000000000000000000000000000000000000000000000000000000000080")); /* Too long for the request. */
     assert(!url_split(&url, "http://user@a.com/") && !url_split(&url, "a.com\r\nX: y"));
 
     const char *base = "https://a.com/dir/page.html?q=1";
@@ -491,7 +492,7 @@ static BrowserState state;
 
 static void run(int passes) {
     while (passes--) {
-        state.needs_redraw = false; /* As if drawn. */
+        state.needs_redraw = state.page_changed = false; /* As if drawn. */
         web_update(&state);
     }
 }
@@ -506,6 +507,9 @@ static void test_load(void) {
     sites[2].answer = "HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\nContent-Length: 6\r\n\r\nNo one";
     browser_navigate(&state, "a.com");
     assert(state.page_type == PAGE_WEB && web_loading() && !socket_open);
+    state.page_changed = false; /* Drawn, but an animation goes on, which starting lwIP-CE would stop. */
+    web_update(&state);
+    assert(web_loading() && !socket_open);
     run(100);
     assert(!web_loading() && !web_error() && !socket_open);
     assert(strcmp(page_text(), "Hello [next]|") == 0);
@@ -534,6 +538,16 @@ static void test_load(void) {
     assert(socket_open);
     browser_go_home(&state);
     assert(!socket_open && !web_loading());
+
+    /* An address inside another one. */
+    sites[3].start = "- ";
+    sites[3].answer = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\nx";
+    browser_navigate(&state, "web.archive.org/web/2020/http://example.com/");
+    run(100);
+    assert(strcmp(state.tab->url, "http://web.archive.org/web/2020/http://example.com/") == 0);
+    browser_navigate(&state, "a.com/login?next=https://b.org/x");
+    run(100);
+    assert(strcmp(state.tab->url, "http://a.com/login?next=https://b.org/x") == 0);
 }
 
 static void test_helper(void) {
@@ -899,6 +913,18 @@ static void test_images(void) {
     run(400);
     assert(is_loaded(0) && is_loaded(1));
 
+    /* The first image follows the text at once, although the page before was scrolled and an animation goes on. */
+    state.tab->scroll_y = 50;
+    run(1);
+    web_reload(&state);
+    piece = 1;
+    for (int i = 0; i < 400 && web_loading(); i++) state.page_changed = false, web_update(&state);
+    assert(!web_loading() && state.needs_redraw && state.page_changed && !strstr(last_request, "netce:images"));
+    state.page_changed = false;
+    web_update(&state);
+    assert(strstr(last_request, "netce:images/0"));
+    piece = 7;
+
     /* An image that the helper does not have. */
     sites[1].answer = "HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n";
     sites[1].len = 0;
@@ -976,7 +1002,7 @@ static void test_images(void) {
 
     /* Another page while the images arrive. */
     web_reload(&state);
-    while (!strstr(last_request, "netce:images")) web_update(&state), state.needs_redraw = false;
+    while (!strstr(last_request, "netce:images")) run(1);
     browser_navigate(&state, "a.com/pic");
     assert(images_count() == 0 && images_selected() == -1);
     run(400);
@@ -1072,6 +1098,11 @@ static void test_forms(void) {
     web_submit(&state, 4);
     web_stop(&state);
     assert(!web_loading() && page_links() == 5 && strcmp(state.status_msg, "Stopped") == 0);
+    images_add(2, 2), images_set_line(0, 50); /* The helper may have those of the next page already. */
+    state.tab->scroll_y = 500;
+    int tries = helper_tries;
+    run(100);
+    assert(helper_tries == tries);
     int direct = connections;
     helper_runs = false;
     web_submit(&state, 4);
