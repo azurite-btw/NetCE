@@ -30,6 +30,8 @@ mkdir -p obj && gcc -Wall -Wextra -g -fsanitize=address,undefined -Duint24_t=uin
 
 ## Install
 
+The easiest way is `NETCE.b84` from the [latest release](https://github.com/azurite-btw/NetCE/releases/latest). It holds the app, the libraries and lwIP-CE, and the release describes how to install it. To install a build of your own:
+
 1. Send `bin/NETCE.8xp` to the calculator with TI Connect CE or a similar tool.
 2. Send `lib/clibs.8xg` if the CE C libraries are not already installed. NetCE uses `graphx`, `keypadc` and `fileioc`.
 3. Run `NETCE`. OS versions that block assembly programs need a workaround such as arTIfiCE.
