@@ -280,9 +280,8 @@ static bool update_web_page(BrowserState *state) {
     if (update_images(state)) return true;
     int links = page_links();
     int selected = state->tab->selected_link;
-    if (key_pressed(6, kb_Clear) && web_loading()) {
-        web_stop(state);
-    } else if (key_pressed(1, kb_Window) || (web_held() && key_pressed(6, kb_Enter))) {
+    if (key_pressed(6, kb_Clear) && web_stop(state)) return true;
+    if (key_pressed(1, kb_Window) || (web_held() && key_pressed(6, kb_Enter))) {
         web_reload(state);
     } else if (key_pressed(4, kb_Stat) && page_has_fields()) {
         web_submit(state, -1);

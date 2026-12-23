@@ -41,8 +41,9 @@ static uint32_t last_progress;
 static char address[MAX_URL_LEN]; /* Of the page in memory. */
 static HttpResponse http;
 static bool getting_images; /* The connection is for the images of a complete page. */
-static int image;           /* The one that arrives, or -1 while the connection waits. */
+static int image = -1;      /* The one that arrives, or -1 for none. */
 static bool image_asked;
+static bool no_images; /* The user stopped loading, which counts for the images too. */
 static bool want_large; /* The picture for the large view has not arrived yet. */
 static const char *view; /* Where the helper scrolls for a picture of the page. NULL for the selected image. */
 #define LARGE MAX_IMAGES /* In image */
@@ -204,7 +205,7 @@ static void load_images(BrowserState *state) {
             return;
         }
     } else {
-        if (lwip_now_ms() - scrolled < SCROLL_PAUSE) return;
+        if (no_images || lwip_now_ms() - scrolled < SCROLL_PAUSE) return;
         bool redraw = false;
         wanted = images_want(scroll_y, &redraw);
         if (redraw) browser_redraw_page(state);
@@ -319,9 +320,18 @@ void web_submit(BrowserState *state, int link) {
     set_progress(state, 40);
 }
 
-void web_stop(BrowserState *state) {
-    if (web_state == WEB_RECEIVING && http.in_body) finish(state, "Stopped");
-    else fail(state, "Stopped");
+bool web_stop(BrowserState *state) {
+    if (image < 0 && !web_loading()) return false;
+    if (image < 0 && !(web_state == WEB_RECEIVING && http.in_body)) {
+        fail(state, "Stopped");
+        return true;
+    }
+    no_images = true;
+    if (image < 0) finish(state, "Stopped");
+    else disconnect();
+    state->loading_w = 0;
+    browser_set_status(state, "Stopped");
+    return true;
 }
 
 /* The tab and its history follow redirects, so links and Back use the final address. */
@@ -493,6 +503,7 @@ static bool begin_body(BrowserState *state) {
             drawn_early = state->tab->scroll_y > 0; /* Drawing half a page would scroll up. */
         }
     }
+    no_images = false;
     html_begin(address, !http.is_html);
     set_progress(state, 220);
     return true;

@@ -101,7 +101,11 @@ static int holds;
 void web_hold(BrowserState *s) { (void)s; holds++; }
 static bool held;
 bool web_held(void) { return held; }
-void web_stop(BrowserState *state) { (void)state; loading = false; web_stops++; }
+bool web_stop(BrowserState *state) {
+    (void)state;
+    web_stops += loading;
+    return loading && !(loading = false);
+}
 bool web_loading(void) { return loading; }
 int font_char_width(char c, bool bold) { (void)c; return 6 + bold; }
 

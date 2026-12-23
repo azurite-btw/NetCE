@@ -58,7 +58,7 @@ sudo systemctl disable --now netce-network; sudo rm /etc/systemd/system/netce-ne
 | `STAT` | Apply changed fields without a button |
 | `1` to `9` | On Home: open a bookmark |
 | `DEL` | On the Bookmarks page: remove the bookmark |
-| `CLEAR` | Stop loading, or close NetCE |
+| `CLEAR` | Stop loading the page or its images, or close NetCE |
 
 | In a picture of the page | Action |
 |---|---|

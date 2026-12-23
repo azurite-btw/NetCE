@@ -876,6 +876,21 @@ static void test_images(void) {
     assert(strstr(last_request, "netce:images/2") && helper_tries == tries + 3);
     state.tab->scroll_y = 0;
 
+    /* Stopping the text or an image stops all images, until the page loads again. */
+    for (int in_text = 0; in_text < 2; in_text++) {
+        web_reload(&state);
+        while (in_text ? page_lines() == 0 : web_loading() || !strstr(last_request, "netce:images") || !the_socket.pos) run(1);
+        assert(web_loading() == in_text && socket_open && web_stop(&state));
+        assert(!web_loading() && !socket_open && state.loading_w == 0 && strcmp(state.status_msg, "Stopped") == 0);
+        assert(!web_stop(&state));
+        tries = helper_tries;
+        run(400);
+        assert(!socket_open && helper_tries == tries && loaded_images() == 0);
+    }
+    web_reload(&state);
+    run(400);
+    assert(is_loaded(0) && is_loaded(1));
+
     /* An image that the helper does not have. */
     sites[1].answer = "HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n";
     sites[1].len = 0;

@@ -5,7 +5,7 @@
 #include "images.h"
 #include <string.h>
 
-#define TEXT_SIZE 10240
+#define TEXT_SIZE 10112
 #define MAX_LINKS 160
 #define TYPING_ROOM 256 /* Kept free on pages with text fields, even if the page is too long. */
 #define MAX_LINES 2500 /* Keeps scroll positions within 16 bits. */
@@ -185,22 +185,17 @@ HOT size_t page_put_run(const char *data, size_t len) {
     int left = max_line_w() - line_w;
     while (from < end) {
         char c = *from;
-        if (c == ' ') { /* Only with the character after it, because the line may end here. */
+        const bool gap = c == ' ';
+        if (gap) { /* Only with the character after it, because the line may end here. */
             if (from + 1 == end) break;
-            char next = from[1];
-            if (next <= ' ' || next >= 127 || next == '<' || next == '&') break;
-            int w = font_char_width(' ', false) + font_char_width(next, false);
-            if (w > left) break;
-            left -= w;
-            *to++ = ' ';
-            *to++ = next;
-            from += 2;
-            continue;
+            c = from[1];
         }
         if (c <= ' ' || c >= 127 || c == '<' || c == '&') break;
         int w = font_char_width(c, false);
+        if (gap) w += font_char_width(' ', false);
         if (w > left) break;
         left -= w;
+        if (gap) *to++ = *from++;
         *to++ = c;
         from++;
     }
