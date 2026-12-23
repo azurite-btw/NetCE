@@ -89,7 +89,8 @@ Then start NetCE and open an address. An address without `http://` or `https://`
 NetCE asks the helper for every page. The helper loads it in an invisible Chrome, waits for its scripts, and sends back only the visible text and links. The images follow, while you can already read and scroll. It prints how long each page took to load and to send. Good to know:
 
 - Chrome starts with an empty profile, which is deleted when the helper stops. It never sees your own logins.
-- Some sites refuse automated browsers, such as chatgpt.com and cemetech.net in December 2026. The helper then loads the page itself, without scripts. `--no-chrome` does this for every page.
+- cemetech.net and chatgpt.com both load through the helper. On chatgpt.com you can only read the page: there is currently no way to start a chat.
+- Some sites, including these two in December 2026, refuse automated browsers. The helper then loads the page itself, without scripts, so its text fields and buttons are missing. `--no-chrome` does this for every page.
 - Ads and trackers are not loaded, which halves the time of some news sites. `ADS` in `tools/chrome.py` lists them.
 - The computer checks certificates and can see the pages. They cross the USB cable unencrypted.
 - The helper answers only the calculator. NetCE uses it only on the bridge's network, where the gateway is `10.84.0.1`. If it isn't running, the calculator loads pages itself.
