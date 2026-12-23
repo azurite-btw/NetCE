@@ -11,7 +11,8 @@ typedef struct {
     int status;
     bool in_body;
     bool is_html, is_text;
-    bool is_encoded; /* Compressed, although the request did not allow it. */
+    bool is_packed;  /* In the format of unpack.h. */
+    bool is_encoded; /* In another one, although the request did not allow it. */
     char location[MAX_URL_LEN]; /* Also the page's address after a form, from tools/web_helper.py. */
 
     bool done;   /* The body is complete. */

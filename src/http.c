@@ -48,7 +48,8 @@ static void take_header(HttpResponse *http) {
         http->is_html = contains(value, "html");
         http->is_text = http->is_html || strncasecmp(value, "text/", 5) == 0 || contains(value, "json") || contains(value, "xml");
     } else if ((value = header_value(line, "Content-Encoding"))) {
-        http->is_encoded = value[0] && !contains(value, "identity");
+        http->is_packed = strcmp(value, "netce") == 0;
+        http->is_encoded = value[0] && !http->is_packed && !contains(value, "identity");
     } else if ((value = header_value(line, "Transfer-Encoding"))) {
         http->chunked = contains(value, "chunked");
     } else if ((value = header_value(line, "Content-Length"))) {

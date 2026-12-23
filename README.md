@@ -25,7 +25,7 @@ mkdir -p obj && gcc -Wall -Wextra -g -fsanitize=address,undefined -Duint24_t=uin
 `tests/test_web.c` checks addresses, HTTP, HTML, line wrapping, images and page loading, with lwIP-CE replaced by a stub that gives scripted answers:
 
 ```bash
-mkdir -p obj && gcc -Wall -Wextra -g -fsanitize=address,undefined -Duint24_t=uint32_t -Itests/stub -Isrc tests/test_web.c src/browser_state.c src/web.c src/page.c src/images.c src/html.c src/http.c src/url.c -o obj/test_web && obj/test_web
+mkdir -p obj && gcc -Wall -Wextra -g -fsanitize=address,undefined -Duint24_t=uint32_t -Itests/stub -Isrc tests/test_web.c src/browser_state.c src/web.c src/page.c src/images.c src/html.c src/http.c src/url.c src/unpack.c -o obj/test_web && obj/test_web
 ```
 
 ## Install
@@ -232,6 +232,7 @@ Autosave is off by default. When it is on, NetCE saves tabs, tab history and boo
 | `html.c` | Turning HTML into text and links |
 | `page.c` | The text of the current web page, line wrapping and its links |
 | `url.c` | Splitting addresses and resolving links |
+| `unpack.c` | Unpacking pages from the helper |
 | `themes.c` | Theme names and color palettes |
 | `font.c` | The custom 8-pixel font, including the icons, and text drawing |
 | `glyph.s` | Assembly routine that draws one character |
@@ -274,6 +275,8 @@ The other animations never delay a key press, because each one advances a step p
 Data goes from the socket through `http_take()`, which leaves only the body, and `html_take()`, which calls `page.c` for each character and tag. None of them needs more than the current piece of data, so the page's HTML is never stored. `page.c` wraps lines as text arrives. Each stored line is a style byte, the text and a zero. `LINK_START` and `LINK_END` mark links in the text. `COLUMN` and the byte after it tell where the next cell of a table starts. Link addresses are stored as written in the page, from the end of the same buffer, and `browser_link_url()` resolves them.
 
 Fields and buttons are entries in the same list as the links. Instead of an address they store their parts, such as number, label and value, as `page.h` describes. Typed text goes into the page's own buffer after each key, so leaving a field in any way keeps it, and 256 bytes stay free for it. `web_submit()` sends the changed values to the helper as `POST netce:act`. The page stays in memory until the answer arrives. An answer with another address gets a history entry. The history only has addresses, so Back, Reload and a restored session load the address and never send a form again. If the helper no longer has the page, it answers 410 and NetCE loads the address again.
+
+NetCE asks the helper for pages with `Accept-Encoding: netce`. The helper then sends the text in the same compressed format as the images, at about half the size. `unpack.c` keeps only the last 4 KB of it, and gives the rest straight to `html.c`. Answers to forms are not compressed, because the images of the old page still use the memory then.
 
 The page has only the sizes of its images. After the text, `load_images()` in `web.c` asks `images_want()` for the next image near the screen and gets it with `GET netce:images/<number>`. One connection serves all images of a page, and the helper closes it after 30 idle seconds. Loaded images are in the heap, up to `IMAGES_ROOM`. Each has 16 palette entries, so at most 13 are loaded. The least hidden images come first, and an image only takes the place of one that is hidden more. The large view comes from `GET netce:images/<number>/large`, for which the helper shows the image in the open page again. `images.c` unpacks it straight to the screen, so it needs no memory except for the 416 bytes of colors that it replaces.
 

@@ -10,6 +10,7 @@ enum {
 };
 
 static const char *base;
+static size_t site_len; /* Of its part before the path. */
 static uint8_t state;
 static bool plain, in_title, closing;
 static char quote;            /* Of the attribute value. 0 if it has none. */
@@ -29,6 +30,9 @@ static uint8_t code_left, first_byte;
 
 void html_begin(const char *page_url, bool is_plain) {
     base = page_url;
+    const char *host = strstr(base, "://");
+    host = host ? host + 3 : base;
+    site_len = (size_t)(host - base) + strcspn(host, "/?#");
     plain = is_plain;
     state = TEXT;
     in_title = in_field = false;
@@ -156,7 +160,10 @@ static void open_link(void) {
     }
     const char *start = href;
     while (*start && (uint8_t)*start <= ' ') start++; /* It must not look like a field. */
-    if (url_resolve(address, base, start)) page_link(start);
+    /* Most links are paths. They are only checked here, which takes longer than the rest of the link. Up to
+     * this length, a path fits even if every character is encoded. */
+    bool is_short_path = start[0] == '/' && start[1] != '/' && site_len + 3 * strlen(start) < MAX_URL_LEN;
+    if (is_short_path || url_resolve(address, base, start)) page_link(start);
 }
 
 static void end_field(void) {

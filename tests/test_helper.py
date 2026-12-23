@@ -25,6 +25,29 @@ assert helper.same_page("https://A.com", "https://a.com/") and helper.same_page(
 assert not helper.same_page("http://a.com/", "https://a.com/") and not helper.same_page("https://a.com/?a", "https://a.com/?b")
 
 
+def decode(data, sizes, count=16, reach=65535):
+    """Does what images.c does. Returns the colors and pixels of each image."""
+    result, at = [], 0
+    for size in sizes:
+        colors, pixels = data[at:at + count * 2], bytearray()
+        at += count * 2
+        while len(pixels) < size:
+            n = data[at]
+            if n < 128:
+                pixels += data[at + 1:at + n + 2]
+                at += n + 2
+            else:
+                distance = int.from_bytes(data[at + 1:at + 3], "little")
+                assert 0 < distance <= min(len(pixels), reach)
+                for _ in range(n - 125):
+                    pixels.append(pixels[-distance])
+                at += 3
+        assert len(pixels) == size
+        result.append((colors, bytes(pixels)))
+    assert at == len(data)
+    return result
+
+
 def ask(server, url, room="0"):
     connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=30)
     connection.request("GET", url, headers={"X-NetCE-Room": room})
@@ -97,6 +120,21 @@ assert helper.parse_input(b"3=a+%26%C3%A9%0Ab&4=&go=12") == ([(3, "a &\u00e9\nb"
 assert post(server, "3=new+text&go=5", room="99") == (200, "https://a.com/xxxxx", b"[(3, 'new text')]")
 assert ask(server, helper.IMAGES + "0")[2] == (b"99" if images.Image else b"0")
 assert ask(server, helper.IMAGES + "3/large")[0::2] == (200, b"large 3")
+long_page = "".join(f"<p>Line {n * n % 97} of a page</p>" for n in range(900))
+FakeChrome.load, real_load = lambda self, url, room: (url, 200, "text/html", long_page, None), FakeChrome.load
+for encoding in ("netce", "identity"):
+    connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=30)
+    connection.request("GET", "https://a.com/long", headers={"Accept-Encoding": encoding})
+    answer = connection.getresponse()
+    body = answer.read()
+    assert answer.getheader("Content-Encoding") == (encoding if encoding == "netce" else None)
+    if encoding == "netce":
+        assert len(body) < len(long_page) / 2
+        body = decode(body, [len(long_page)], 0, helper.REACH)[0][1]
+    assert body.decode() == long_page
+    connection.close()
+FakeChrome.load = real_load
+assert post(server, "3=new+text&go=5", room="99")[0] == 200  # The images below belong to this page.
 for number in ("1", "", "x", "-1", "0/", "9999", "7/large", "x/large", "/large"):
     assert ask(server, helper.IMAGES + number)[0::2] == (404, b""), number
 with socket.create_connection(("127.0.0.1", server.server_port), timeout=5) as connection:  # Two on one connection.
@@ -223,30 +261,6 @@ with tempfile.TemporaryDirectory() as folder:
 second = subprocess.run([sys.executable, helper.__file__, "--no-chrome", "--no-bridge", "--host-ip", "127.0.0.1", "--port",
                          str(server.server_port)], capture_output=True, text=True, timeout=10)
 assert second.returncode == 1 and "already running" in second.stderr, second
-
-
-
-def decode(data, sizes, count=16):
-    """Does what images.c does. Returns the colors and pixels of each image."""
-    result, at = [], 0
-    for size in sizes:
-        colors, pixels = data[at:at + count * 2], bytearray()
-        at += count * 2
-        while len(pixels) < size:
-            n = data[at]
-            if n < 128:
-                pixels += data[at + 1:at + n + 2]
-                at += n + 2
-            else:
-                distance = int.from_bytes(data[at + 1:at + 3], "little")
-                assert 0 < distance <= len(pixels)
-                for _ in range(n - 125):
-                    pixels.append(pixels[-distance])
-                at += 3
-        assert len(pixels) == size
-        result.append((colors, bytes(pixels)))
-    assert at == len(data)
-    return result
 
 
 for data in (b"a", b"ab" * 500, bytes(range(256)) * 2 + b"xyz", b"\0" * 131, bytes(i * i % 251 for i in range(3000))):

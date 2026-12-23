@@ -26,7 +26,8 @@ def color(r, g, b):
     return (green & 1) << 15 | (r * 31 + 127) // 255 << 10 | green >> 1 << 5 | (b * 31 + 127) // 255
 
 
-def compress(data):
+def compress(data, reach=65535):
+    """reach is how far back the repeated bytes may be."""
     out, literals = bytearray(), bytearray()
     seen = {}
 
@@ -41,6 +42,8 @@ def compress(data):
     while i < len(data):
         best, distance = 0, 0
         for start in reversed(seen.get(data[i:i + 3], [])[-TRIES:]):
+            if i - start > reach:
+                break
             n = MIN_MATCH
             while n < MAX_MATCH and i + n < len(data) and data[start + n] == data[i + n]:
                 n += 1

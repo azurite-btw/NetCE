@@ -14,6 +14,7 @@
 #include "http.h"
 #include "images.h"
 #include "page.h"
+#include "unpack.h"
 #include "url.h"
 #include "web.h"
 
@@ -653,6 +654,67 @@ static const char *image_answer(int image) {
     return sites[1 + image].answer = answers[image];
 }
 
+static char unpacked[70000];
+static size_t unpacked_len;
+static void put_unpacked(const char *data, size_t len) {
+    memcpy(unpacked + unpacked_len, data, len);
+    unpacked_len += len;
+}
+
+static void test_unpack(void) {
+    static char want[70000];
+    static uint8_t packed[70000];
+    srand(5);
+    for (int round = 0; round < 60; round++) {
+        size_t n = 0, size = 0, target = (size_t)(1 + rand() % 60000);
+        while (n < target) {
+            size_t len = (size_t)(rand() % 128 + 1), reach = n < UNPACK_REACH ? n : UNPACK_REACH;
+            if (reach && rand() % 3) {
+                size_t back = rand() % 4 ? (size_t)rand() % reach + 1 : rand() % 2 ? reach : 1;
+                packed[size++] = (uint8_t)(len + 2 + 125);
+                packed[size++] = (uint8_t)back;
+                packed[size++] = (uint8_t)(back >> 8);
+                for (len += 2; len; len--, n++) want[n] = want[n - back];
+            } else {
+                packed[size++] = (uint8_t)(len - 1);
+                for (; len; len--) want[n++] = (char)(packed[size++] = (uint8_t)rand());
+            }
+        }
+        unpacked_len = 0;
+        assert(unpack_begin());
+        for (size_t at = 0, part; at < size; at += part) {
+            part = (size_t)(rand() % (round % 2 ? 4 : 512) + 1);
+            if (part > size - at) part = size - at;
+            assert(unpack_take(packed + at, part, put_unpacked));
+        }
+        assert(unpacked_len == n && memcmp(unpacked, want, n) == 0);
+    }
+    assert(unpack_begin() && !unpack_take((const uint8_t *)"\0a\x80\2\0", 5, put_unpacked)); /* Before the start. */
+    assert(unpack_begin() && !unpack_take((const uint8_t *)"\0a\x80\0\0", 5, put_unpacked));
+    unpack_end();
+    assert(!unpack_take((const uint8_t *)"\0a", 2, put_unpacked));
+
+    /* A page from the helper. */
+    static const char answer[] = "HTTP/1.0 200 OK\r\nContent-Type: text/html\r\nContent-Encoding: netce\r\nContent-Length: 16\r\n\r\n"
+                                 "\x06" "Hello, \x84\7\0" "\3bye!";
+    memset(sites, 0, sizeof(sites));
+    sites[0].start = "- 10.84.0.1 GET http://a.com/packed ";
+    sites[0].answer = answer, sites[0].len = sizeof(answer) - 1;
+    helper_runs = on_bridge = true;
+    browser_navigate(&state, "a.com/packed");
+    run(200);
+    assert(!web_error() && strcmp(page_line(0) + 1, "Hello, Hello, bye!") == 0);
+    assert(strstr(last_request, "Accept-Encoding: netce\r\n"));
+    static char damaged[sizeof(answer)];
+    memcpy(damaged, answer, sizeof(answer));
+    damaged[sizeof(answer) - 1 - 7] = 9;
+    sites[0].answer = damaged;
+    web_reload(&state);
+    run(200);
+    assert(web_error() && strcmp(web_error(), "The page arrived damaged") == 0);
+    helper_runs = false;
+}
+
 static void test_images(void) {
     static const uint8_t *data = (const uint8_t *)image_data;
     const size_t size = sizeof(image_data) - 1;
@@ -936,6 +998,7 @@ int main(void) {
     test_helper();
     test_errors();
     test_culling();
+    test_unpack();
     test_images();
     test_forms();
     test_not_installed();

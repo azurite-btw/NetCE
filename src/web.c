@@ -4,6 +4,7 @@
 #include "http.h"
 #include "images.h"
 #include "page.h"
+#include "unpack.h"
 #include "url.h"
 #include <libload.h>
 #include <lwip.h>
@@ -64,6 +65,7 @@ const char *web_error(void) {
 static void disconnect(void) {
     if (connection) lwip_socket_destroy(connection);
     connection = NULL;
+    unpack_end();
     if (getting_images) images_stop(false);
     getting_images = false;
     image = -1;
@@ -406,9 +408,12 @@ static bool send_request(void) {
     const char *host = strstr(address, "://") + 3;
     strncat(request, host, (size_t)(url.path - host)); /* With the port, if there is one. */
     strcat(request, "\r\nUser-Agent: NetCE (TI-84 Plus CE)\r\nAccept: text/html, text/plain\r\n"
-                    "Accept-Encoding: identity\r\nConnection: close\r\n");
+                    "Connection: close\r\nAccept-Encoding: ");
     if (through_helper) {
-        strcat(request, "X-NetCE-Room: " IMAGES_ROOM_TEXT "\r\n");
+        strcat(request, unpack_begin() ? "netce" : "identity");
+        strcat(request, "\r\nX-NetCE-Room: " IMAGES_ROOM_TEXT "\r\n");
+    } else {
+        strcat(request, "identity\r\n");
     }
     strcat(request, "\r\n");
     return lwip_socket_write(connection, (const uint8_t *)request, strlen(request)) == LWIP_OK;
@@ -516,7 +521,12 @@ static void receive(BrowserState *state, bool ended) {
             return;
         }
         if (!had_headers && http.in_body && !begin_body(state)) return;
-        html_take((char *)buffer, len);
+        if (!http.is_packed) {
+            html_take((char *)buffer, len);
+        } else if (!unpack_take(buffer, len, html_take)) {
+            fail(state, "The page arrived damaged");
+            return;
+        }
         if (http.done || page_full()) {
             finish(state, status_message());
         } else if (!drawn_early && page_lines() > VIEWPORT_H / PAGE_LINE_H) {

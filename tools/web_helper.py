@@ -33,6 +33,9 @@ LOAD_TIME = 8
 MAX_URL = 127  # In NetCE.
 IMAGES = "netce:images/"  # NetCE asks for these after a page, with the number of an image.
 LARGE = "/large"  # Follows the number for the whole screen.
+PACKED = "netce"  # The encoding of images.compress(), for pages. NetCE asks for it and keeps this many bytes:
+REACH = 4096  # UNPACK_REACH in unpack.h.
+MAX_PACKED = 200_000  # More would take long, and NetCE cuts off such a page anyway.
 ACT = "netce:act"  # NetCE sends input for the last page here.
 MAX_INPUT = 4096
 SYS = Path("/sys")
@@ -255,7 +258,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         start = time.monotonic()
-        self.answer(start, *self.server.pages.get(self.path, self.headers.get("User-Agent", "NetCE"), self.room()))
+        loader, status, headers, body = self.server.pages.get(
+            self.path, self.headers.get("User-Agent", "NetCE"), self.room())
+        if (self.headers.get("Accept-Encoding") == PACKED and "Content-Encoding" not in headers
+                and 0 < len(body) <= MAX_PACKED and not self.path.startswith(IMAGES)):
+            headers, body = {**headers, "Content-Encoding": PACKED}, images.compress(body, REACH)
+        self.answer(start, loader, status, headers, body)
 
     def do_POST(self):
         start = time.monotonic()
@@ -438,6 +446,8 @@ def main():
     if not args.no_bridge and not BRIDGE.exists():
         sys.exit(f"{BRIDGE} is missing. Unpack lwip.zip first, or use --no-bridge.")
     signal.signal(signal.SIGTERM, terminate)
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, terminate)  # The terminal was closed. Chrome would leave its files behind.
     bridge, interrupted = None, False
     try:  # Before starting Chrome, because this fails if another helper is running.
         server = Server((args.host_ip, args.port), args.client_ip, None)
