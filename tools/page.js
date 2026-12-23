@@ -7,13 +7,17 @@
   const room = ROOM, MIN_ROOM = 2048, MAX_PIXELS = Math.min(16000, room * 2), COLUMNS = 3, ROWS = Math.max(1, Math.floor(innerHeight / (MAX_H + 4)));
   const MAX_LABEL = 60, MAX_VALUE = 200, MAX_OPTIONS = 60, MAX_FIELDS = 40, MAX_BUTTONS = 40, MAX_SAME = 3;
   const MAX_ALT = 40; // Longer texts only describe what the image shows.
+  const MIN_FRAME_W = 200, MIN_FRAME_H = 100; // Smaller ones are rarely content.
+  // Hosts of ads that come in frames. shortcut: only the common ones, use the list in chrome.py if more get through.
+  const AD_HOST = /^ads?\d*\.|\.ads?\d*\.|adserver|adsystem|adnxs|doubleclick|googlesyndication|criteo|taboola|outbrain|pubmatic|rubiconproject|openx/;
   const images = [], controls = new Map(), same = new Map(), groups = [];
-  let number = FIRST, fields = 0, buttons = 0, muted = false, host, sheet, sheetReady = false;
-  const MAX_USED = 10240 + 300; // The memory for a page in page.c, and a little more.
+  let number = FIRST, fields = 0, buttons = 0, muted = false, asText = false, host, sheet, sheetReady = false;
+  const MAX_USED = 10540; // A little more than the memory for a page, TEXT_SIZE in page.c.
   let used = 0; // At least this much of it.
   const done = new Set(), menus = []; // What is shown already, and what waits until the article has ended.
   const hidden = []; // By scroll(), with their own styles.
   const marks = []; // Which element the text was from, and how much came before it.
+  const named = new Set(); // Links that already have the text of an image.
   let menusWait = true, inCell = false;
   const LINE_W = 304, COLUMN_GAP = 10, MAX_COLUMN = 120, LAST_COLUMN = 90; // In NetCE's pixels.
   // The widths of the characters from the space on, as in font.c.
@@ -39,8 +43,8 @@
   const fullLinks = location.href.length > 127, movedLinks = document.querySelector("base[href]");
 
   // Returns the shortest address that means the same to NetCE, or "" if NetCE can't open it.
-  function shortLink(node) {
-    let full = node.href.split("#")[0], own = node.getAttribute("href").trim().split("#")[0];
+  function shortLink(node, name = "href") {
+    let full = node[name].split("#")[0], own = (node.getAttribute(name) || "").trim().split("#")[0];
     // The results of Bing go through an address that is too long for NetCE, with the real one inside.
     const inside = /^https:\/\/www\.bing\.com\/ck\/a\?.*&u=a1([\w-]+)/.exec(full);
     if (inside) {
@@ -106,7 +110,10 @@
     if (node.tagName === "INPUT") return /^(submit|button|reset|image)$/.test(node.type);
     const role = /^(button|tab|menuitem|option)$/.test(node.getAttribute("role")), href = node.getAttribute("href");
     if (node.tagName === "A" && href !== null) return /^(#?$|javascript:)/i.test(href) || role && href[0] === "#";
-    return (role || /^(BUTTON|SUMMARY)$/.test(node.tagName) || node.hasAttribute("onclick"))
+    // Many pages listen for clicks on a box around their whole text.
+    const isItem = node.hasAttribute("onclick") && node !== document.body
+      && !node.querySelector("p, h1, h2, h3, h4, h5, h6, ul, ol, li, dl, table, tr, pre, blockquote");
+    return (role || /^(BUTTON|SUMMARY)$/.test(node.tagName) || isItem)
       && !node.parentElement?.closest("a[href]") && !node.querySelector("a[href], button, input, select, textarea");
   }
 
@@ -161,7 +168,7 @@
     return `<netcefield n=${number++} type=${type} value="${escape(value)}" label="${escape(cut(label, MAX_LABEL))}"${more}>`;
   }
 
-  // Returns "" for what would only be clutter.
+  // Returns "" for what would only be clutter, and null for what must be shown as text, because there are too many buttons.
   function addButton(node) {
     if (!isUsable(node)) return "";
     const inForm = node.form || node.closest("form, dialog, [role=dialog]");
@@ -169,8 +176,11 @@
     if (!/[\p{L}\p{N}]/u.test(label)) label = nameOf(node) || clean(node.title) || (node.form && node.type === "submit" ? "Submit" : "");
     const count = (same.get(label) || 0) + 1;
     // Chat boxes enable their button only when there is text.
-    if (!label || isDisabled(node) && !inForm || count > MAX_SAME || buttons >= MAX_BUTTONS * (inForm ? 2 : 1)) return "";
+    if (!label || isDisabled(node) && !inForm || count > MAX_SAME) return "";
+    const isFull = buttons >= MAX_BUTTONS * (inForm ? 2 : 1);
+    if (isFull && /^(BUTTON|INPUT|SUMMARY)$/.test(node.tagName)) return "";
     same.set(label, count);
+    if (isFull) return null;
     buttons++;
     controls.set(number, node);
     const tag = text => `<netcebutton n=${number++}>${escape(text)}</netcebutton>`;
@@ -498,6 +508,16 @@
     return inner + joinRow(row, node);
   }
 
+  // NetCE shows no frames, only links to them. Those of a frameset are the whole page.
+  function addFrame(node) {
+    const href = shortLink(node, "src"), box = node.getBoundingClientRect();
+    if (!href || node.tagName === "IFRAME" && (box.width < MIN_FRAME_W || box.height < MIN_FRAME_H || !isUsable(node)
+      || AD_HOST.test(new URL(node.src).hostname))) return "";
+    const text = cut(plain(clean(node.title) || clean(node.name) || href), MAX_LABEL);
+    used += href.length + text.length;
+    return `<div><a href="${escape(href)}">${escape(text)}</a></div>`;
+  }
+
   function walk(node, parentStyle, inPre) {
     if (used > MAX_USED || done.has(node)) return ""; // NetCE's memory is full before this.
     if (node.nodeType === Node.TEXT_NODE) {
@@ -517,6 +537,7 @@
       return isBlock ? `<div>${escape(text)}</div>` : ` ${escape(text)} `;
     }
     const tag = node.tagName, style = getComputedStyle(node), field = isField(node);
+    if (/^I?FRAME$/.test(tag)) return addFrame(node);
     if (!field && (SKIP.has(tag) || style.display === "none" || isTiny(node, style))) return "";
     if (menusWait && node.matches("nav, [role=navigation]")) {
       menus.push(node);
@@ -527,19 +548,20 @@
       if (muted) return "";
       const place = style.visibility === "visible" ? addImage(node, style) : "";
       // Shown only as the text of a link without other text.
-      const text = node.alt.trim(), link = node.closest("a[href]"), alt = link && !link.textContent.trim() && (place && (!text || text.length > MAX_ALT) ? "Image" : text);
-      return place + (alt ? `<img alt="${escape(alt)}">` : "");
+      const text = clean(node.alt), link = node.closest("a[href]"), alt = link && !link.textContent.trim() && (place && (!text || text.length > MAX_ALT) ? "Image" : text);
+      if (!alt || named.has(link) || !shortLink(link)) return place;
+      named.add(link);
+      return place + escape(plain(alt).slice(0, 47)); // As text, because NetCE does not decode the attribute.
     }
 
-    let inner = "";
-    if (field) inner = addField(node);
-    else if (isButton(node)) inner = addButton(node);
-    else if (tag === "TABLE" && !isLayout(node)) inner = addTable(node);
-    else {
-      const before = muted;
+    const button = !field && !asText && isButton(node);
+    let inner = field ? addField(node) : button ? addButton(node) : null;
+    if (inner === null) {
+      const before = [muted, asText];
       muted ||= isShortLabel(node);
-      inner = inside(node, style, inPre || tag === "PRE");
-      muted = before;
+      asText ||= button; // What is inside belongs to the same item.
+      inner = tag === "TABLE" && !isLayout(node) ? addTable(node) : inside(node, style, inPre || tag === "PRE");
+      [muted, asText] = before;
     }
 
     if (!inner.trim() && tag !== "TD" && tag !== "TH") return inner;
