@@ -404,6 +404,8 @@ Update `menu_count()` and `activate_menu_item()` in `input.c`, and the labels an
 
 - **History opened from Home is nearly empty.** It opens in a new tab, so it lists only itself.
 
+Planned features are in [TODO.md](TODO.md).
+
 ## License
 
 Copyright (C) 2026 azurite-btw. NetCE is free software under version 3 of the [GNU General Public License](LICENSE). It comes without any warranty.

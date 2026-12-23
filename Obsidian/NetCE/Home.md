@@ -18,3 +18,7 @@ Index into the project docs. `README.md` here is a symlink to the one in the pro
 ## Bugs
 
 - [[README#Known issues]]
+
+## Ideas
+
+- [[TODO]]
