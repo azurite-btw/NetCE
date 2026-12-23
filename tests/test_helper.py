@@ -257,6 +257,14 @@ with tempfile.TemporaryDirectory() as folder:
     failing.stop(False)
     helper.SYS, helper.find_calculator, helper.address_of = real
 
+# As root, neither Chrome nor the bridge would start.
+root = subprocess.run([sys.executable, "-c", "import os, sys; os.geteuid = lambda: 0; sys.path.insert(0, sys.argv.pop(1)); "
+                       "import web_helper; web_helper.main()", str(Path(helper.__file__).parent)],
+                      capture_output=True, text=True, timeout=10)
+assert root.returncode == 1 and "without sudo" in root.stderr, root
+script = helper.SETUP.format(interface=helper.INTERFACE, uid=1000, host_ip="10.84.0.1")
+assert 'ATTR{idVendor}=="16c0"' in script and "user 1000\n" in script and subprocess.run(["sh", "-n", "-c", script]).returncode == 0
+
 # A second helper would only get in the way.
 second = subprocess.run([sys.executable, helper.__file__, "--no-chrome", "--no-bridge", "--host-ip", "127.0.0.1", "--port",
                          str(server.server_port)], capture_output=True, text=True, timeout=10)

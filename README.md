@@ -60,13 +60,27 @@ NetCE uses lwIP-CE, a network stack that runs on the calculator, including TLS. 
 2. Run `prgmINSTALL`. It installs lwIP-CE as an app. Afterwards the installer and its `LWIP` AppVars can be deleted, but keep `lwip.8xv` and `lwIPCERT.8xv`.
 3. Connect the calculator to a network. lwIP-CE supports a Linux or macOS computer over the normal USB cable, an ESP32 Wi-Fi bridge, or a USB Ethernet adapter. Its [documentation](https://cagscalclabs.github.io/lwip-ce/getting-started.html) covers all three.
 
-For a Linux computer, install `pyusb` and, to run the scripts of pages, Google Chrome or Chromium. Images also need `python-pillow`. Plug in the calculator and run this as a normal user:
+For a Linux computer, install `pyusb` and, to run the scripts of pages, Google Chrome or Chromium. Images also need `python-pillow`. Plug in the calculator and run this once, as a normal user. It asks for your password:
+
+```bash
+python3 tools/web_helper.py --setup
+```
+
+It installs a rule that lets you use NetCE's USB connection, and a service that adds the network interface `lwipce0` at every start of the computer. From then on, run only this, without `sudo`:
 
 ```bash
 python3 tools/web_helper.py
 ```
 
-It runs lwIP-CE's bridge and a helper that loads web pages. The bridge asks for your password to set up the network. It stops whenever NetCE closes. The program shows whether it sees the calculator, starts the bridge again when NetCE is back, and may ask again. Run it only once: a second one stops by itself. After its terminal was closed without Ctrl+C, the bridge's network settings stay until the computer restarts, and the next start uses them again. Ctrl+C stops everything and undoes the changes. `--no-bridge` runs only the helper.
+It runs lwIP-CE's bridge and a helper that loads web pages. The bridge stops whenever NetCE closes. The program shows whether it sees the calculator, and starts the bridge again when NetCE is back. Run it only once: a second one stops by itself. Ctrl+C stops everything. `--no-bridge` runs only the helper.
+
+Without `--setup`, the bridge creates the network each time NetCE connects and asks for your password. NetCE waits only 10 seconds for that, so the first page often fails.
+
+After `--setup`, the calculator reaches only the helper, not the internet. To use lwIP-CE's bridge without the helper, first run `sudo systemctl stop netce-network`. To undo the setup:
+
+```bash
+sudo systemctl disable --now netce-network; sudo rm /etc/systemd/system/netce-network.service /etc/udev/rules.d/70-netce.rules
+```
 
 Then start NetCE and open an address. An address without `http://` or `https://` uses `http://`, and most sites redirect that to `https://`.
 

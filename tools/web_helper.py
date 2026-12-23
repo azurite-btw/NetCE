@@ -41,6 +41,37 @@ MAX_INPUT = 4096
 SYS = Path("/sys")
 CALCULATOR = "0451:e008"  # While NetCE does not use the network.
 NETCE = "16c0:05e1"  # lwIP-CE on the calculator.
+INTERFACE = "lwipce0"  # The name the bridge would use too.
+# Without this, root has to allow every new connection of NetCE and create the network again. That takes a password each
+# time, and NetCE gives up after 10 seconds.
+SETUP = """set -e
+cat > /etc/udev/rules.d/70-netce.rules <<'END'
+SUBSYSTEM=="usb", ATTR{{idVendor}}=="16c0", ATTR{{idProduct}}=="05e1", TAG+="uaccess"
+END
+cat > /etc/systemd/system/netce-network.service <<'END'
+[Unit]
+Description=Network between this computer and NetCE
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=-ip link delete {interface}
+ExecStart=ip tuntap add dev {interface} mode tap user {uid}
+ExecStart=ip link set dev {interface} address 02:ce:ce:00:00:01
+ExecStart=-sysctl -w net.ipv6.conf.{interface}.disable_ipv6=1
+ExecStart=ip addr add {host_ip}/24 dev {interface}
+ExecStart=ip link set dev {interface} up
+ExecStop=ip link delete {interface}
+
+[Install]
+WantedBy=multi-user.target
+END
+systemctl daemon-reload
+systemctl enable netce-network.service
+systemctl restart netce-network.service
+udevadm control --reload
+udevadm trigger --subsystem-match=usb --attr-match=idVendor=16c0
+"""
 REFUSED = (403, 429, 503)  # Typical answers to automated browsers.
 
 # NetCE ignores these, so they would only take time on the USB cable.
@@ -413,7 +444,8 @@ class Bridge:
             elif now and not asked and os.geteuid() and shutil.which("sudo") and not (interface and os.access(now, os.W_OK)) and (
                     subprocess.run(["sudo", "-n", "-v"], stderr=subprocess.DEVNULL).returncode):
                 # Before the bridge starts, because the calculator may connect again while it waits for the password.
-                self.say("NetCE is connected. Setting up the network needs your password.")
+                self.say("NetCE is connected. Setting up the network needs your password.\n"
+                         "To never be asked again, stop this with Ctrl+C and run it once with --setup.")
                 asked = self.execute(["sudo", "-v"])
                 failures += not asked
             else:
@@ -431,6 +463,21 @@ class Bridge:
         self.thread.join()
 
 
+def set_up(host_ip):
+    """Installs a USB rule and a network interface that stay after a restart. Returns the exit status or a message."""
+    if sys.platform != "linux" or not shutil.which("systemctl") or not shutil.which("sudo"):
+        return "--setup needs Linux with systemd and sudo."
+    if find_interface(host_ip)[1]:
+        return "A bridge is running. Stop it first."
+    print("This lets you use NetCE's USB connection, and adds the network interface " + INTERFACE + ".\n"
+          "It needs your password once.", flush=True)
+    script = SETUP.format(interface=INTERFACE, uid=os.getuid(), host_ip=host_ip)
+    if subprocess.run(["sudo", "sh", "-c", script]).returncode:
+        return "The setup failed."
+    print("Done. Now run this without --setup.")
+    return 0
+
+
 def terminate(*_):
     raise SystemExit("Stopping")
 
@@ -442,7 +489,12 @@ def main():
     parser.add_argument("--port", type=int, default=8084)
     parser.add_argument("--no-chrome", action="store_true", help="load pages without running their scripts")
     parser.add_argument("--no-bridge", action="store_true", help="only load pages; run the bridge yourself")
+    parser.add_argument("--setup", action="store_true", help="Linux: stop the password questions, once and for all")
     args = parser.parse_args()
+    if not args.no_bridge and hasattr(os, "geteuid") and os.geteuid() == 0:
+        sys.exit("Run this without sudo. Chrome and the bridge refuse to run as root. --setup stops the password questions.")
+    if args.setup:
+        sys.exit(set_up(args.host_ip))
     if not args.no_bridge and not BRIDGE.exists():
         sys.exit(f"{BRIDGE} is missing. Unpack lwip.zip first, or use --no-bridge.")
     signal.signal(signal.SIGTERM, terminate)
