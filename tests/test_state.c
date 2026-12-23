@@ -236,7 +236,8 @@ static void test_old_save(void) {
     static const uint8_t header[9] = { 'N', 'C', 'E', '6', 7, 0, 0, 2, 1 };
     uint8_t handle = ti_Open(SAVE_APPVAR_NAME, "w");
     ti_Write(header, sizeof(header), 1, handle);
-    ti_Write(s.tabs, sizeof(s.tabs), 1, handle);
+    static const BrowserTab unused;
+    for (int i = 0; i < MAX_TABS; i++) ti_Write(s.tabs[i] ? s.tabs[i] : &unused, sizeof(BrowserTab), 1, handle);
     ti_Write(&s.bookmark_count, 1, 1, handle);
     ti_Write(s.bookmarks, sizeof(s.bookmarks), 1, handle);
     assert(vars[0].len == 10940);

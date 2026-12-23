@@ -719,7 +719,7 @@ static void draw_tabs(const BrowserState *state) {
     }
     int first = state->tab_scroll_row * 2;
     for (int i = first; i < first + 4 && i < state->tab_count; i++)
-        draw_tab_card(&state->tabs[i], i + 1, 8 + (i & 1) * 156, VIEWPORT_Y + 8 + (i - first) / 2 * 94,
+        draw_tab_card(state->tabs[i], i + 1, 8 + (i & 1) * 156, VIEWPORT_Y + 8 + (i - first) / 2 * 94,
                       i == state->tab_selected);
     draw_scrollbar(8, 2, (state->tab_count + 1) / 2, state->tab_scroll_row);
 }

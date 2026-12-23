@@ -71,7 +71,7 @@ typedef struct {
     int16_t max_scroll_y; /* Set when drawn. */
     uint8_t scroll_timer; /* Not 0 just after scrolling: the scroll bar is lit and the header shows the position. */
 
-    BrowserTab tabs[MAX_TABS];
+    BrowserTab *tabs[MAX_TABS]; /* On the heap. In the program, 10 tabs would need 9 KB of RAM at launch. */
     BrowserTab home_tab;
     bool home_active; /* Home is a separate view, not one of the tabs. */
     uint8_t tab_count;

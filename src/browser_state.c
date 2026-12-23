@@ -5,6 +5,7 @@
 #include "url.h"
 #include "web.h"
 #include <fileioc.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define NEW_TAB_URL "home://start"
@@ -85,7 +86,7 @@ static void autosave(BrowserState *state) {
 
 /* Call after changing which tab is shown or its URL. */
 static void show_page(BrowserState *state) {
-    BrowserTab *tab = state->tab = state->home_active ? &state->home_tab : &state->tabs[state->active_tab];
+    BrowserTab *tab = state->tab = state->home_active ? &state->home_tab : state->tabs[state->active_tab];
     state->page_type = browser_page_type(tab->url);
     /* Without lwIP-CE, web addresses keep their built-in pages. */
     if (web_available() && (state->page_type == PAGE_UNKNOWN || state->page_type == PAGE_TIPLANET ||
@@ -120,10 +121,14 @@ bool browser_new_tab(BrowserState *state, const char *url) {
         browser_set_status(state, "Max 10 tabs open");
         return false;
     }
+    BrowserTab *tab = calloc(1, sizeof(BrowserTab));
+    if (!tab) {
+        browser_set_status(state, "No memory for a new tab");
+        return false;
+    }
     state->active_tab = state->tab_selected = state->tab_count++;
     state->home_active = false;
-    BrowserTab *tab = state->tab = &state->tabs[state->active_tab];
-    memset(tab, 0, sizeof(*tab));
+    state->tab = state->tabs[state->active_tab] = tab;
     strcpy(tab->history[0], url);
     tab->history_count = 1;
     open_url(state, url);
@@ -139,11 +144,19 @@ void browser_switch_tab(BrowserState *state, int index) {
     autosave(state);
 }
 
+static void free_tabs(BrowserState *state, int first) {
+    for (int i = first; i < MAX_TABS; i++) {
+        free(state->tabs[i]);
+        state->tabs[i] = NULL;
+    }
+}
+
 void browser_close_tab(BrowserState *state, int index) {
     if (index >= state->tab_count) return;
     int last = --state->tab_count;
-    memmove(&state->tabs[index], &state->tabs[index + 1], (size_t)(last - index) * sizeof(BrowserTab));
-    memset(&state->tabs[last], 0, sizeof(BrowserTab));
+    free(state->tabs[index]);
+    memmove(&state->tabs[index], &state->tabs[index + 1], (size_t)(last - index) * sizeof(state->tabs[0]));
+    state->tabs[last] = NULL;
 
     if (state->active_tab > 0 && (index < state->active_tab || state->active_tab == last)) state->active_tab--;
     if (state->tab_selected > 0 && state->tab_selected == last) state->tab_selected--;
@@ -154,7 +167,7 @@ void browser_close_tab(BrowserState *state, int index) {
 }
 
 void browser_clear_tabs(BrowserState *state) {
-    memset(state->tabs, 0, sizeof(state->tabs));
+    free_tabs(state, 0);
     state->tab_count = state->active_tab = state->tab_selected = state->tab_scroll_row = 0;
     show_home(state);
     browser_set_status(state, "All tabs cleared");
@@ -307,9 +320,10 @@ bool browser_save(const BrowserState *state) {
     /* Write a full copy first, so a failed write leaves the previous save intact. */
     uint8_t handle = ti_Open(TEMP_APPVAR_NAME, "w");
     if (!handle) return false;
-    bool ok = ti_Write(&header, sizeof(header), 1, handle) == 1 &&
-              ti_Write(state->tabs, sizeof(BrowserTab), state->tab_count, handle) == state->tab_count &&
-              ti_Write(&state->bookmark_count, 1, 1, handle) == 1 &&
+    bool ok = ti_Write(&header, sizeof(header), 1, handle) == 1;
+    for (int i = 0; ok && i < state->tab_count; i++)
+        ok = ti_Write(state->tabs[i], sizeof(BrowserTab), 1, handle) == 1;
+    ok = ok && ti_Write(&state->bookmark_count, 1, 1, handle) == 1 &&
               ti_Write(state->bookmarks, sizeof(BookmarkItem), state->bookmark_count, handle) == state->bookmark_count;
     ti_Close(handle);
     if (!ok) {
@@ -348,19 +362,23 @@ static bool load_save(BrowserState *state) {
               header.tab_count <= MAX_TABS && (header.tab_count == 0 || header.active_tab < header.tab_count);
     if (ok) {
         bool full = header.version == SAVE_VERSION_FULL;
-        size_t tabs = full ? MAX_TABS : header.tab_count;
-        ok = ti_Read(state->tabs, sizeof(BrowserTab), tabs, handle) == tabs &&
-             ti_Read(&state->bookmark_count, 1, 1, handle) == 1 && state->bookmark_count <= MAX_BOOKMARKS;
+        const int tabs = full ? MAX_TABS : header.tab_count;
+        for (int i = 0; ok && i < tabs; i++) {
+            state->tabs[i] = malloc(sizeof(BrowserTab));
+            ok = state->tabs[i] && ti_Read(state->tabs[i], sizeof(BrowserTab), 1, handle) == 1;
+        }
+        ok = ok && ti_Read(&state->bookmark_count, 1, 1, handle) == 1 && state->bookmark_count <= MAX_BOOKMARKS;
         size_t bookmarks = full ? MAX_BOOKMARKS : state->bookmark_count;
         ok = ok && ti_Read(state->bookmarks, sizeof(BookmarkItem), bookmarks, handle) == bookmarks;
     }
     ti_Close(handle);
+    free_tabs(state, ok ? header.tab_count : 0);
     if (!ok) return false;
 
     state->tab_count = header.tab_count;
     state->active_tab = state->tab_selected = header.tab_count ? header.active_tab : 0;
     state->home_active = header.home_active || header.tab_count == 0;
-    for (int i = 0; i < state->tab_count; i++) sanitize_tab(&state->tabs[i]);
+    for (int i = 0; i < state->tab_count; i++) sanitize_tab(state->tabs[i]);
     for (int i = 0; i < state->bookmark_count; i++) {
         state->bookmarks[i].title[MAX_TITLE_LEN - 1] = '\0';
         state->bookmarks[i].url[MAX_URL_LEN - 1] = '\0';
