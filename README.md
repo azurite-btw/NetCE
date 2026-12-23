@@ -44,6 +44,8 @@ The app runs from the archive, so it needs about 31 KB of free RAM to start inst
 2. Send all files in `bin/app/` and run `NETCEINS`.
 3. Choose `Yes` to delete the installer files, and open `NETCE` from the `APPS` menu.
 
+`make bundle` puts the app, the libraries and lwIP-CE into one file, `bin/NETCE.b84`. Send it, run `INSTALL` for lwIP-CE and then `NETCEINS`. If you publish the bundle, include the licenses in `lib/`.
+
 To update it, first delete `NETCE` under `2ND` `MEM` > `2` > `Apps`. The program and the app share their tabs, bookmarks and theme.
 
 `installer/` comes from [app_tools](https://github.com/CE-Programming/app_tools) by CE-Programming, commit `0fb268f`. Only the names in its `makefile` are changed.

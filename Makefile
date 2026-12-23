@@ -52,4 +52,10 @@ app:
 	mkdir -p bin/app
 	convbin --iformat 8ek --input obj/app/bin/$(NAME).8ek --oformat 8xv-split --maxvarsize 65200 --archive --output bin/app/$(NAME).8xv --name $(NAME)
 	cp installer/bin/NETCEINS.8xp bin/app/
-.PHONY: check-ram app
+
+# Everything a calculator needs, in one file. The libraries come first.
+bundle: app
+	python3 tools/split_group.py lib/clibs.8xg obj/clibs
+	convbin --oformat b84 --output bin/$(NAME).b84 --name $(NAME) $(foreach f,$(sort $(wildcard obj/clibs/*.8xv)) lwip/lwip.8xv lwip/lwIPCERT.8xv \
+		$(wildcard lwip/appinst/LWIP.*.8xv) lwip/appinst/lwIPINST.8xp $(sort $(wildcard bin/app/*)),--iformat bin --input $(f))
+.PHONY: check-ram app bundle
