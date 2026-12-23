@@ -26,6 +26,12 @@ mkdir -p obj && gcc -Wall -Wextra -g -fsanitize=address,undefined -Duint24_t=uin
 mkdir -p obj && gcc -Wall -Wextra -g -fsanitize=address,undefined -Duint24_t=uint32_t -Itests/stub -Isrc tests/test_web.c src/browser_state.c src/web.c src/page.c src/images.c src/html.c src/http.c src/url.c src/unpack.c -o obj/test_web && obj/test_web
 ```
 
+`tests/test_installer.c` checks what the app installer writes and erases, on simulated flash memory, and when it refuses:
+
+```bash
+mkdir -p obj && gcc -Wall -Wextra -g -fsanitize=address,undefined -Duint24_t=uint32_t -Itests/stub -Iinstaller/src tests/test_installer.c -o obj/test_installer && obj/test_installer
+```
+
 `python3 tests/test_helper.py` tests the helper, and Chrome if it is installed.
 
 ## Install a build
@@ -36,7 +42,7 @@ As an app: `make app` builds it into `bin/app/`. Send all files in there and run
 
 `make bundle` puts the app, the libraries and lwIP-CE into `bin/NETCE.b84`. If you publish it, include the licenses in `lib/`.
 
-`installer/` comes from [app_tools](https://github.com/CE-Programming/app_tools) by CE-Programming, commit `0fb268f`. Only the names in its `makefile` are changed.
+`installer/` comes from [app_tools](https://github.com/CE-Programming/app_tools) by CE-Programming, commit `0fb268f`. The names in its `makefile` are changed, and `main.c` has more checks before it writes: only the installer's own AppVars may be in the space of the app, and the part of a sector that it shares with the last app must be blank.
 
 `lib/clibs.8xg` is the unmodified [v15.0 release](https://github.com/CE-Programming/libraries/releases/tag/v15.0) from CE-Programming, matching the toolchain version used to build NetCE. Its source is in the [toolchain repository](https://github.com/CE-Programming/toolchain/tree/v15.0). The license files from both repositories are in `lib/`.
 

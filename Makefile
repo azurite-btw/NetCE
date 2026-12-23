@@ -54,8 +54,11 @@ app:
 	cp installer/bin/NETCEINS.8xp bin/app/
 
 # Everything a calculator needs, in one file. The libraries come first.
-bundle: app
-	python3 tools/split_group.py lib/clibs.8xg obj/clibs
+bundle: app clibs
 	convbin --oformat b84 --output bin/$(NAME).b84 --name $(NAME) $(foreach f,$(sort $(wildcard obj/clibs/*.8xv)) lwip/lwip.8xv lwip/lwIPCERT.8xv \
 		$(wildcard lwip/appinst/LWIP.*.8xv) lwip/appinst/lwIPINST.8xp $(sort $(wildcard bin/app/*)),--iformat bin --input $(f))
-.PHONY: check-ram app bundle
+
+# Apart from the bundle, because make lists the files in obj/clibs before it runs the first line there.
+clibs:
+	python3 tools/split_group.py lib/clibs.8xg obj/clibs
+.PHONY: check-ram app bundle clibs

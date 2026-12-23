@@ -21,6 +21,7 @@ enum
     MISSING_VAR,
     PORT_SETUP_FAILED,
     NO_SPACE,
+    UNUSABLE_SPACE,
 };
 
 struct appvar
@@ -61,9 +62,10 @@ static bool check_variable_overlaps(const uint8_t *app_start)
         {
             char appvar_name[10];
 
-            sprintf(appvar_name, APPVAR_PREFIX "%u", i);
+            const uint24_t appvar_length = sprintf(appvar_name, APPVAR_PREFIX "%u", i);
 
-            if (strncmp(name, appvar_name, length) == 0)
+            /* The upper bits of a type can be flags. */
+            if ((type & 0x1F) == OS_TYPE_APPVAR && length == appvar_length && strncmp(name, appvar_name, length) == 0)
             {
                 const uint24_t addr = (uintptr_t)app_start + (APPVAR_SPLIT_SIZE * i);
 
@@ -82,6 +84,29 @@ static bool check_variable_overlaps(const uint8_t *app_start)
         if (!ours)
         {
             dbg_printf("Non-installer variable %s @ %p overlaps app\n", name, data);
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/* The sector that holds the start of the last app is written without erasing it first. All others are erased. */
+static bool check_shared_sector(const uint8_t *app_start, const uint8_t *app_end)
+{
+    const uint8_t *sector = PAGE_TO_ADDR(ADDR_TO_PAGE(app_end));
+
+    /* The size at the end of the app is written in one piece, and must not cross into the next sector. */
+    if (app_end > sector && app_end <= sector + sizeof(uint24_t))
+    {
+        return false;
+    }
+
+    for (const uint8_t *p = app_start > sector ? app_start : sector; p < app_end; ++p)
+    {
+        if (*p != 0xFF)
+        {
+            dbg_printf("Flash is not blank at %p\n", p);
             return false;
         }
     }
@@ -169,6 +194,11 @@ static int install(void)
     if (!check_variable_overlaps(app_start))
     {
         return NO_SPACE;
+    }
+
+    if (!check_shared_sector(app_start, app_end))
+    {
+        return UNUSABLE_SPACE;
     }
 
     os_PutStrFull("Installing: ");
@@ -320,6 +350,20 @@ int main(int argc, char **argv)
             os_PutStrFull("Try running the");
             os_NewLine();
             os_PutStrFull("GarbageCollect command.");
+            break;
+
+        case UNUSABLE_SPACE:
+            os_PutStrFull("Install failed.");
+            os_NewLine();
+            os_PutStrFull("Nothing was changed.");
+            os_NewLine();
+            os_PutStrFull("The space next to the");
+            os_NewLine();
+            os_PutStrFull("last app can't be used.");
+            os_NewLine();
+            os_PutStrFull("Add or delete another");
+            os_NewLine();
+            os_PutStrFull("app, then try again.");
             break;
     }
 
