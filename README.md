@@ -136,6 +136,7 @@ These keys work on every screen except the theme selector, the large view of an 
 | `ALPHA` | On web pages: show the address of the selected link |
 | `1` to `9` | On Home: open that bookmark, in the order of the Bookmarks page |
 | `ENTER` | Open the selected link, or use the selected field or button |
+| `VARS` | Save a picture of the screen in `screenshots/` on the computer. Works on every screen after a page has loaded through the helper, and needs Pillow |
 | `STAT` | On pages with fields or buttons: apply your changes and read the page again, without pressing a button |
 | `CLEAR` | Stop loading, or ask whether to close NetCE |
 
@@ -334,7 +335,7 @@ The page has only the sizes of its images. After the text, `load_images()` in `w
 
 `start()` first connects to `tools/web_helper.py` and sends it the full address, as to a proxy. `step()` connects directly instead if the helper refuses, does not answer within 5 seconds, or the gateway is not the bridge. In the helper, `Pages` decides who loads the page:
 
-- `chrome.py` controls Chrome through a pipe, with one tab per page. The last page stays open for input: `POST netce:act` changes its fields and presses a button with real events, waits for the result for 20 seconds at most, and sends the page again. It waits for the page to load and its text to stop changing, for 15 seconds at most. An image that still loads does not delay the text: images are made while the text is sent. A newer request ends the waiting for the page before. Then `page.js` turns what is visible into HTML with only the tags that `html.c` knows. It also puts the article first and decides where the columns of a table start, because only it sees the whole table. If the address changed, NetCE first gets a redirect to the new one, and the loaded page is kept for its next request.
+- `chrome.py` controls Chrome through a pipe, with one tab per page. The last page stays open for input: `POST netce:act` changes its fields and presses a button with real events, waits for the result for 20 seconds at most, and sends the page again. It waits for the page to load and its text to stop changing, for 15 seconds at most. An image that still loads does not delay the text: images are made while the text is sent. A newer request ends the waiting for the page before. Then `page.js` turns what is visible into HTML with only the tags that `html.c` knows. It also puts the article first and decides where the columns of a table start, because only it sees the whole table. Short boxes that Chrome shows next to each other stay on one line, and formulas become text such as `x = (-b +/- sqrt(b^2 - 4ac))/(2a)`. If the address changed, NetCE first gets a redirect to the new one, and the loaded page is kept for its next request.
 - `fetch()` loads the page without scripts if Chrome is missing, fails or gets an answer in `REFUSED`. It removes scripts, styles, drawings and comments. Its own errors are pages with status 502.
 
 `Bridge` keeps the bridge running, and waits for it to clean up at the end. `python3 tests/test_helper.py` tests all of this.

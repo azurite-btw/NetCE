@@ -41,6 +41,7 @@ void kb_Scan(void);
 #define kb_Mul (1<<3)
 #define kb_Power (1<<5)
 #define kb_Prgm (1<<6)
+#define kb_Vars (1<<6)
 #define kb_RParen (1<<4)
 #define kb_Recip (1<<5)
 #define kb_Right (1<<2)

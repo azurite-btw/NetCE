@@ -30,6 +30,7 @@ uint8_t ti_Rename(const char *a, const char *b) { (void)a; (void)b; return 1; }
 
 uint16_t gfx_palette[256];
 uint8_t gfx_vbuffer[240][320];
+void gfx_BlitScreen(void) {}
 void gfx_SetDrawScreen(void) {}
 void gfx_SetDrawBuffer(void) {}
 static int boxes;
@@ -54,6 +55,9 @@ static uint32_t now;
 static int stops, connections;
 static size_t piece = 7;
 static char last_request[600];
+static uint8_t upload[160000]; /* After the headers of a screenshot. */
+static size_t uploaded;
+static int full; /* This many writes fail. */
 
 static struct lwip_traceback_entry trace[8];
 static uint8_t trace_count;
@@ -100,6 +104,13 @@ lwip_error_t lwip_socket_connect(struct lwip_socket *s, const char *host, uint16
 lwip_error_t lwip_socket_write(struct lwip_socket *s, const uint8_t *data, size_t len) {
     char key[800];
     if (s->pos && s->pos == s->len) s->answer = NULL, s->pos = 0; /* The next request on the same connection. */
+    if (full) return full--, LWIP_ERR_MEM;
+    if (s->answer && strstr(last_request, "netce:screen")) {
+        assert(len <= 512);
+        memcpy(upload + uploaded, data, len);
+        uploaded += len;
+        return LWIP_OK;
+    }
     size_t start = s->answer ? strlen(last_request) : 0; /* A form comes after its headers. */
     assert(start + len < sizeof(last_request));
     memcpy(last_request + start, data, len);
@@ -1042,6 +1053,40 @@ static void test_not_installed(void) {
     assert(connections == before && stops == 1);
 }
 
+static void test_screenshot(void) {
+    helper_runs = true;
+    sites[0].start = "- 10.84.0.1 GET http://a.com/";
+    sites[0].answer = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<p>Hi";
+    sites[0].len = 0;
+    browser_navigate(&state, "http://a.com/");
+    run(200);
+    assert(page_lines() == 1);
+    sites[0].start = "- 10.84.0.1 POST netce:screen HTTP/1.1\r\n";
+    sites[0].answer = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nSaved";
+    for (int i = 0; i < 320 * 240; i++) gfx_vbuffer[i / 320][i % 320] = i < 40000 ? (uint8_t)(i / 700) : (uint8_t)(i % 777 * i % 251);
+    full = 3;
+    uploaded = 0;
+    web_screenshot(&state);
+    assert(strcmp(state.status_msg, "Screen saved") == 0 && !socket_open);
+    int pixel = 0;
+    for (size_t i = 512; i < uploaded; i++) {
+        int count = upload[i] >= 0xC0 ? upload[i++] - 0xC0 : 1;
+        while (count--) {
+            assert(gfx_vbuffer[pixel / 320][pixel % 320] == upload[i]);
+            pixel++;
+        }
+    }
+    assert(pixel == 320 * 240);
+    sites[0].answer = ""; /* It hangs up. */
+    web_screenshot(&state);
+    assert(strncmp(state.status_msg, "No screenshot", 13) == 0);
+    web_quit();
+    web_screenshot(&state);
+    assert(strncmp(state.status_msg, "No screenshot", 13) == 0);
+    helper_runs = false;
+    stops = 1;
+}
+
 int main(void) {
     test_typed();
     test_url();
@@ -1060,6 +1105,7 @@ int main(void) {
     test_unpack();
     test_images();
     test_forms();
+    test_screenshot();
     test_not_installed();
     puts("all web tests passed");
     return 0;

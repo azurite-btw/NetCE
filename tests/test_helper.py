@@ -257,6 +257,23 @@ with tempfile.TemporaryDirectory() as folder:
     failing.stop(False)
     helper.SYS, helper.find_calculator, helper.address_of = real
 
+# A screenshot: pure red, green and blue lines, then a color above 0xC0.
+with tempfile.TemporaryDirectory() as folder:
+    real, helper.SCREENSHOTS = helper.SCREENSHOTS, Path(folder) / "new"
+    colors = b"".join(images.color(*rgb).to_bytes(2, "little") for rgb in ((255, 0, 0), (0, 255, 0), (0, 0, 255)))
+    screen = colors.ljust(400, b"\0") + images.color(255, 255, 255).to_bytes(2, "little") + bytes(110)
+    screen += b"".join(b"\xff" + bytes([row % 3]) for row in range(1200)) + b"\xc1\xc8" * 1200
+    assert post(server, screen, helper.SCREEN)[0] == 200
+    shot = images.Image.open(next(helper.SCREENSHOTS.iterdir()))
+    assert shot.size == (320, 240) and [shot.getpixel(at) for at in ((0, 0), (63, 0), (126, 0), (319, 239))] == [
+        (255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255)]
+    for bad in screen[:-2], b"x":
+        with socket.create_connection(server.server_address, 5) as client:
+            client.sendall(b"POST netce:screen HTTP/1.1\r\nHost: netce\r\n\r\n" + bad)
+            client.shutdown(socket.SHUT_WR)
+            assert client.recv(99) == b""
+    helper.SCREENSHOTS = real
+
 # As root, neither Chrome nor the bridge would start.
 root = subprocess.run([sys.executable, "-c", "import os, sys; os.geteuid = lambda: 0; sys.path.insert(0, sys.argv.pop(1)); "
                        "import web_helper; web_helper.main()", str(Path(helper.__file__).parent)],
@@ -280,7 +297,7 @@ three<p class=no>hidden</p><div class=row><span>left</span><div>right</div></div
 <a href="/x?a=1&amp;b=2" onclick=y>link &lt;</a><pre>a
  b</pre><ul><li>item</ul><p style="visibility:hidden">hidden</p>
 <script>alert(1); setTimeout(() => document.body.append("late"), 300)</script>"""
-EXPECTED = ("<title>A &amp; B</title><div><H1>Big</H1><P>One two three</P><div> left  right </div> "
+EXPECTED = ("<title>A &amp; B</title><div><H1>Big</H1><P>One two three</P><div> left  right </div>"
             "<a href=\"/x?a=1&amp;b=2\">link &lt;</a><PRE>a\n b</PRE><UL><li>item</li></UL> late</div>")
 
 
@@ -325,6 +342,14 @@ STRUCTURE_SITE = f"""<!DOCTYPE html><title>T</title><header>Site <nav><a href=/m
 STRUCTURE = ("<TABLE><CAPTION>Cap</CAPTION><TR><NETCEHEAD><TD>Name</TD><TD x=40>Year</TD></TR><TR><TD>A &amp; B</TD><TD x=40>2004</TD></TR>"
              '<TR><TD x=40><a href="/x">2005</a></TD></TR><TR>Both</TR></TABLE>', "<TR><NETCEHEAD>value 0</TR><DD>Column 1: value 1</DD>",
              "<TD><H2>Layout</H2></TD><TD>right</TD>", "<div> Jan  Feb </div>")
+# Formulas, boxes next to each other, and what only looks like that.
+MATH_SITE = """<!DOCTYPE html><meta charset=utf-8><title>T</title><style>.r div{float:left;width:33%%}.r{overflow:auto}</style><p>If <math><mi>a</mi><mo>\u2260</mo><mn>0</mn></math> then</p>
+<math display=block><mi>x</mi><mo>=</mo><mfrac><mrow><mo>\u2212</mo><mi>b</mi><mo>\u00b1</mo><msqrt><msup><mi>b</mi><mn>2</mn></msup><mo>\u2212</mo><mn>4</mn>
+<mi>a</mi><mi>c</mi></msqrt></mrow><mrow><mn>2</mn><mi>a</mi></mrow></mfrac></math><p>x<sup>2</sup> 1<sup>st</sup></p>
+<div class=r><div>One</div><div>Two</div><div>Three</div></div><div class=r><div>%s</div><div>Side</div></div>
+<div class=r><div><h3>A</h3><p>b</p></div><div><h3>C</h3></div></div><ul><li>Up</li><li>Down</li></ul>""" % ("long " * 40)
+MATH = ("If  a != 0  then", "<div>x = (-b +/- sqrt(b^2 - 4ac))/(2a)</div>", "x^2 1", "<TR><TD>One</TD><TD x=100>Two</TD><TD x=200>Three</TD></TR>",
+        "long </div><div>Side</div>", "<P>b</P></div><div><H3>C</H3></div>", "<li>Up</li><li>Down</li>")
 # The answer starts late and has a pause, both longer than QUIET_TIME.
 CHAT_SITE = """<!DOCTYPE html><title>Chat</title><div id=log>Hello</div><form onsubmit="return false">
 <div id=box contenteditable data-placeholder="Ask anything" style="min-height: 20px"></div><button id=send disabled>Send</button></form>
@@ -357,7 +382,7 @@ class Site(BaseHTTPRequestHandler):
             self.send_header("Content-Type", {"/red": "image/png", "/file": "application/zip"}.get(self.path, "text/html"))
         self.end_headers()
         self.wfile.write({"/red": RED, "/images": IMAGE_SITE, "/slowpage": SLOW_SITE, "/links": LINKS, "/form": FORM_SITE.encode(), "/chat": CHAT_SITE.encode(),
-            "/structure": STRUCTURE_SITE.encode(), "/many": MANY_SITE.encode(),
+            "/structure": STRUCTURE_SITE.encode(), "/math": MATH_SITE.encode(), "/many": MANY_SITE.encode(),
             "/ads": b"Text<script src=http://doubleclick.net/a.js></script><script src=http://x.doubleclick.net/a.js></script>"}.get(
             self.path, self.path.encode() if self.path.startswith("/result") else SITE))
 
@@ -470,6 +495,8 @@ if program := chrome.find():
         assert all(part in html for part in STRUCTURE), html
         order = [html.find(text) for text in ("Head", "value 5", "<HR>", "Site", "End", "Tools", "Menu")]
         assert order == sorted(order) and order[0] > 0, html
+        html = browser.load(base + "math")[3]
+        assert not [part for part in MATH if part not in html], html
         begin = time.monotonic()
         html, take = browser.load(base + "slowpage", 9000)[3:]
         assert "text" in html and time.monotonic() - begin < 4

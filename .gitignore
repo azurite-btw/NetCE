@@ -9,3 +9,4 @@ __pycache__/
 installer/obj/
 installer/bin/
 bin/*.b84
+screenshots/

@@ -9,6 +9,7 @@ extern uint16_t gfx_palette[256];
 #define gfx_SetPalette(palette, size, offset) memcpy(gfx_palette + (offset), palette, size)
 
 extern uint8_t gfx_vbuffer[240][320];
+void gfx_BlitScreen(void);
 void gfx_SetDrawScreen(void);
 void gfx_SetDrawBuffer(void);
 void gfx_SetColor(uint8_t color);

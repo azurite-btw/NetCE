@@ -6,6 +6,7 @@
 #include "page.h"
 #include "unpack.h"
 #include "url.h"
+#include <graphx.h>
 #include <libload.h>
 #include <lwip.h>
 #include <string.h>
@@ -164,6 +165,11 @@ void web_open_image(BrowserState *state) {
     browser_redraw_page(state);
 }
 
+static bool connect_helper(void) {
+    connection = lwip_socket_create(LWIP_SOCKET_ALTCP, LWIP_NETIF_EXT, NULL, HELPER_TIMEOUT);
+    return connection && lwip_socket_connect(connection, HELPER_HOST, HELPER_PORT) == LWIP_OK;
+}
+
 /* Loads what is near the screen. The connection stays open for the next image. */
 static void load_images(BrowserState *state) {
     static int scroll_y;
@@ -195,9 +201,8 @@ static void load_images(BrowserState *state) {
     http_init(&http);
     last_progress = lwip_now_ms();
     if (connection) return;
-    connection = lwip_socket_create(LWIP_SOCKET_ALTCP, LWIP_NETIF_EXT, NULL, HELPER_TIMEOUT);
     getting_images = true;
-    if (!connection || lwip_socket_connect(connection, HELPER_HOST, HELPER_PORT) != LWIP_OK) end_images(state, true);
+    if (!connect_helper()) end_images(state, true);
 }
 
 static void receive_image(BrowserState *state) {
@@ -569,6 +574,53 @@ bool web_update(BrowserState *state) {
         if (!state->needs_redraw) load_images(state);
     } while (connection && !(getting_images && (image < 0 || state->needs_redraw)) && lwip_now_ms() - begin < PASS_TIME);
     return lwip_now_ms() - begin >= PASS_TIME;
+}
+
+/* Waits for the connection, and while lwIP-CE has no room for more. */
+static bool send_all(const void *data, size_t len) {
+    uint32_t begin = lwip_now_ms();
+    while (lwip_socket_write(connection, data, len) != LWIP_OK) {
+        if (lwip_socket_status(connection) >= LWIP_STATUS_CLOSED || lwip_now_ms() - begin > HELPER_TIMEOUT) return false;
+        lwip_service_events();
+    }
+    return true;
+}
+
+/* A byte from 0xC1 on means that the next one repeats 1 to 63 times. The helper knows how many pixels there are. */
+static bool send_screen(void) {
+    static const char request[] = "POST netce:screen HTTP/1.1\r\n\r\n";
+    if (!connect_helper()) return false;
+    bool ok = send_all(request, sizeof(request) - 1) && send_all((const void *)gfx_palette, sizeof(gfx_palette));
+    const uint8_t *pixel = gfx_vbuffer[0], *end = pixel + SCREEN_WIDTH * SCREEN_HEIGHT;
+    size_t used = 0;
+    while (ok && pixel < end) {
+        uint8_t color = *pixel, count = 1;
+        while (count < 63 && pixel + count < end && pixel[count] == color) count++;
+        pixel += count;
+        if (count > 1 || color >= 0xC0) buffer[used++] = 0xC0 | count;
+        buffer[used++] = color;
+        if (used >= sizeof(buffer) - 1 || pixel == end) {
+            ok = send_all(buffer, used);
+            used = 0;
+        }
+    }
+    last_progress = lwip_now_ms();
+    while (ok && !lwip_socket_read(connection, buffer, sizeof(buffer))) { /* Any answer means that it is saved. */
+        if (lwip_socket_status(connection) >= LWIP_STATUS_CLOSED || lwip_now_ms() - last_progress > HELPER_TIMEOUT) return false;
+        lwip_service_events();
+    }
+    return ok;
+}
+
+void web_screenshot(BrowserState *state) {
+    bool sent = false;
+    if (!web_loading() && network_up && through_helper) {
+        disconnect(); /* An image that was on its way loads again. */
+        gfx_BlitScreen(); /* What is on screen, to where it can be read. */
+        sent = send_screen();
+        disconnect();
+    }
+    browser_set_status(state, sent ? "Screen saved" : "No screenshot: no helper");
 }
 
 void web_quit(void) {

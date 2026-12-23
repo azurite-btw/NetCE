@@ -580,7 +580,9 @@ static void update_page(BrowserState *state) {
 
 /* Returns false to close the program. */
 static bool handle_keys(BrowserState *state) {
-    if (state->focus == FOCUS_CLOSE) {
+    if (key_pressed(5, kb_Vars)) {
+        web_screenshot(state);
+    } else if (state->focus == FOCUS_CLOSE) {
         if (key_pressed(6, kb_Clear)) {
             set_focus(state, FOCUS_VIEWPORT);
         } else if (key_pressed(6, kb_Enter)) {

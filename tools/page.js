@@ -12,12 +12,26 @@
   const MAX_USED = 10240 + 300; // The memory for a page in page.c, and a little more.
   let used = 0; // At least this much of it.
   const done = new Set(), menus = []; // What is shown already, and what waits until the article has ended.
-  let menusWait = true;
+  let menusWait = true, inCell = false;
   const LINE_W = 304, COLUMN_GAP = 10, MAX_COLUMN = 120, LAST_COLUMN = 90; // In NetCE's pixels.
   // The widths of the characters from the space on, as in font.c.
   const WIDTHS = "3246666233663526" + "6466666666235556" + "6666666664665666" + "6666666666636366" + "3665665662453666" + "665656666664246";
   const KEEP = new Set("H1 H2 H3 H4 H5 H6 P UL OL DL DT DD TABLE TR TD TH PRE BLOCKQUOTE CAPTION FIGCAPTION".split(" "));
   const SKIP = new Set("SCRIPT STYLE TEMPLATE SELECT TEXTAREA IFRAME NOSCRIPT HEAD".split(" "));
+  // The font of NetCE has only ASCII. What is not here either turns into the closest letter, or "?".
+  const SYMBOLS = { "−": "-", "±": "+/-", "∓": "-/+", "√": "sqrt ", "≠": "!=", "≤": "<=", "≥": ">=", "≈": "~", "≡": "=", "∞": "infinity", "∑": "sum",
+    "∏": "product", "∫": "integral", "∂": "d", "∈": " in ", "∉": " not in ", "∪": " or ", "∩": " and ", "∴": "so", "⋅": "*", "∙": "*", "∗": "*", "∣": "|",
+    "′": "'", "″": '"', "⇒": "=>", "⇔": "<=>", "↔": "<->", "↑": "^", "↓": "v", "▲": "^", "▼": "v", "►": ">", "▶": ">", "◀": "<", "●": "-", "■": "-", "▪": "-",
+    "✓": "v", "✔": "v", "✗": "x", "✕": "x", "★": "*", "☆": "*", "µ": "u", "¹": "^1", "²": "^2", "³": "^3", "¼": "1/4", "½": "1/2", "¾": "3/4",
+    "\u2061": "", "\u2062": "", "\u2063": " ", "\u2064": "+" };
+  "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma sigma tau upsilon phi chi psi omega".split(" ")
+    .forEach((name, i) => {
+      SYMBOLS[String.fromCharCode(0x3B1 + i)] = name;
+      SYMBOLS[String.fromCharCode(0x391 + i)] = name[0].toUpperCase() + name.slice(1);
+    });
+  // Not in Greek text, where the names of the letters would only get in the way.
+  const plain = text => /[^\x00-\xff]|[±µ¹²³¼½¾]/.test(text) && !/[Ͱ-Ͽ]{3}/.test(text)
+    ? text.replace(/[\u{1D400}-\u{1D7FF}ℎℓℝℕℤℚϵϕϑ]/gu, c => c.normalize("NFKC")).replace(/[^\x00-\xb0]/g, c => SYMBOLS[c] ?? c) : text;
   const escape = text => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
   // NetCE resolves links against its own address, which can't be longer than 127 characters.
   const fullLinks = location.href.length > 127, movedLinks = document.querySelector("base[href]");
@@ -62,7 +76,7 @@
 
   // The text of a label, also if only screen readers get it.
   function words(node) {
-    if (node.nodeType === Node.TEXT_NODE) return node.data;
+    if (node.nodeType === Node.TEXT_NODE) return plain(node.data);
     if (node.nodeType !== Node.ELEMENT_NODE || SKIP.has(node.tagName) || node.namespaceURI.endsWith("svg")) return "";
     if (node.tagName === "IMG") return node.alt;
     const { display } = getComputedStyle(node);
@@ -293,7 +307,7 @@
     Promise.all(loads).then(() => { sheetReady = true; });
   }
 
-  const textOf = html => clean(html.replace(/<[^>]*>/g, "").replace(/&(amp|lt|quot);/g, "&"));
+  const textOf = html => clean(html.replace(/<netcefield[^>]* label="([^"]*)"[^>]*>/g, "xx $1").replace(/<[^>]*>/g, "").replace(/&(amp|lt|quot);/g, "&"));
   const widthOf = html => [...textOf(html)].reduce((sum, c) => sum + +(WIDTHS[c.charCodeAt(0) - 32] || 6), 0);
 
   // A cell is one paragraph.
@@ -311,7 +325,9 @@
       for (const cell of getComputedStyle(row).display === "none" ? [] : row.cells) {
         while (taken[column] > 0) column++;
         const style = getComputedStyle(cell), span = Math.min(cell.colSpan, 100);
+        inCell = true;
         const html = style.display === "none" ? "" : inside(cell, style, false).trim();
+        inCell = false;
         if (html) cells.push({ column, span, html, isHead: cell.tagName === "TH" });
         for (let i = 0; i < span; i++) taken[column++] = cell.rowSpan || Infinity;
       }
@@ -362,21 +378,100 @@
     return (table.caption ? walk(table.caption, getComputedStyle(table), false) : "") + lines.join("");
   }
 
+  // Returns a formula as one would type it into a calculator.
+  function formula(node) {
+    const parts = [...node.children], [a, b, c] = parts.map(part => part.localName === "none" ? "" : formula(part).trim());
+    const group = text => /^([\w.]*|\([^()]*\))$/.test(text) ? text : `(${text})`;
+    const low = text => !text || /^[⎵⏟⏞_]$/.test(text) ? "" : / /.test(text) ? ` (${text})` : `_${group(text)}`, high = text => !text ? "" : /^'+$/.test(text) ? text : `^${group(text)}`;
+    switch (node.localName) {
+      case "mfrac": return `${group(a)}/${/^(\d+|\w|\([^()]*\))$/.test(b) ? b : `(${b})`}`;
+      case "msqrt": return `sqrt(${parts.map(formula).join("").trim()})`;
+      case "mroot": return `${group(a)}^(1/${group(b)})`;
+      case "msup": return group(a) + high(b);
+      case "mover": return /^[\w(]/.test(b) ? a + high(b) : a; // Not a line or an arrow.
+      case "msub": case "munder": return a + low(b);
+      case "msubsup": case "munderover": return a + low(b) + high(c);
+      case "mtable": return parts.map(formula).join("; ");
+      case "mtr": return parts.map(formula).join(" ").trim();
+      case "mfenced": return `(${parts.map(formula).join(", ")})`;
+      case "mspace": return " ";
+      case "mphantom": case "annotation": case "annotation-xml": return "";
+      case "semantics": return a || "";
+    }
+    if (parts.length) return parts.map(formula).join("");
+    const text = plain(clean(node.textContent));
+    // A sign at the start belongs to its number.
+    if (node.localName === "mo" && /^([-−+=<>*×÷]|\+\/-|[!<>]=|~|[=-]>)$/.test(text)) {
+      const before = node.previousElementSibling;
+      return before && (before.localName !== "mo" || /[)\]|!%]/.test(before.textContent)) || !/^([-−+]|\+\/-)$/.test(text) ? ` ${text} ` : text;
+    }
+    if (node.localName === "mo" && /^[,;]$/.test(text)) return `${text} `;
+    return node.localName === "mi" && text.length > 1 && node.nextElementSibling || node.localName === "mtext" ? ` ${text} ` : text;
+  }
+
+  // The formula of an element that draws one. MathJax, KaTeX and Wikipedia keep it next to their drawing.
+  const mathOf = node => node.localName === "math" ? node : node.matches("mjx-container, .katex, .mwe-math-element") && node.querySelector("math");
+
+  // Without the boxes around it. Returns "" if it is more than one short line.
+  function oneLine(html) {
+    for (let found; (found = /^\s*<(div|li|P|D[DT])>(.*)<\/\1>\s*$/s.exec(html));) html = found[2];
+    return /<(\/?(div|li|P|D[LDT]|[UO]L|H\d|T\w+|PRE|BLOCKQUOTE|\w*CAPTION)|BR|HR|netceimg|netcefield n=\d+ type=(text|select))\b/.test(html) ? "" : html.trim();
+  }
+
+  // Boxes that Chrome shows next to each other stay so if they fit.
+  function joinRow(row, parent) {
+    const lines = row.map(({ html }) => oneLine(html)), widths = lines.map(widthOf);
+    if (row.length < 2 || lines.includes("")) return row.map(({ html }) => html).join("");
+    const scale = Math.min(1, LINE_W / parent.getBoundingClientRect().width), start = row[0].box.left;
+    const places = row.map(({ box }) => Math.round((box.left - start) * scale / 4) * 4);
+    const fits = widths.every((w, i) => places[i] + w + COLUMN_GAP <= (places[i + 1] ?? LINE_W - 6)); // With room for an indent.
+    if (fits && !inCell) return `<TR>${lines.map((line, i) => `<TD${places[i] ? ` x=${places[i]}` : ""}>${line}</TD>`).join("")}</TR>`;
+    const total = widths.reduce((sum, w) => sum + w + 6, 0);
+    return total <= LINE_W || widths.every(w => w <= 100) ? `<div>${lines.join(" ")}</div>` : row.map(({ html }) => html).join("");
+  }
+
   function inside(node, style, inPre) {
-    let inner = "";
-    for (const child of childrenOf(node)) inner += walk(child, style, inPre);
-    return inner;
+    let inner = "", row = [];
+    for (const child of childrenOf(node)) {
+      const html = walk(child, style, inPre);
+      if (!html.trim()) {
+        if (!row.length) inner += html;
+        continue;
+      }
+      const box = /^<(div|li|P|D[DT])>/.test(html) && child.nodeType === Node.ELEMENT_NODE && child.getBoundingClientRect(), last = row.at(-1)?.box;
+      if (last && !(box && box.left >= last.right - 2 && Math.min(box.bottom, last.bottom) - Math.max(box.top, last.top) > Math.min(box.height, last.height) / 2)) {
+        inner += joinRow(row, node);
+        row = [];
+      }
+      if (box) {
+        row.push({ html, box });
+        continue;
+      }
+      // Space that only the page's style makes, as between page numbers.
+      const before = child.previousSibling;
+      if (before?.nodeType === Node.ELEMENT_NODE && /\S$/.test(inner) && html.startsWith("<a ") && child.getBoundingClientRect().left - before.getBoundingClientRect().right > 2) inner += " ";
+      inner += html;
+    }
+    return inner + joinRow(row, node);
   }
 
   function walk(node, parentStyle, inPre) {
     if (used > MAX_USED || done.has(node)) return ""; // NetCE's memory is full before this.
     if (node.nodeType === Node.TEXT_NODE) {
       if (muted || parentStyle.visibility !== "visible") return "";
-      const text = inPre ? node.data : node.data.replace(/\s+/g, " ");
+      const text = plain(inPre ? node.data : node.data.replace(/\s+/g, " "));
       used += text.trim().length;
       return escape(text);
     }
     if (node.nodeType !== Node.ELEMENT_NODE || node.namespaceURI.endsWith("svg")) return "";
+    const math = mathOf(node);
+    if (math) {
+      if (muted || parentStyle.visibility !== "visible" || getComputedStyle(node).display === "none") return "";
+      const text = clean(formula(math));
+      used += text.length;
+      const isBlock = math.getAttribute("display") === "block";
+      return isBlock ? `<div>${escape(text)}</div>` : ` ${escape(text)} `;
+    }
     const tag = node.tagName, style = getComputedStyle(node), field = isField(node);
     if (!field && (SKIP.has(tag) || style.display === "none" || isTiny(node, style))) return "";
     if (menusWait && node.matches("nav, [role=navigation]")) {
@@ -388,7 +483,7 @@
       if (muted) return "";
       const place = style.visibility === "visible" ? addImage(node, style) : "";
       // Shown only as the text of a link without other text.
-      const text = node.alt.trim(), alt = node.closest("a[href]") && (place && (!text || text.length > MAX_ALT) ? "Image" : text);
+      const text = node.alt.trim(), link = node.closest("a[href]"), alt = link && !link.textContent.trim() && (place && (!text || text.length > MAX_ALT) ? "Image" : text);
       return place + (alt ? `<img alt="${escape(alt)}">` : "");
     }
 
@@ -407,10 +502,11 @@
     const href = tag === "A" && node.hasAttribute("href") && !isButton(node) && shortLink(node);
     if (href) {
       used += href.length;
-      inner = `<a href="${escape(href)}">${inner}</a>`;
+      inner = `<a href="${escape(href)}">${oneLine(inner) || inner.replace(/^\s*<div>([^<]*)<\/div>/, "$1<BR>")}</a>`; // Starts next to its bullet.
     }
+    if (tag === "SUP" && /^[-−+]?(\d{1,3}|[nxk])$/.test(inner)) return `^${inner}`;
     if (KEEP.has(tag)) return `<${tag}>${inner}</${tag}>`;
-    if (style.display.startsWith("inline")) return style.display === "inline" ? inner : ` ${inner} `;
+    if (style.display.startsWith("inline")) return style.display === "inline" ? inner : ` ${oneLine(inner) || inner} `;
     if (style.display === "contents") return inner;
     // Such short labels are placed next to each other, as in a time scale.
     if (isRow(parentStyle) || style.position === "absolute" && !/<netce/.test(inner) && textOf(inner).length < 20) return ` ${inner} `;

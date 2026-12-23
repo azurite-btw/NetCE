@@ -8,6 +8,7 @@ A large image is the same with 208 colors and one byte per pixel. It fills the w
 straight to the screen. The bytes are palette entries, of which 0 is the page color.
 """
 import io
+import struct
 
 try:
     from PIL import Image
@@ -24,6 +25,25 @@ def color(r, g, b):
     """The display's 5-6-5 bits, in the calculator's order: the lowest green bit comes first."""
     green = (g * 63 + 127) // 255
     return (green & 1) << 15 | (r * 31 + 127) // 255 << 10 | green >> 1 << 5 | (b * 31 + 127) // 255
+
+
+def read_screen(file):
+    """Returns NetCE's screen as a PNG. file gives its palette, then the pixels as web.c packs them."""
+    colors, pixels = [], bytearray()
+    for value, in struct.iter_unpack("<H", file.read(512)):
+        colors += ((value >> 10 & 31) * 255 // 31, ((value >> 5 & 31) << 1 | value >> 15) * 255 // 63, (value & 31) * 255 // 31)
+    while len(pixels) < 320 * 240:
+        color, count = file.read(1), 1
+        if color >= b"\xc0":
+            color, count = file.read(1), color[0] - 0xC0
+        if not color or not count:
+            raise ValueError("incomplete screen")
+        pixels += color * count
+    image = Image.frombytes("P", (320, 240), bytes(pixels[:320 * 240]))
+    image.putpalette(colors)
+    out = io.BytesIO()
+    image.convert("RGB").save(out, "PNG")
+    return out.getvalue()
 
 
 def compress(data, reach=65535):
