@@ -6,7 +6,6 @@
 #include "page.h"
 #include "unpack.h"
 #include "url.h"
-#include <graphx.h>
 #include <libload.h>
 #include <lwip.h>
 #include <string.h>
@@ -26,7 +25,6 @@
 /* tools/web_helper.py, on the computer that runs the USB bridge. */
 #define HELPER_HOST "10.84.0.1"
 #define HELPER_PORT 8084
-#define SCREENSHOT_PORT 8085 /* tools/screenshot.py */
 #define HELPER_TIMEOUT 5000
 
 typedef enum { WEB_IDLE, WEB_HELD, WEB_WAITING, WEB_CONNECTING, WEB_RECEIVING, WEB_DONE, WEB_FAILED } WebState;
@@ -187,11 +185,6 @@ void web_move_view(BrowserState *state, const char *where) {
     browser_set_status(state, "Loading...");
 }
 
-static bool connect_helper(uint16_t port) {
-    connection = lwip_socket_create(LWIP_SOCKET_ALTCP, LWIP_NETIF_EXT, NULL, HELPER_TIMEOUT);
-    return connection && lwip_socket_connect(connection, HELPER_HOST, port) == LWIP_OK;
-}
-
 /* Loads what is near the screen. The connection stays open for the next image. */
 static void load_images(BrowserState *state) {
     static int scroll_y;
@@ -224,7 +217,8 @@ static void load_images(BrowserState *state) {
     last_progress = lwip_now_ms();
     if (connection) return;
     getting_images = true;
-    if (!connect_helper(HELPER_PORT)) end_images(state, true);
+    connection = lwip_socket_create(LWIP_SOCKET_ALTCP, LWIP_NETIF_EXT, NULL, HELPER_TIMEOUT);
+    if (!connection || lwip_socket_connect(connection, HELPER_HOST, HELPER_PORT) != LWIP_OK) end_images(state, true);
 }
 
 static void receive_image(BrowserState *state) {
@@ -598,51 +592,6 @@ bool web_update(BrowserState *state) {
         if (!state->needs_redraw) load_images(state);
     } while (connection && !(getting_images && (image < 0 || state->needs_redraw)) && lwip_now_ms() - begin < PASS_TIME);
     return lwip_now_ms() - begin >= PASS_TIME;
-}
-
-/* Sends the whole buffer and waits until the tool has it. More at once would fill lwIP-CE's memory. */
-static bool send_buffer(void) {
-    uint32_t begin = lwip_now_ms();
-    uint8_t answer;
-    bool sent = false;
-    while (!sent || !lwip_socket_read(connection, &answer, 1)) {
-        if (lwip_socket_status(connection) >= LWIP_STATUS_CLOSED || lwip_now_ms() - begin > STALL_TIMEOUT) return false;
-        if (!sent) sent = lwip_socket_write(connection, buffer, sizeof(buffer)) == LWIP_OK; /* Fails until it is connected. */
-        lwip_service_events();
-    }
-    return true;
-}
-
-/* First the palette. Then a byte from 0xC1 on means that the next one repeats 1 to 63 times. */
-static bool send_screen(void) {
-    const uint8_t *pixel = gfx_vbuffer[0], *end = pixel + SCREEN_WIDTH * SCREEN_HEIGHT;
-    memcpy(buffer, (const void *)gfx_palette, sizeof(buffer));
-    size_t used = sizeof(buffer);
-    bool ok = connect_helper(SCREENSHOT_PORT);
-    while (ok && pixel < end) {
-        uint8_t color = *pixel, count = 1;
-        while (count < 63 && pixel + count < end && pixel[count] == color) count++;
-        pixel += count;
-        for (uint8_t part = count > 1 || color >= 0xC0 ? 0 : 1; part < 2; part++) {
-            if (used == sizeof(buffer)) {
-                ok = ok && send_buffer();
-                used = 0;
-            }
-            buffer[used++] = part ? color : 0xC0 | count;
-        }
-    }
-    return ok && send_buffer(); /* What is behind the last pixel doesn't matter. */
-}
-
-void web_screenshot(BrowserState *state) {
-    bool sent = false;
-    if (!web_loading() && network_up && helper_may_exist()) {
-        disconnect(); /* An image that was on its way loads again. */
-        gfx_BlitScreen(); /* What is on screen, to where it can be read. */
-        sent = send_screen();
-        disconnect();
-    }
-    browser_set_status(state, sent ? "Screen saved" : "No screenshot: no tool");
 }
 
 void web_quit(void) {

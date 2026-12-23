@@ -16,7 +16,7 @@ EXTRA_LIBLOAD_LIBS ?= lwip/lwip.lib
 LIBLOAD_OPTIONAL ?= LWIP
 
 ifeq ($(wildcard lwip/lwip.lib),)
-$(error Unpack lwip.zip of lwIP-CE 4.0.4 here first. See "Internet access" in README.md)
+$(error Unpack lwip.zip of lwIP-CE 4.0.4 here first. See "Build" in DEVELOPING.md)
 endif
 
 # ----------------------------
@@ -38,7 +38,7 @@ endif
 include $(shell cedev-config --makefile)
 
 # With less free RAM than this plus about 16 KB, the OS shows "ERROR: MEMORY" at launch.
-MAX_PROGRAM_RAM ?= 86800
+MAX_PROGRAM_RAM ?= 86000
 
 .DEFAULT_GOAL := check-ram
 check-ram: build

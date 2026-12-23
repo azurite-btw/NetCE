@@ -17,7 +17,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "tools"))
 import chrome
 import images
-import screenshot
 import web_helper as helper
 
 assert helper.visible(b"a<SCRIPT x>if (1) '<!--'</script >b<style></style><!-->c<!-- <p> -->d<svg><title>t</title></svg>e") == b"abcde"
@@ -261,26 +260,6 @@ with tempfile.TemporaryDirectory() as folder:
     assert len(runs(0.8)) == 4
     failing.stop(False)
     helper.SYS, helper.find_calculator, helper.address_of = real
-
-# A screenshot: pure red, green and blue lines, then a color above 0xC0. Then one that ends too early.
-with tempfile.TemporaryDirectory() as folder, socket.create_server(("127.0.0.1", 0)) as shots:
-    folder = Path(folder) / "new"
-    colors = b"".join(images.color(*rgb).to_bytes(2, "little") for rgb in ((255, 0, 0), (0, 255, 0), (0, 0, 255)))
-    screen = colors.ljust(400, b"\0") + images.color(255, 255, 255).to_bytes(2, "little") + bytes(110)
-    screen += b"".join(b"\xff" + bytes([row % 3]) for row in range(1200)) + b"\xc1\xc8" * 1200
-    screen += bytes(-len(screen) % 512)
-    threading.Thread(target=screenshot.serve, args=(shots, "127.0.0.1", folder), daemon=True).start()
-    for size in len(screen), 2048:
-        with socket.create_connection(shots.getsockname(), 5) as client:
-            for at in range(0, size, 512):
-                client.sendall(screen[at:at + 100])
-                client.sendall(screen[at + 100:at + 512])
-                assert client.recv(9) == b"+"
-    time.sleep(0.3)
-    shot, = folder.iterdir()
-    shot = images.Image.open(shot)
-    assert shot.size == (320, 240) and [shot.getpixel(at) for at in ((0, 0), (63, 0), (126, 0), (319, 239))] == [
-        (255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255)]
 
 # As root, neither Chrome nor the bridge would start.
 root = subprocess.run([sys.executable, "-c", "import os, sys; os.geteuid = lambda: 0; sys.path.insert(0, sys.argv.pop(1)); "

@@ -1,24 +1,9 @@
 # NetCE
 
-Index into the project docs. `README.md` here is a symlink to the one in the project root, so edit either.
+Index into the project docs. The files here are symlinks to the ones in the project root, so edit either.
 
-## Use
-
-- Build and install: [[README#Build]], [[README#Install]], [[README#Internet access]]
-- Keys: [[README#Page view]], [[README#Address bar]], [[README#Tab overview]], [[README#Menu]], [[README#Theme selector]], [[README#Icons]]
-- Behavior: [[README#Long text]], [[README#Built-in addresses]], [[README#Idle exit]], [[README#Autosave]], [[README#Limits]]
-
-## Develop
-
-- Files and responsibilities: [[README#Code guide]]
-- Runtime: [[README#Main loop]], [[README#Animations]], [[README#Web pages]], [[README#Font and icons]], [[README#Visual design]], [[README#Themes]], [[README#Active tab state]]
-- AppVar layout and versioning: [[README#Save format]]
-- Extend: [[README#Add a built-in page]], [[README#Add a menu item]], [[README#Add a theme]]
-
-## Bugs
-
-- [[README#Known issues]]
-
-## Ideas
-
-- [[TODO]]
+- Use: [[README#Install]], [[README#Connect to a Linux computer]], [[README#Keys]], [[README#Good to know]], [[README#Problems]]
+- Build: [[DEVELOPING#Build]], [[DEVELOPING#Test]], [[DEVELOPING#Install a build]]
+- Code: [[DEVELOPING#Code guide]], [[DEVELOPING#Main loop]], [[DEVELOPING#Web pages]], [[DEVELOPING#Visual design]], [[DEVELOPING#Save format]]
+- Extend: [[DEVELOPING#Add a built-in page]], [[DEVELOPING#Add a menu item]], [[DEVELOPING#Add a theme]]
+- Ideas and known problems: [[TODO]]

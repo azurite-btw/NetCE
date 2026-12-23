@@ -1,4 +1,4 @@
-/* PC test for browser_state.c, input.c and themes.c. See "Test" in README.md for the command. */
+/* PC test for browser_state.c, input.c and themes.c. See "Test" in DEVELOPING.md for the command. */
 #undef NDEBUG
 #include <assert.h>
 #include <math.h>
@@ -87,12 +87,10 @@ static BrowserState s;
 
 /* test_web.c tests the real ones. */
 static bool with_web, loading;
-static int screenshots;
 static int reloads, web_stops;
 bool web_available(void) { return with_web; }
 void web_show(BrowserState *state) { (void)state; }
 void web_reload(BrowserState *state) { (void)state; reloads++; }
-void web_screenshot(BrowserState *state) { (void)state; screenshots++; }
 static const char *moved = "";
 void web_open_view(BrowserState *state) { state->focus = FOCUS_IMAGE; }
 void web_move_view(BrowserState *state, const char *where) { (void)state; moved = where; }
@@ -284,8 +282,6 @@ static void press(uint8_t group, uint8_t mask) { hold(group, mask, 1); }
 
 static void test_typing(void) {
     fresh();
-    press(5, kb_Vars);
-    assert(screenshots == 1);
     press(7, kb_Up);
     press(2, kb_Math);
     press(4, kb_DecPnt);

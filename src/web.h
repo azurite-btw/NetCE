@@ -23,7 +23,6 @@ const char *web_error(void); /* NULL if there was none. */
 
 /* Call once per pass of the main loop. Returns true if it already took a pass's time. */
 bool web_update(BrowserState *state);
-void web_screenshot(BrowserState *state); /* For debugging: sends the screen to tools/screenshot.py. Returns when it is there. */
 void web_quit(void);
 
 #endif
