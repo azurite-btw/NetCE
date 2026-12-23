@@ -32,7 +32,7 @@ mkdir -p obj && gcc -Wall -Wextra -g -fsanitize=address,undefined -Duint24_t=uin
 mkdir -p obj && gcc -Wall -Wextra -g -fsanitize=address,undefined -Duint24_t=uint32_t -Itests/stub -Iinstaller/src tests/test_installer.c -o obj/test_installer && obj/test_installer
 ```
 
-`python3 tests/test_helper.py` tests the helper, and Chrome if it is installed.
+`python3 tests/test_helper.py` tests the helper, and Chrome if it is installed. `python3 tests/test_page.py` tests `tools/page.js`, and needs Chrome.
 
 ## Install a build
 

@@ -108,11 +108,19 @@ class FakeChrome:
         pass
 
 
+with ThreadingHTTPServer(("127.0.0.1", 0), type("Bare", (BaseHTTPRequestHandler,), {
+        "do_GET": lambda self: (self.send_response(200), self.path == "/feed" and self.send_header("Content-Type", "application/rss+xml"),
+                                self.end_headers(), self.wfile.write(b"<b>x</b>")), "log_message": lambda *_: None})) as bare:
+    threading.Thread(target=bare.serve_forever, daemon=True).start()
+    for path, kind in (("", "text/html"), ("feed", "application/rss+xml")):
+        assert helper.fetch(f"http://127.0.0.1:{bare.server_port}/{path}", "x") == (200, {"Content-Type": kind}, b"<b>x</b>")
+    bare.shutdown()
+
 pages = helper.Pages(None)
 server = start("127.0.0.1", pages)
 helper.fetch = lambda url, agent: (301, {"Location": url + "x\r\n y"}, b"plain")
 PLAIN = 301, "https://a.com/x y", b"plain"
-assert ask(server, "file:///etc/passwd")[0] == 400
+assert ask(server, "file:///etc/passwd")[0] == 400 and pages.get("http://[abc/", "x")[1] == 400
 assert ask(server, "https://a.com/") == PLAIN
 pages.browser = FakeChrome()
 assert ask(server, "https://a.com/old") == (302, "https://a.com/new", b"")
@@ -171,6 +179,35 @@ for name in ("refused", "broken", "crash"):
     assert ask(server, "https://a.com/" + name)[2] == b"plain"
 assert ask(server, helper.IMAGES + "0")[2] == b""
 assert pages.browser is None  # It is started again for the next page.
+# Of requests that wait for a slow page, only the last one still counts.
+loaded = []
+FakeChrome.load = lambda self, url, room: loaded.append(url[-1]) or time.sleep(0.6) or (url, 200, "text/html", url[-1], None)
+pages.browser = FakeChrome()
+waiting = []
+for name in "123":
+    waiting.append(threading.Thread(target=ask, args=(server, "https://a.com/" + name)))
+    waiting[-1].start()
+    time.sleep(0.15)
+for thread in waiting:
+    thread.join()
+assert loaded == ["1", "3"] and not pages.browser.interrupted, loaded
+
+
+# A Chrome that has stopped is replaced before the page loads, but only once.
+def stopped(self, url, room):
+    raise chrome.Stopped("test")
+
+
+FakeChrome.load, slow_load = stopped, FakeChrome.load
+pages.program, real_start = "x", helper.Pages.start_browser
+helper.Pages.start_browser = lambda self: setattr(self, "browser", FakeChrome())
+assert ask(server, "https://a.com/4")[2] == b"plain" and pages.browser is None
+pages.browser = FakeChrome()
+pages.browser.load = lambda url, room: stopped(None, url, room)
+FakeChrome.load = slow_load
+assert ask(server, "https://a.com/5") == (200, None, b"5")
+helper.Pages.start_browser, FakeChrome.load, pages.program, pages.browser = real_start, real_load, None, None
+
 try:
     ask(start("127.0.0.2", pages), "https://a.com/")
     sys.exit("a stranger was served")
@@ -195,6 +232,7 @@ real, fake = helper.Bridge, [sys.executable, "-c", sys.argv[2], sys.argv[3]]
 helper.Bridge = lambda command, host_ip: real(fake, host_ip)
 helper.find_calculator = lambda: (helper.NETCE, None)
 helper.BRIDGE = helper.Path(sys.argv[1])
+helper.Pages.close = lambda self, log=sys.argv[3]: print("closed", file=open(log, "a"))
 sys.argv = ["x", "--no-chrome", "--host-ip", "127.0.0.1", "--port", sys.argv[4]]
 helper.main()
 """
@@ -210,11 +248,11 @@ def check_bridge(port, stop):
         time.sleep(0.3)
         stop(process.pid)
         process.wait(10)
-        assert Path(log.name).read_text() == "start\nstart\ncleaned\n", Path(log.name).read_text()
+        assert Path(log.name).read_text() == "start\nstart\ncleaned\nclosed\n", Path(log.name).read_text()
 
 
 check_bridge(18084, lambda pid: os.killpg(pid, signal.SIGINT))  # As Ctrl+C does.
-check_bridge(18085, lambda pid: os.kill(pid, signal.SIGTERM))
+check_bridge(18085, lambda pid: (os.kill(pid, signal.SIGTERM), time.sleep(0.2), os.kill(pid, signal.SIGHUP)))  # Closing a terminal sends several.
 
 # How the calculator and the network of an earlier bridge are found. The files are like those of Linux.
 with tempfile.TemporaryDirectory() as folder:
@@ -377,6 +415,9 @@ send.onclick = async () => { log.append(" You: " + box.innerText); box.textConte
   for (let part; !(part = await reader.read()).done;) log.append(decoder.decode(part.value)); };</script>"""
 
 
+FEED = b"""<?xml version="1.0"?><rss version="2.0"><channel><title>News</title><item><title>First &amp; best</title></item></channel></rss>"""
+
+
 class Site(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/stream":
@@ -387,7 +428,7 @@ class Site(BaseHTTPRequestHandler):
                 self.wfile.write(word.encode())
                 self.wfile.flush()
             return
-        if self.path == "/hang":
+        if self.path in ("/hang", "/silent"):
             time.sleep(8)
         if self.path == "/slow":
             time.sleep(1.5)
@@ -396,9 +437,9 @@ class Site(BaseHTTPRequestHandler):
             self.send_header("Location", "/")
         else:
             self.send_response(404 if self.path == "/missing" else 200)
-            self.send_header("Content-Type", {"/red": "image/png", "/file": "application/zip"}.get(self.path, "text/html"))
+            self.send_header("Content-Type", {"/red": "image/png", "/file": "application/zip", "/feed": "text/xml"}.get(self.path, "text/html"))
         self.end_headers()
-        self.wfile.write({"/red": RED, "/images": IMAGE_SITE, "/slowpage": SLOW_SITE, "/links": LINKS, "/form": FORM_SITE.encode(), "/chat": CHAT_SITE.encode(),
+        self.wfile.write({"/red": RED, "/feed": FEED, "/short": b"<p>Short<img src=/hang>", "/closing": b"<button onclick=window.open('/closing')>Open</button><button onclick=window.close()>Bye</button>", "/images": IMAGE_SITE, "/slowpage": SLOW_SITE, "/links": LINKS, "/form": FORM_SITE.encode(), "/chat": CHAT_SITE.encode(),
             "/structure": STRUCTURE_SITE.encode(), "/math": MATH_SITE.encode(), "/view": VIEW_SITE.encode(), "/busy": BUSY_SITE.encode(), "/many": MANY_SITE.encode(),
             "/ads": b"Text<script src=http://doubleclick.net/a.js></script><script src=http://x.doubleclick.net/a.js></script>"}.get(
             self.path, self.path.encode() if self.path.startswith("/result") else SITE))
@@ -473,6 +514,74 @@ def check_input(browser, base):
     assert browser.evaluate("document.elementFromPoint(100, 50).tagName") == "IMG"
 
 
+def check_trouble(browser, base):
+    """Slow sites, and pages that close themselves."""
+    def interrupted_load():
+        threading.Timer(0.4, setattr, (browser, "interrupted", True)).start()
+        begin = time.monotonic()
+        try:
+            browser.load(base + "silent")
+            sys.exit("a silent site was loaded")
+        except chrome.PageError:
+            assert time.monotonic() - begin < 2
+        browser.interrupted = False
+
+    interrupted_load()
+    try:
+        browser.act([], 1)
+        sys.exit("there was no page")
+    except chrome.Gone:
+        pass
+    begin = time.monotonic()
+    assert "Short" in browser.load(base + "short")[3] and time.monotonic() - begin < 4
+    html = browser.load(base + "feed")[3]
+    assert "News" in html and "First &amp; best" in html, html
+    try:
+        opened = browser.act([], controls(browser.load(base + "closing")[3])["Open"])[3]  # Only such a page may close itself.
+        browser.act([], controls(opened)["Bye"])
+        sys.exit("a closed page was read")
+    except chrome.Gone:
+        pass
+    assert "late" in browser.load(base)[3]
+
+
+def check_pages(program, base):
+    """Chrome stops by itself, and while it loads a page, and while it starts."""
+    pages = helper.Pages(program)
+    try:
+        old = pages.browser
+        old.process.kill()
+        old.process.wait()
+        loader, status, _, body = pages.get(base, "x")
+        assert (loader, status) == ("Chrome", 200) and b"late" in body and pages.browser is not old
+        assert not Path(old.profile.name).exists()
+        last, results = pages.browser, []
+        thread = threading.Thread(target=lambda: results.append(pages.get(base + "silent", "x")))
+        thread.start()
+        time.sleep(0.5)
+    finally:
+        begin = time.monotonic()
+        pages.close()
+    thread.join(5)
+    assert results == [helper.OUTDATED] and time.monotonic() - begin < 5 and not Path(last.profile.name).exists()
+
+    made, real = [], chrome.Chrome.call
+
+    def interrupt(self, *_, **__):
+        made.append(self)
+        raise KeyboardInterrupt
+
+    chrome.Chrome.call = interrupt
+    try:
+        chrome.Chrome(program)
+        sys.exit("Ctrl+C was ignored")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        chrome.Chrome.call = real
+    assert made[0].process.returncode is not None and not Path(made[0].profile.name).exists()
+
+
 def check_view(browser, base):
     def look(where, *points):
         """Returns the colors at these heights, and which part of the palette they are from."""
@@ -499,6 +608,7 @@ def check_view(browser, base):
 
 if program := chrome.find():
     site = ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    site.handle_error = lambda *_: None  # Chrome leaves slow pages before their end.
     threading.Thread(target=site.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{site.server_port}/"
     browser = chrome.Chrome(program)
@@ -536,6 +646,7 @@ if program := chrome.find():
                 first = pixels[len(pixels) // 2] >> 4
                 assert colors[first * 2:first * 2 + 2] == images.color(n * 6, 0, 255 - n * 6).to_bytes(2, "little"), n
         assert browser.load(base + "missing")[1] == 404
+        check_trouble(browser, base)
         check_input(browser, base)
         assert "Text" in browser.load(base + "ads")[3]
         assert [e["params"].get("blockedReason") for e in browser.events if e["method"] == "Network.loadingFailed"] == ["inspector"] * 2
@@ -554,8 +665,9 @@ if program := chrome.find():
         browser.interrupted = False
         html = browser.load(base + "links")[3]
         assert re.findall('href="(.*?)"', html) == ["/b", "/c", "http://other.org//x", "https://e.org/%C3%BF"] and "Pic" in html and "no" not in html
-        assert 10240 < len(html) < 25000  # NetCE has room for 10240.
+        assert 10048 < len(html) < 25000  # TEXT_SIZE in page.c is 10048.
     finally:
         browser.close()
+    check_pages(program, base)
     assert browser.process.returncode is not None and not Path(browser.profile.name).exists()
 print("all helper tests passed" + ("" if program else ", without Chrome"))

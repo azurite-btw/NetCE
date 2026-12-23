@@ -8,6 +8,7 @@ import json
 import os
 import select
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
@@ -24,6 +25,7 @@ ACT_TIME = 20    # The same after input.
 IMAGE_TIME = 4
 ENOUGH_TEXT = 1000  # With this many characters, nothing else that still loads delays the text, such as images or ads.
                     # With less, the page may still be about to build itself.
+SHORT_TIME = 1.5  # Such a page is taken when its text stays the same this long and no script waits for anything.
 PENDING_TIME = 8  # The text may stay the same this long while the page waits for an answer, as from a chatbot.
 REREAD_TIME = 2
 COMMAND_TIME = 5
@@ -42,6 +44,10 @@ class ChromeError(Exception):
     """Chrome itself failed, not the page."""
 
 
+class Stopped(ChromeError):
+    """Chrome is no longer running."""
+
+
 class PageError(Exception):
     """The page could not be loaded."""
 
@@ -51,7 +57,8 @@ class Gone(PageError):
 
 
 def is_text(kind):
-    return kind.startswith("text/") or "html" in kind or "json" in kind  # Chrome shows JSON as text.
+    # Chrome shows JSON and XML as text, such as news feeds.
+    return kind.startswith("text/") or "html" in kind or "json" in kind or "xml" in kind and not kind.startswith("image/")
 
 
 def find():
@@ -68,6 +75,7 @@ class Chrome:
             ["sh", "-c", f'exec "$0" "$@" 3<&{read_end} 4>&{write_end}', program, "--headless=new",
              "--remote-debugging-pipe", f"--user-data-dir={self.profile.name}", "--no-first-run",
              "--no-default-browser-check", "--disable-extensions", "--disable-sync", "--mute-audio",
+             "--disable-component-update",  # They take 100 MB, again for every new profile.
              "--window-size=1024,900", "--force-device-scale-factor=1", "about:blank"],
             pass_fds=(read_end, write_end), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, start_new_session=True)
@@ -77,12 +85,13 @@ class Chrome:
         self.last_id = 0
         self.events = []
         self.session = None  # Of the open page.
+        self.world = 0  # Where page.js runs. No world has this number.
         self.interrupted = False  # Set by another thread when nobody waits for the current page any more.
         self.first = 1  # The next page's first number, so that numbers from an older page don't fit.
         try:
             self.call("Browser.setDownloadBehavior", behavior="deny", timeout=20)
             self.blank = self.tabs()  # Without any tab, Chrome might exit.
-        except ChromeError:
+        except BaseException:  # Also Ctrl+C. The profile must not stay behind.
             self.close()
             raise
 
@@ -94,7 +103,15 @@ class Chrome:
         except subprocess.TimeoutExpired:
             self.process.kill()
             self.process.wait()
+        try:
+            os.killpg(self.process.pid, signal.SIGKILL)  # After a crash, its other processes still write files for a moment.
+        except (ProcessLookupError, PermissionError):  # Usually, there are none left. macOS has another error for that.
+            pass
+        end = time.monotonic() + 2
         self.profile.cleanup()
+        while os.path.exists(self.profile.name) and time.monotonic() < end:
+            time.sleep(0.05)
+            self.profile.cleanup()
 
     def receive(self, end):
         """Returns the next message, or None when the time is over."""
@@ -103,7 +120,7 @@ class Chrome:
                 return None
             data = os.read(self.read_fd, 1 << 20)
             if not data:
-                raise ChromeError("Chrome stopped")
+                raise Stopped("Chrome stopped")
             self.buffer += data
         message, self.buffer = self.buffer.split(b"\0", 1)
         message = json.loads(message)
@@ -122,7 +139,7 @@ class Chrome:
             while data:
                 data = data[os.write(self.write_fd, data):]
         except OSError as error:
-            raise ChromeError("Chrome stopped") from error
+            raise Stopped("Chrome stopped") from error
         return self.last_id
 
     def call(self, method, session=None, timeout=COMMAND_TIME, **params):
@@ -174,7 +191,7 @@ class Chrome:
         self.events.clear()
         self.open_tab(self.call("Target.createTarget", url="about:blank")["targetId"])
         end = time.monotonic() + LOAD_TIME
-        answer = self.call("Page.navigate", self.session, timeout=LOAD_TIME, url=url)
+        answer = self.navigate(url, end)
         if error := answer.get("errorText"):
             info = self.document()
             if error == "net::ERR_ABORTED" and not is_text(info["mimeType"]):  # A download.
@@ -182,6 +199,20 @@ class Chrome:
             raise PageError(error)
         self.settle(end)
         return self.read(room)
+
+    def navigate(self, url, end):
+        """Returns Chrome's answer, which comes when the site sends something."""
+        number = self.send("Page.navigate", self.session, url=url)
+        while time.monotonic() < end and not self.interrupted:
+            message = self.receive(min(end, time.monotonic() + 0.1)) or {}
+            if message.get("id") == number:
+                if "error" in message:
+                    raise PageError(message["error"]["message"])
+                return message["result"]
+            if "method" in message:
+                self.events.append(message)
+        self.session = None  # The tab does not react until the site answers.
+        raise PageError("The site did not answer")
 
     def act(self, changes, go, room=0):
         """Changes fields, given as pairs of number and text, and presses go. Returns the same as load().
@@ -216,6 +247,8 @@ class Chrome:
             self.events.clear()
             self.open_tab(tab)
             self.settle(end)
+        elif not self.tabs() - self.blank:
+            raise Gone("The page has closed itself")
         return self.read(room)
 
     def netce(self, name, *values):
@@ -277,7 +310,9 @@ class Chrome:
                 state, now = "", -1
             if size is None or abs(now - size) > (0 if pending_time else size / 100):
                 size, since = now, time.monotonic()
-            if moving and state == "interactive" and now >= ENOUGH_TEXT and time.monotonic() - since >= quiet_time:
+            quiet = time.monotonic() - since
+            if moving and state == "interactive" and (now >= ENOUGH_TEXT and quiet >= quiet_time
+                                                      or now and not pending and quiet >= SHORT_TIME):
                 return
 
     def document(self):

@@ -74,6 +74,7 @@ udevadm control --reload
 udevadm trigger --subsystem-match=usb --attr-match=idVendor=16c0
 """
 REFUSED = (403, 429, 503)  # Typical answers to automated browsers.
+OUTDATED = "nobody", 503, {}, b""  # The answer to a request that NetCE has given up.
 
 # NetCE ignores these, so they would only take time on the USB cable.
 INVISIBLE = re.compile(rb"<(script|style|svg|template)\b.*?</\1\s*>|<!--(?:-?>|.*?-->)", re.I | re.S)
@@ -98,9 +99,9 @@ def fetch(url, user_agent):
         answer = connection.getresponse()
         headers = {name: value for name in ("Content-Type", "Content-Encoding", "Location")
                    if (value := answer.getheader(name))}
-        kind = headers.get("Content-Type", "text/html").lower()
+        kind = headers.setdefault("Content-Type", "text/html").lower()
         body = b""
-        if kind.startswith("text/") or "html" in kind:
+        if chrome.is_text(kind):
             end = time.monotonic() + LOAD_TIME
             while len(body) < MAX_BODY and time.monotonic() < end and (data := answer.read1(65536)):
                 body += data
@@ -143,7 +144,9 @@ class Pages:
         self.moved = None  # A loaded page and its new address, which NetCE will ask for next.
         self.images = []  # Of the last page, as far as they are ready. NetCE asks for them after the text.
         self.worker = None  # Makes them while NetCE already gets the text.
-        self.lock = threading.Lock()
+        self.lock = threading.Lock()  # For the browser.
+        self.newest = 0  # The number of the last request. NetCE no longer waits for the ones before.
+        self.counting = threading.Lock()
         if program:
             self.start_browser()
 
@@ -154,6 +157,14 @@ class Pages:
             print(f"Chrome did not start: {error}", flush=True)
 
     def close(self):
+        self.new_request()
+        if not self.lock.acquire(timeout=2):
+            if browser := self.browser:
+                browser.process.kill()  # A page keeps it busy. Whoever uses it notices.
+            self.lock.acquire()
+        self.close_browser()
+
+    def close_browser(self):
         self.interrupt()
         self.finish_images()
         if self.browser:
@@ -165,16 +176,28 @@ class Pages:
         if self.browser:
             self.browser.interrupted = True
 
+    def new_request(self):
+        """Returns its number."""
+        with self.counting:
+            self.newest += 1
+            number = self.newest
+        self.interrupt()
+        return number
+
     def finish_images(self):
         if self.worker:
             self.worker.join()
 
-    def forget_page(self):
-        """Call this before using the browser."""
+    def forget_page(self, number):
+        """Call this before using the browser. Returns False if there is a newer request."""
         self.finish_images()
         self.moved, self.images = None, []
-        if self.browser:
-            self.browser.interrupted = False
+        with self.counting:
+            if number != self.newest:
+                return False
+            if self.browser:
+                self.browser.interrupted = False
+        return True
 
     def start_images(self, take):
         def work():
@@ -192,17 +215,22 @@ class Pages:
         """Returns who loaded the page, the status, the headers and the body. room is for images, in bytes."""
         if url.startswith(IMAGES):
             return self.get_image(url[len(IMAGES):])
-        parts = urlsplit(url)
-        if parts.scheme not in ("http", "https") or not parts.hostname:
+        try:
+            parts = urlsplit(url)
+        except ValueError:
+            parts = None
+        if not parts or parts.scheme not in ("http", "https") or not parts.hostname:
             return "helper", 400, {"Content-Type": "text/plain"}, b"This is not a web address."
         moved = self.moved
         if moved and same_page(moved[0], url):
             self.moved = None
             return moved[1]
-        self.interrupt()
+        number = self.new_request()
         with self.lock:
-            self.forget_page()
-            return self.browse(url, room) or ("helper", *fetch_or_explain(url, user_agent))
+            page = self.browse(url, room, number) if self.forget_page(number) else None
+        if not page and number != self.newest:
+            return OUTDATED
+        return page or ("helper", *fetch_or_explain(url, user_agent))
 
     def get_large_image(self, number):
         with self.lock:
@@ -230,9 +258,10 @@ class Pages:
     def act(self, changes, go, room=0):
         """The same as get() for input on the last page."""
         text = {"Content-Type": "text/plain"}
-        self.interrupt()
+        number = self.new_request()
         with self.lock:
-            self.forget_page()
+            if not self.forget_page(number):
+                return OUTDATED
             if not self.browser:
                 return "helper", 410, text, b"This page is no longer open."
             try:
@@ -245,7 +274,7 @@ class Pages:
                 return "Chrome", 502, text, f"Your computer could not load this page.\n\n{error}".encode()
             except chrome.ChromeError as error:
                 print(f"Chrome will start again: {error}", flush=True)
-                self.close()
+                self.close_browser()
                 return "Chrome", 410, text, b"This page is no longer open."
             self.start_images(take)
         if not chrome.is_text(kind):
@@ -256,19 +285,23 @@ class Pages:
             headers["X-NetCE-Address"] = address
         return "Chrome", 200, headers, html.encode("utf-8", "replace")
 
-    def browse(self, url, room):
+    def browse(self, url, room, number, again=True):
         """Returns None if Chrome can't load the page."""
         if self.program and not self.browser:
             self.start_browser()
-        if not self.browser:
+        if not self.browser or number != self.newest:
             return None
+        start = time.monotonic()
         try:
             address, status, kind, html, take = self.browser.load(url, room if images.Image else 0)
         except chrome.PageError:
             return None
         except chrome.ChromeError as error:
             print(f"Starting Chrome again: {error}", flush=True)
-            self.close()
+            self.close_browser()
+            # If it had stopped before, there is enough time left for this page.
+            if again and isinstance(error, chrome.Stopped) and time.monotonic() - start < 3:
+                return self.browse(url, room, number, False)
             return None
         if status in REFUSED:
             return None
@@ -532,7 +565,9 @@ def main():
     except KeyboardInterrupt:
         interrupted = True
     finally:
-        signal.signal(signal.SIGINT, signal.SIG_IGN)  # A second Ctrl+C must not leave network changes behind.
+        for name in ("SIGINT", "SIGTERM", "SIGHUP"):  # A second one must not leave network changes or files behind.
+            if hasattr(signal, name):
+                signal.signal(getattr(signal, name), signal.SIG_IGN)
         if bridge:
             bridge.stop(interrupted)
         if pages:
