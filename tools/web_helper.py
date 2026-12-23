@@ -209,7 +209,11 @@ class Pages:
         with self.lock:
             self.finish_images()
             try:
-                data = self.browser.take_large_image(int(number)) if self.browser and re.fullmatch("[0-9]{1,3}", number) else b""
+                data = b""
+                if self.browser and re.fullmatch("[0-9]{1,3}", number):
+                    data = self.browser.take_large_image(int(number))
+                elif self.browser and re.fullmatch("up|down|left|right|top|bottom|at[0-9]{1,3}", number):  # Of the page itself.
+                    data = self.browser.take_view(number)
             except (chrome.PageError, chrome.ChromeError, OSError) as error:  # If Chrome stopped, the next page notices.
                 print(f"No large image: {error}", flush=True)
                 data = b""

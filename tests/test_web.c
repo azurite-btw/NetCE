@@ -914,8 +914,28 @@ static void test_images(void) {
     sites[3].answer = "HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n", sites[3].len = 0;
     web_open_image(&state);
     run(100);
-    assert(state.focus == FOCUS_VIEWPORT && strstr(state.status_msg, "can't be shown larger") && images_selected() == 1);
+    assert(state.focus == FOCUS_VIEWPORT && strstr(state.status_msg, "This picture can't") && images_selected() == 1);
     images_close_large();
+
+    /* Pictures of the page. */
+    state.max_scroll_y = 200;
+    state.tab->scroll_y = 100;
+    sites[3].start = "- 10.84.0.1 GET netce:images/at50/large ";
+    sites[3].answer = large, sites[3].len = (size_t)n;
+    web_open_view(&state);
+    run(400);
+    assert(state.focus == FOCUS_IMAGE && gfx_vbuffer[VIEWPORT_Y][0] == 50);
+    gfx_vbuffer[VIEWPORT_Y][0] = 99;
+    sites[3].start = "- 10.84.0.1 GET netce:images/down/large ";
+    web_move_view(&state, "down");
+    run(20);
+    web_move_view(&state, "down"); /* Again while it arrives. */
+    run(400);
+    assert(state.focus == FOCUS_IMAGE && gfx_vbuffer[VIEWPORT_Y][0] == 50 && gfx_vbuffer[NAVBAR_Y - 1][319] == 77);
+    state.focus = FOCUS_VIEWPORT;
+    images_close_large();
+    assert(gfx_palette[48] == before);
+    state.max_scroll_y = state.tab->scroll_y = 0;
 
     /* Another page while the images arrive. */
     web_reload(&state);

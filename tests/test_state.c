@@ -93,6 +93,9 @@ bool web_available(void) { return with_web; }
 void web_show(BrowserState *state) { (void)state; }
 void web_reload(BrowserState *state) { (void)state; reloads++; }
 void web_screenshot(BrowserState *state) { (void)state; screenshots++; }
+static const char *moved = "";
+void web_open_view(BrowserState *state) { state->focus = FOCUS_IMAGE; }
+void web_move_view(BrowserState *state, const char *where) { (void)state; moved = where; }
 void web_open_image(BrowserState *state) { state->focus = FOCUS_IMAGE; }
 static int submits, submitted;
 void web_submit(BrowserState *state, int link) { (void)state; submits++; submitted = link; }
@@ -700,6 +703,15 @@ static void test_web_page_keys(void) {
     }
     assert(page_lines() == 60 && page_links() == 4);
     s.max_scroll_y = 8 + 60 * PAGE_LINE_H + 4 - VIEWPORT_H; /* As when drawn. */
+
+    press(4, kb_Prgm);
+    assert(s.focus == FOCUS_IMAGE);
+    press(5, kb_RParen);
+    assert(strcmp(moved, "bottom") == 0);
+    hold(7, kb_Down, 200);
+    assert(strcmp(moved, "down") == 0 && s.tab->selected_link == 0);
+    press(4, kb_Prgm);
+    assert(s.focus == FOCUS_VIEWPORT);
 
     press(7, kb_Down);
     assert(s.tab->selected_link == 1 && s.tab->scroll_y == 0);

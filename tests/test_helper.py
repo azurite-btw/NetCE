@@ -98,6 +98,9 @@ class FakeChrome:
             raise chrome.PageError("There is no such image")
         return f"large {number}".encode()
 
+    def take_view(self, where):
+        return where.encode()
+
     def close(self):
         pass
 
@@ -120,6 +123,7 @@ assert helper.parse_input(b"3=a+%26%C3%A9%0Ab&4=&go=12") == ([(3, "a &\u00e9\nb"
 assert post(server, "3=new+text&go=5", room="99") == (200, "https://a.com/xxxxx", b"[(3, 'new text')]")
 assert ask(server, helper.IMAGES + "0")[2] == (b"99" if images.Image else b"0")
 assert ask(server, helper.IMAGES + "3/large")[0::2] == (200, b"large 3")
+assert ask(server, helper.IMAGES + "at50/large")[0::2] == (200, b"at50")
 long_page = "".join(f"<p>Line {n * n % 97} of a page</p>" for n in range(900))
 FakeChrome.load, real_load = lambda self, url, room: (url, 200, "text/html", long_page, None), FakeChrome.load
 for encoding in ("netce", "identity"):
@@ -135,7 +139,7 @@ for encoding in ("netce", "identity"):
     connection.close()
 FakeChrome.load = real_load
 assert post(server, "3=new+text&go=5", room="99")[0] == 200  # The images below belong to this page.
-for number in ("1", "", "x", "-1", "0/", "9999", "7/large", "x/large", "/large"):
+for number in ("1", "", "x", "-1", "0/", "9999", "7/large", "at/large", "x/large", "/large"):
     assert ask(server, helper.IMAGES + number)[0::2] == (404, b""), number
 with socket.create_connection(("127.0.0.1", server.server_port), timeout=5) as connection:  # Two on one connection.
     for _ in range(2):
@@ -343,6 +347,11 @@ STRUCTURE = ("<TABLE><CAPTION>Cap</CAPTION><TR><NETCEHEAD><TD>Name</TD><TD x=40>
              '<TR><TD x=40><a href="/x">2005</a></TD></TR><TR>Both</TR></TABLE>', "<TR><NETCEHEAD>value 0</TR><DD>Column 1: value 1</DD>",
              "<TD><H2>Layout</H2></TD><TD>right</TD>", "<div> Jan  Feb </div>")
 # Formulas, boxes next to each other, and what only looks like that.
+# 40 bands of 100 pixels, green for even numbers, under a red menu that stays. Then a button, 600 pixels from the left.
+VIEW_SITE = """<!DOCTYPE html><style>body{margin:0;width:900px}p{margin:0;height:100px;color:transparent}</style>
+<nav style="position:fixed;top:0;left:0;width:100%;height:50px;background:red">Menu</nav>""" + "".join(
+    f"<p style='background:{'#0f0' if n % 2 == 0 else '#00f'}'>Band {n:02}</p>" for n in range(40)) + """
+<button style="margin-left:600px" onclick="document.body.append(innerWidth)">Go</button>"""
 MATH_SITE = """<!DOCTYPE html><meta charset=utf-8><title>T</title><style>.r div{float:left;width:33%%}.r{overflow:auto}</style><p>If <math><mi>a</mi><mo>\u2260</mo><mn>0</mn></math> then</p>
 <math display=block><mi>x</mi><mo>=</mo><mfrac><mrow><mo>\u2212</mo><mi>b</mi><mo>\u00b1</mo><msqrt><msup><mi>b</mi><mn>2</mn></msup><mo>\u2212</mo><mn>4</mn>
 <mi>a</mi><mi>c</mi></msqrt></mrow><mrow><mn>2</mn><mi>a</mi></mrow></mfrac></math><p>x<sup>2</sup> 1<sup>st</sup></p>
@@ -382,7 +391,7 @@ class Site(BaseHTTPRequestHandler):
             self.send_header("Content-Type", {"/red": "image/png", "/file": "application/zip"}.get(self.path, "text/html"))
         self.end_headers()
         self.wfile.write({"/red": RED, "/images": IMAGE_SITE, "/slowpage": SLOW_SITE, "/links": LINKS, "/form": FORM_SITE.encode(), "/chat": CHAT_SITE.encode(),
-            "/structure": STRUCTURE_SITE.encode(), "/math": MATH_SITE.encode(), "/many": MANY_SITE.encode(),
+            "/structure": STRUCTURE_SITE.encode(), "/math": MATH_SITE.encode(), "/view": VIEW_SITE.encode(), "/many": MANY_SITE.encode(),
             "/ads": b"Text<script src=http://doubleclick.net/a.js></script><script src=http://x.doubleclick.net/a.js></script>"}.get(
             self.path, self.path.encode() if self.path.startswith("/result") else SITE))
 
@@ -456,6 +465,29 @@ def check_input(browser, base):
     assert browser.evaluate("document.elementFromPoint(100, 50).tagName") == "IMG"
 
 
+def check_view(browser, base):
+    def look(where, *points):
+        """Returns the colors at these heights, and which part of the palette they are from."""
+        colors, pixels = decode(browser.take_view(where), [320 * 196], 208)[0]
+        found = [pixels[y * 320 + 160] - 48 for y in points]
+        return [colors[n * 2:n * 2 + 2] for n in found], {n >= 104 for n in found}, colors
+
+    red, green, blue = (images.color(*rgb).to_bytes(2, "little") for rgb in ((255, 0, 0), (0, 255, 0), (0, 0, 255)))
+    button = re.search("netcebutton n=([0-9]+)", browser.load(base + "view")[3])[1]
+    top, first_half, before = look("at0", 10, 50, 100)
+    assert top == [red, green, blue]
+    half, second_half, colors = look("at50", 10)
+    assert first_half == {False} and second_half == {True} and before[:208] == colors[:208]
+    assert 1500 < browser.evaluate("scrollY") < 2100 and half[0] != red  # The menu is gone.
+    y = browser.evaluate("scrollY")
+    assert look("down", 10)[1] == {False} and browser.evaluate("scrollY") - y == 235
+    browser.take_view("right")
+    assert browser.evaluate("scrollX") > 300
+    browser.take_view("bottom")
+    assert "1024" in browser.act([], int(button))[3] and browser.evaluate(
+        "document.querySelector('nav').checkVisibility({ visibilityProperty: true, opacityProperty: true })")
+
+
 if program := chrome.find():
     site = ThreadingHTTPServer(("127.0.0.1", 0), Site)
     threading.Thread(target=site.serve_forever, daemon=True).start()
@@ -481,6 +513,7 @@ if program := chrome.find():
             except chrome.PageError:
                 pass
             assert "netceimg" not in browser.load(base + "images", 0)[3]
+            check_view(browser, base)
             # They don't fit in one window, and are smaller than usual to fit in NetCE's memory.
             html, take = browser.load(base + "many", 3000)[3:]
             assert html.count("<netceimg w=76 h=77>") == 40, html

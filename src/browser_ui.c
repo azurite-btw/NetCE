@@ -408,6 +408,7 @@ static void draw_help(int y) {
         { "COS (F)", "Find text on the page" },
         { "ENTER", "Open, press, type or send" },
         { "2ND", "Select an image, ENTER enlarges it" },
+        { "PRGM", "Show the page as a picture" },
         { "ALPHA", "Show link, or type digit/symbol" },
         { "CLEAR", "Erase text, close or quit" },
         { "DEL", "Delete text, bookmark or tab" },
@@ -415,7 +416,7 @@ static void draw_help(int y) {
     };
     print_heading("NetCE Browser Controls", y);
     y += 16;
-    for (int i = 0; i < 14; i++, y += 11) {
+    for (int i = 0; i < 15; i++, y += 11) {
         print(keys[i][0], CONTENT_X, y, COL_TEXT_PRIMARY);
         print(keys[i][1], CONTENT_X + 64, y, COL_TEXT_SECONDARY);
     }
@@ -823,7 +824,7 @@ void browser_ui_draw(BrowserState *state) {
         if (!moved) gfx_FillScreen(COL_BG_PRIMARY); /* Faster than filling only the page area. */
         if (is_web) draw_web_page(state, moved ? drawn_link[1] : -1);
         else if (state->focus == FOCUS_TABS) draw_tabs(state);
-        else if (state->focus == FOCUS_IMAGE) print_centered("Loading image...", 0, SCREEN_WIDTH, VIEWPORT_Y + VIEWPORT_H / 2 - 4, COL_TEXT_SECONDARY);
+        else if (state->focus == FOCUS_IMAGE) print_centered("Loading picture...", 0, SCREEN_WIDTH, VIEWPORT_Y + VIEWPORT_H / 2 - 4, COL_TEXT_SECONDARY);
         else draw_page(state);
     } else {
         if (!same_page || state->focus == FOCUS_IMAGE) { /* The large image arrives on the screen only. */

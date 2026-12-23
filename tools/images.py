@@ -99,6 +99,21 @@ def encode_large(png):
     return palette(picture, LARGE_COLORS) + compress(area.tobytes())
 
 
+def encode_view(png, before):
+    """Returns the data and its colors. Each picture uses the half of the palette that the one before didn't.
+
+    NetCE draws it over that one while it arrives, and both must have the right colors then.
+    """
+    half = LARGE_COLORS // 2
+    picture = Image.open(io.BytesIO(png)).convert("RGB").resize((LARGE_W, LARGE_H))  # Chrome may round differently.
+    picture = picture.quantize(half, method=Image.Quantize.MEDIANCUT, kmeans=2)
+    old = before or bytes(half * 4)
+    first = half if before and before[-1:] == b"\0" else 0  # The mark says which half was used.
+    new = palette(picture, half)
+    colors = old[:half * 2] + new if first else new + old[half * 2:half * 4]
+    return colors + compress(bytes(n + FIRST_COLOR + first for n in picture.tobytes())), colors + (b"\1" if first else b"\0")
+
+
 def encode(picture):
     few = picture.quantize(16, method=Image.Quantize.MEDIANCUT, kmeans=2)
     pixels = picture.quantize(palette=few, dither=Image.Dither.FLOYDSTEINBERG).tobytes()

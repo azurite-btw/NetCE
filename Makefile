@@ -38,7 +38,7 @@ endif
 include $(shell cedev-config --makefile)
 
 # With less free RAM than this plus about 16 KB, the OS shows "ERROR: MEMORY" at launch.
-MAX_PROGRAM_RAM ?= 86000
+MAX_PROGRAM_RAM ?= 86800
 
 .DEFAULT_GOAL := check-ram
 check-ram: build

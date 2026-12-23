@@ -166,11 +166,25 @@ Typing works as in the address bar, with up to 31 characters. Upper and lower ca
 
 | Key | Action |
 |---|---|
+| `PRGM` | Show the page as a picture, the way Chrome draws it. See [Pages as pictures](#pages-as-pictures) |
 | `2ND` | Select the first image on screen or below, then the next one in the order of the page |
 | `ENTER` | Show the selected image as large as the page area allows |
 | `Y=` or `CLEAR` | Return from the large image to the same place on the page |
 
 With an image selected, `CLEAR` only removes the selection. Any other key removes it and does its usual work.
+
+### Pages as pictures
+
+`PRGM` on a web page shows it as Chrome draws it in a window 480 pixels wide, at two thirds of the size. It starts near the part that the text view shows. Each picture takes a few seconds.
+
+| Key | Action |
+|---|---|
+| `UP` / `DOWN` or `-` / `+` | Scroll by most of a screen |
+| `LEFT` / `RIGHT` | Move sideways on pages that are wider |
+| `(` / `)` | Top or bottom of the page |
+| `PRGM`, `Y=` or `CLEAR` | Return to the text |
+
+Links, buttons and fields work only in the text view. Menus and banners that stay on screen are hidden, except at the top of the page. It needs the helper with Chrome and Pillow.
 
 ### Fields on web pages
 
@@ -335,7 +349,7 @@ The page has only the sizes of its images. After the text, `load_images()` in `w
 
 `start()` first connects to `tools/web_helper.py` and sends it the full address, as to a proxy. `step()` connects directly instead if the helper refuses, does not answer within 5 seconds, or the gateway is not the bridge. In the helper, `Pages` decides who loads the page:
 
-- `chrome.py` controls Chrome through a pipe, with one tab per page. The last page stays open for input: `POST netce:act` changes its fields and presses a button with real events, waits for the result for 20 seconds at most, and sends the page again. It waits for the page to load and its text to stop changing, for 15 seconds at most. An image that still loads does not delay the text: images are made while the text is sent. A newer request ends the waiting for the page before. Then `page.js` turns what is visible into HTML with only the tags that `html.c` knows. It also puts the article first and decides where the columns of a table start, because only it sees the whole table. Short boxes that Chrome shows next to each other stay on one line, and formulas become text such as `x = (-b +/- sqrt(b^2 - 4ac))/(2a)`. If the address changed, NetCE first gets a redirect to the new one, and the loaded page is kept for its next request.
+- `chrome.py` controls Chrome through a pipe, with one tab per page. The last page stays open for input: `POST netce:act` changes its fields and presses a button with real events, waits for the result for 20 seconds at most, and sends the page again. It waits for the page to load and its text to stop changing, for 15 seconds at most. An image that still loads does not delay the text: images are made while the text is sent. A newer request ends the waiting for the page before. Then `page.js` turns what is visible into HTML with only the tags that `html.c` knows. It also puts the article first and decides where the columns of a table start, because only it sees the whole table. Short boxes that Chrome shows next to each other stay on one line, and formulas become text such as `x = (-b +/- sqrt(b^2 - 4ac))/(2a)`. For pictures of a page, NetCE asks for `netce:images/<where>/large`, such as `down`. `take_view()` scrolls the page in Chrome and sends a screenshot in the format of the large images. Each one uses the half of the palette that the one before did not, because it is drawn over that one. If the address changed, NetCE first gets a redirect to the new one, and the loaded page is kept for its next request.
 - `fetch()` loads the page without scripts if Chrome is missing, fails or gets an answer in `REFUSED`. It removes scripts, styles, drawings and comments. Its own errors are pages with status 502.
 
 `Bridge` keeps the bridge running, and waits for it to clean up at the end. `python3 tests/test_helper.py` tests all of this.

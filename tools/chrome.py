@@ -18,6 +18,7 @@ import images
 NAMES = ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser",
          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 LOAD_TIME = 15   # Seconds until the page is taken as it is. NetCE gives up after 30.
+VIEW_W = 480  # How wide pages are in pictures of them. NetCE shows these at two thirds of their size.
 QUIET_TIME = 0.6  # The text must stay the same this long after loading.
 ACT_TIME = 20    # The same after input.
 IMAGE_TIME = 4
@@ -154,6 +155,7 @@ class Chrome:
                 pass
 
     def open_tab(self, target):
+        self.view_colors = None  # Of the last picture of the page. None without one.
         self.session = self.call("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
         self.call("Page.enable", self.session)
         self.call("Network.enable", self.session)
@@ -189,6 +191,7 @@ class Chrome:
         if not self.session:
             raise Gone("No page is open")
         self.events.clear()
+        self.end_view()
         try:
             problem = self.netce("problem", changes, go)
         except PageError as error:  # The page has moved to another address by itself.
@@ -298,6 +301,7 @@ class Chrome:
         """Returns the data of one image of the page, as large as NetCE can show it."""
         if not self.session:
             raise Gone("No page is open")
+        self.end_view()
         size = self.netce("enlarge", number, images.LARGE_W, images.LARGE_H)
         if not size:
             raise PageError("There is no such image")
@@ -307,6 +311,29 @@ class Chrome:
         finally:
             self.netce("uncover")
         return images.encode_large(base64.b64decode(answer["data"]))
+
+    def take_view(self, where):
+        """Returns the data of a picture of the page as Chrome shows it, after scrolling. page.js explains where."""
+        if not self.session:
+            raise Gone("No page is open")
+        if self.view_colors is None:
+            self.call("Emulation.setDeviceMetricsOverride", self.session, width=VIEW_W, height=images.LARGE_H * VIEW_W // images.LARGE_W,
+                      deviceScaleFactor=images.LARGE_W / VIEW_W, mobile=False)
+            self.view_colors = b""
+            time.sleep(0.3)  # Many pages change their layout with the width.
+        self.netce("scroll", where)
+        answer = self.call("Page.captureScreenshot", self.session, format="png")
+        data, self.view_colors = images.encode_view(base64.b64decode(answer["data"]), self.view_colors)
+        return data
+
+    def end_view(self):
+        if self.view_colors is not None:
+            self.view_colors = None
+            self.call("Emulation.clearDeviceMetricsOverride", self.session)
+            try:
+                self.netce("unhide")
+            except PageError:  # The page has moved to another address by itself.
+                pass
 
     def take_images(self, boxes):
         sheets = []

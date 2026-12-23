@@ -12,6 +12,8 @@
   const MAX_USED = 10240 + 300; // The memory for a page in page.c, and a little more.
   let used = 0; // At least this much of it.
   const done = new Set(), menus = []; // What is shown already, and what waits until the article has ended.
+  const hidden = []; // By scroll(), with their own styles.
+  const marks = []; // Which element the text was from, and how much came before it.
   let menusWait = true, inCell = false;
   const LINE_W = 304, COLUMN_GAP = 10, MAX_COLUMN = 120, LAST_COLUMN = 90; // In NetCE's pixels.
   // The widths of the characters from the space on, as in font.c.
@@ -213,6 +215,45 @@
       host.remove();
       cover().append(copy);
       return size;
+    },
+    unhide() {
+      for (const [node, css] of hidden.splice(0)) node.style.cssText = css;
+    },
+
+    // Scrolls the page itself. where is "up", "down", "left", "right", "top", "bottom", or "at" and a percentage of NetCE's text.
+    async scroll(where) {
+      this.unhide();
+      document.documentElement.style.setProperty("scrollbar-width", "none", "important");
+      let box = document.scrollingElement || document.documentElement;
+      if (box.scrollHeight <= box.clientHeight + 10) { // Some pages scroll in a box of their own.
+        const inner = [...document.querySelectorAll("body *")].filter(node => node.scrollHeight > node.clientHeight + 10
+          && node.clientHeight > innerHeight / 2 && /auto|scroll/.test(getComputedStyle(node).overflowY));
+        box = inner.sort((a, b) => b.clientWidth - a.clientWidth)[0] || box;
+      }
+      const percent = +where.slice(2), mark = marks.findLast(([before]) => before <= used * percent / 100);
+      if (where === "up" || where === "down") box.scrollBy({ top: innerHeight * (where === "up" ? -0.8 : 0.8), behavior: "instant" });
+      else if (where === "left" || where === "right") box.scrollBy({ left: innerWidth * (where === "left" ? -0.8 : 0.8), behavior: "instant" });
+      else if (where === "top" || !percent) box.scrollTo({ top: where === "bottom" ? box.scrollHeight : 0, behavior: "instant" });
+      else if (mark?.[1].isConnected) {
+        mark[1].scrollIntoView({ block: "start", behavior: "instant" });
+        box.scrollBy({ top: -innerHeight / 4, behavior: "instant" }); // Below menus that stay at the top.
+      }
+      // Menus and banners that stay on screen would fill most of NetCE's. They show only at the top of the page.
+      if (box.scrollTop > innerHeight / 2) {
+        for (const node of document.querySelectorAll("body *")) {
+          if (/fixed|sticky/.test(getComputedStyle(node).position) && !node.contains(box) && !node.querySelector("main, article")) {
+            hidden.push([node, node.style.cssText]);
+            node.style.setProperty("visibility", "hidden", "important");
+            node.style.setProperty("opacity", "0", "important"); // For what is visible inside.
+          }
+        }
+      }
+      const near = [...document.images].filter(image => {
+        const { top, bottom } = image.getBoundingClientRect();
+        return bottom > 0 && top < innerHeight;
+      });
+      await new Promise(end => requestAnimationFrame(() => requestAnimationFrame(end)));
+      await Promise.race([Promise.all(near.map(image => image.decode().catch(() => {}))), new Promise(end => setTimeout(end, 1000))]);
     },
     turn: page => { sheet.style.top = `${-page * ROWS * (MAX_H + 4)}px`; },
 
@@ -460,6 +501,7 @@
     if (node.nodeType === Node.TEXT_NODE) {
       if (muted || parentStyle.visibility !== "visible") return "";
       const text = plain(inPre ? node.data : node.data.replace(/\s+/g, " "));
+      if (text.trim()) marks.push([used, node.parentElement]);
       used += text.trim().length;
       return escape(text);
     }

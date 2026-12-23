@@ -44,7 +44,8 @@ static HttpResponse http;
 static bool getting_images; /* The connection is for the images of a complete page. */
 static int image;           /* The one that arrives, or -1 while the connection waits. */
 static bool image_asked;
-static bool want_large; /* The selected image for the large view, which has not arrived yet. */
+static bool want_large; /* The picture for the large view has not arrived yet. */
+static const char *view; /* Where the helper scrolls for a picture of the page. NULL for the selected image. */
 #define LARGE MAX_IMAGES /* In image */
 static bool connection_used; /* For another image before. */
 static bool sending; /* A form. Its page stays on screen until the answer, so that no text is lost. */
@@ -153,7 +154,7 @@ static void close_large(BrowserState *state, const char *message) {
 }
 
 static void end_images(BrowserState *state, bool failed) {
-    if (failed && image == LARGE && state->focus == FOCUS_IMAGE) close_large(state, "This image can't be shown larger");
+    if (failed && image == LARGE && state->focus == FOCUS_IMAGE) close_large(state, "This picture can't be shown");
     images_stop(failed);
     disconnect();
 }
@@ -161,8 +162,28 @@ static void end_images(BrowserState *state, bool failed) {
 void web_open_image(BrowserState *state) {
     if (getting_images && image >= 0) end_images(state, false);
     want_large = true;
+    view = NULL;
     state->focus = FOCUS_IMAGE;
     browser_redraw_page(state);
+}
+
+void web_open_view(BrowserState *state) {
+    static char where[6] = "at";
+    if (web_state != WEB_DONE || !through_helper) {
+        browser_set_status(state, "Pictures need the helper");
+        return;
+    }
+    browser_append_number(where + 2, state->max_scroll_y > 0 ? (int)((int32_t)state->tab->scroll_y * 100 / state->max_scroll_y) : 0);
+    web_open_image(state);
+    view = where;
+}
+
+void web_move_view(BrowserState *state, const char *where) {
+    if (!view) return;
+    if (image >= 0) end_images(state, false);
+    want_large = true; /* The old picture stays until the new one covers it. */
+    view = where;
+    browser_set_status(state, "Loading...");
 }
 
 static bool connect_helper(void) {
@@ -219,7 +240,9 @@ static void receive_image(BrowserState *state) {
     if (!image_asked) {
         if (status == LWIP_STATUS_CONNECTED) {
             char request[60] = "GET netce:images/";
-            char *end = browser_append_number(request + strlen(request), image == LARGE ? images_selected() : image);
+            char *end = request + strlen(request);
+            if (image == LARGE && view) end = strcpy(end, view) + strlen(view);
+            else end = browser_append_number(end, image == LARGE ? images_selected() : image);
             strcpy(image == LARGE ? strcpy(end, "/large") + 6 : end, " HTTP/1.1\r\nHost: netce\r\n\r\n");
             image_asked = true;
             ended = lwip_socket_write(connection, (const uint8_t *)request, strlen(request)) != LWIP_OK;

@@ -286,6 +286,8 @@ static bool update_web_page(BrowserState *state) {
         web_reload(state);
     } else if (key_pressed(4, kb_Stat) && page_has_fields()) {
         web_submit(state, -1);
+    } else if (key_pressed(4, kb_Prgm) && page_lines()) {
+        web_open_view(state);
     } else if (key_pressed(4, kb_Cos) && page_lines()) {
         start_finding(state);
     } else if (key_pressed(6, kb_Mul | kb_Div) && page_lines()) {
@@ -578,6 +580,17 @@ static void update_page(BrowserState *state) {
     }
 }
 
+static void update_picture(BrowserState *state) {
+    static const struct { uint8_t group, keys; char where[7]; } moves[] = {
+        { 7, kb_Down, "down" }, { 6, kb_Add, "down" }, { 7, kb_Up, "up" }, { 6, kb_Sub, "up" }, { 7, kb_Left, "left" },
+        { 7, kb_Right, "right" }, { 4, kb_LParen, "top" }, { 5, kb_RParen, "bottom" }
+    };
+    if (repeating) return; /* A new picture takes longer than that. */
+    if (key_pressed(1, kb_Yequ) || key_pressed(6, kb_Clear) || key_pressed(4, kb_Prgm)) set_focus(state, FOCUS_VIEWPORT);
+    for (uint8_t i = 0; i < sizeof(moves) / sizeof(moves[0]); i++)
+        if (key_pressed(moves[i].group, moves[i].keys)) web_move_view(state, moves[i].where);
+}
+
 /* Returns false to close the program. */
 static bool handle_keys(BrowserState *state) {
     if (key_pressed(5, kb_Vars)) {
@@ -593,7 +606,7 @@ static bool handle_keys(BrowserState *state) {
             state->needs_redraw = true;
         }
     } else if (state->focus == FOCUS_IMAGE) {
-        if (key_pressed(1, kb_Yequ) || key_pressed(6, kb_Clear)) set_focus(state, FOCUS_VIEWPORT);
+        update_picture(state);
     } else if (state->focus == FOCUS_THEMES) {
         update_theme_selector(state);
     } else if (key_pressed(1, kb_Mode)) {
