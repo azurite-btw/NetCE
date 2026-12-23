@@ -1,11 +1,13 @@
 #include <graphx.h>
 #include <keypadc.h>
 #include <ti/getcsc.h>
+#include <ti/screen.h>
 #include <sys/timers.h>
 #include "config.h"
 #include "browser_state.h"
 #include "browser_ui.h"
 #include "input.h"
+#include "page.h"
 #include "intro.h"
 #include "themes.h"
 #include "web.h"
@@ -13,6 +15,14 @@
 int main(void) {
     IN_PROGRAM static BrowserState state; /* Too large for the stack. */
 
+#ifdef NETCE_APP
+    if (!page_init()) {
+        os_ClrHome();
+        os_PutStrFull("NetCE needs more free RAM.");
+        while (!os_GetCSC()) {}
+        return 1;
+    }
+#endif
     gfx_Begin();
     gfx_SetDrawBuffer();
     browser_state_init(&state);

@@ -4,7 +4,7 @@
 #include <string.h>
 
 /* 8 rows per character, leftmost pixel in the top bit. Capitals are 7 rows high. */
-static const uint8_t font_data[128][8] = {
+HOT_TABLE static const uint8_t font_data[128][8] = {
     /* Bold letters for headings, because drawing these twice would fill their gaps. */
     [  1] = {0x00, 0x00, 0xFE, 0xDB, 0xDB, 0xDB, 0xDB, 0x00}, /* m */
     [  2] = {0x00, 0x00, 0xDB, 0xDB, 0xDB, 0xDB, 0x7E, 0x00}, /* w */
@@ -130,7 +130,7 @@ static const uint8_t font_data[128][8] = {
 };
 
 /* Width of each character, including one blank column (except in characters 1 to 6). */
-static const uint8_t font_spacing[128] = {
+HOT_TABLE static const uint8_t font_spacing[128] = {
     0, 8, 8, 8, 8, 6, 6, 8, 8, 0, 0, 4, 0, 0, 0, 0,
     8, 8, 8, 8, 8, 8, 8, 8, 8, 7, 5, 6, 8, 8, 8, 8,
     3, 2, 4, 6, 6, 6, 6, 2, 3, 3, 6, 6, 3, 5, 2, 6,
@@ -152,7 +152,7 @@ void font_set_clip(uint8_t top, uint8_t bottom) {
     gfx_SetClipRegion(0, top, SCREEN_WIDTH, bottom);
 }
 
-int font_print(const char *text, int count, int x, int y, uint8_t color) {
+HOT int font_print(const char *text, int count, int x, int y, uint8_t color) {
     int first = y < clip_top ? clip_top - y : 0;
     int height = (y + 8 > clip_bottom ? clip_bottom - y : 8) - first;
     if (height <= 0) return x + font_width(text, count); /* The line under a link can still be visible. */
@@ -180,7 +180,7 @@ int font_print_bold(const char *text, int count, int x, int y, uint8_t color) {
     return x;
 }
 
-int font_char_width(char c, bool bold) {
+HOT int font_char_width(char c, bool bold) {
     if (!bold) return font_spacing[(uint8_t)c];
     const char *own = strchr(own_form, c);
     return font_spacing[own ? own - own_form + 1 : (uint8_t)c] + 1;

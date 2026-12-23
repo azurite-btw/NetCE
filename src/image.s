@@ -3,7 +3,7 @@
 ; its color 0, a multiple of 16. skip is what remains of each row of the 320-pixel-wide buffer.
 
 	.assume	adl = 1
-	.section	.text._image_draw, "ax", @progbits
+	.section	.data._image_draw, "ax", @progbits	; In RAM, also in the app. Flash is slower.
 	.global	_image_draw
 
 _image_draw:

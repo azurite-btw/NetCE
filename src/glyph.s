@@ -3,7 +3,7 @@
 ; background, and stopping at the last set pixel of each row, makes this much faster than GraphX.
 
 	.assume	adl = 1
-	.section	.text._glyph_draw, "ax", @progbits
+	.section	.data._glyph_draw, "ax", @progbits	; In RAM, also in the app. Flash is slower.
 	.global	_glyph_draw
 
 _glyph_draw:

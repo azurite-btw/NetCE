@@ -54,7 +54,23 @@ enum {
 };
 
 /* Stores a large variable in the program itself, not in the 53 KB that lwIP-CE's heap shares with all
- * other variables. TLS runs out of memory without this. */
+ * other variables. TLS runs out of memory without this. An app has no such place, so there the largest
+ * variable uses user_memory_take() instead. */
+/* An app runs from the archive, where code is slower. These functions and tables are copied to RAM. */
+#ifdef NETCE_APP
+#define HOT __attribute__((section(".data.hot")))
+#define HOT_TABLE __attribute__((section(".data.table")))
+#else
+#define HOT
+#define HOT_TABLE
+#endif
+
+#ifdef NETCE_APP
+#include <stddef.h>
+#define IN_PROGRAM
+void *user_memory_take(size_t size); /* Until the app closes. NULL if there is not enough. */
+#else
 #define IN_PROGRAM __attribute__((section(".data")))
+#endif
 
 #endif

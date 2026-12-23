@@ -10,7 +10,17 @@
 #define TYPING_ROOM 256 /* Kept free on pages with text fields, even if the page is too long. */
 #define MAX_LINES 2500 /* Keeps scroll positions within 16 bits. */
 
-IN_PROGRAM static char text[TEXT_SIZE]; /* Lines from the start, link addresses from the end. */
+/* Lines from the start, link addresses from the end. */
+#ifdef NETCE_APP
+static char *text;
+
+bool page_init(void) {
+    text = user_memory_take(TEXT_SIZE);
+    return text != NULL;
+}
+#else
+IN_PROGRAM static char text[TEXT_SIZE];
+#endif
 static struct { uint16_t line, href; } links[MAX_LINKS];
 static uint8_t link_count;
 static int pos, line_start, line_w, lines, hrefs, typing_room;

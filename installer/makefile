@@ -1,0 +1,19 @@
+# ----------------------------
+# Makefile Options
+# ----------------------------
+
+NAME = NETCEINS
+COMPRESSED = NO
+ARCHIVED = NO
+LTO = NO
+HAS_PRINTF = NO
+
+APPVAR_PREFIX = "NETCE"
+APPVAR_SPLIT_SIZE = 65200
+
+CFLAGS = -Wall -Wextra -Oz -DAPPVAR_PREFIX=\"$(APPVAR_PREFIX)\" -DAPPVAR_SPLIT_SIZE=$(APPVAR_SPLIT_SIZE)
+CXXFLAGS = -Wall -Wextra -Oz -DAPPVAR_PREFIX=\"$(APPVAR_PREFIX)\" -DAPPVAR_SPLIT_SIZE=$(APPVAR_SPLIT_SIZE)
+
+# ----------------------------
+
+include $(shell cedev-config --makefile)

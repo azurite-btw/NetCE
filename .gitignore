@@ -6,3 +6,5 @@ Obsidian/*/.obsidian/workspace*.json
 Obsidian/*/.trash/
 /lwip/
 __pycache__/
+installer/obj/
+installer/bin/

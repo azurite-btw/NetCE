@@ -34,6 +34,20 @@ mkdir -p obj && gcc -Wall -Wextra -g -fsanitize=address,undefined -Duint24_t=uin
 2. Send `lib/clibs.8xg` if the CE C libraries are not already installed. NetCE uses `graphx`, `keypadc` and `fileioc`.
 3. Run `NETCE`. OS versions that block assembly programs need a workaround such as arTIfiCE.
 
+### As an app
+
+The app runs from the archive, so it needs about 31 KB of free RAM to start instead of about 100 KB. It opens from the `APPS` menu and works like the program. Drawing is a little slower.
+
+`make app` builds it into `bin/app/`. To install it:
+
+1. Back up the calculator. The installer writes to its flash memory, so do not reset it while it works.
+2. Send all files in `bin/app/` and run `NETCEINS`.
+3. Choose `Yes` to delete the installer files, and open `NETCE` from the `APPS` menu.
+
+To update it, first delete `NETCE` under `2ND` `MEM` > `2` > `Apps`. The program and the app share their tabs, bookmarks and theme.
+
+`installer/` comes from [app_tools](https://github.com/CE-Programming/app_tools) by CE-Programming, commit `0fb268f`. Only the names in its `makefile` are changed.
+
 `lib/clibs.8xg` is the unmodified [v15.0 release](https://github.com/CE-Programming/libraries/releases/tag/v15.0) from CE-Programming, matching the toolchain version used to build NetCE. Its source is in the [toolchain repository](https://github.com/CE-Programming/toolchain/tree/v15.0). The license files from both repositories are in `lib/`.
 
 ## Internet access
@@ -307,7 +321,7 @@ The page has only the sizes of its images. After the text, `load_images()` in `w
 
 A restored web page is not loaded: `browser_state_init()` calls `web_hold()`, and the page asks first. Without a network, a load fails after 10 seconds, or after 20 if the cable's link is up but no address arrives.
 
-Memory is tight. lwIP-CE takes its memory from the program's heap and needs at least 24 KB for TLS. The heap is what remains after NetCE's own variables. With 29 KB the calculator ran out of memory during a handshake, so the largest variables are marked `IN_PROGRAM` and the heap is about 50 KB. lwIP-CE leaves about 36 KB of it once it runs, which images may use because pages from the helper need no TLS. They are freed before the next page loads. NetCE needs about 100 KB of free RAM to start because of this, and `ERROR: MEMORY` appears if there is less. Open tabs are on the heap too, with 0.9 KB each. Check `___heap_low` and `___heap_high` in `bin/NETCE.map` after adding large variables. `BSSHEAP_LOW` in the Makefile keeps NetCE out of the memory that lwIP-CE reserves, and `LIBLOAD_OPTIONAL` lets NetCE start without lwIP-CE.
+Memory is tight. lwIP-CE takes its memory from the program's heap and needs at least 24 KB for TLS. The heap is what remains after NetCE's own variables. With 29 KB the calculator ran out of memory during a handshake, so the largest variables are marked `IN_PROGRAM` and the heap is about 50 KB. lwIP-CE leaves about 36 KB of it once it runs, which images may use because pages from the helper need no TLS. They are freed before the next page loads. NetCE needs about 100 KB of free RAM to start because of this, and `ERROR: MEMORY` appears if there is less. Open tabs are on the heap too, with 0.9 KB each. In the app, `IN_PROGRAM` does nothing. Its page text comes from `user_memory_take()`, and the heap is about 45 KB. Functions and tables marked `HOT` are copied to RAM, because code in flash is slower. `tools/fix_app.py` stops the OS from copying the app's data as well, which overwrote the stack. Check `___heap_low` and `___heap_high` in `bin/NETCE.map` after adding large variables. `BSSHEAP_LOW` in the Makefile keeps NetCE out of the memory that lwIP-CE reserves, and `LIBLOAD_OPTIONAL` lets NetCE start without lwIP-CE.
 
 ### Font and icons
 

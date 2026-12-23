@@ -25,6 +25,14 @@ endif
 
 CFLAGS   ?= -Oz -W -Wall -Wwrite-strings -Wno-unknown-pragmas -Wno-incompatible-library-redeclaration -Wno-main-return-type -isystem lwip
 
+# "make app" builds NetCE as an app instead, which runs from the archive, and its installer.
+ifeq ($(APPLICATION),YES)
+CFLAGS += -DNETCE_APP
+OBJDIR = obj/app
+BINDIR = obj/app/bin
+APPLICATION_DESCRIPTION = "NetCE"
+endif
+
 # ----------------------------
 
 include $(shell cedev-config --makefile)
@@ -35,4 +43,13 @@ MAX_PROGRAM_RAM ?= 86000
 .DEFAULT_GOAL := check-ram
 check-ram: build
 	@python3 tools/check_ram.py bin/$(NAME).map $(MAX_PROGRAM_RAM)
-.PHONY: check-ram
+
+# The installer copies the app from the AppVars into the archive.
+app:
+	$(MAKE) APPLICATION=YES build
+	python3 tools/fix_app.py obj/app/bin/$(NAME).8ek
+	$(MAKE) -C installer build
+	mkdir -p bin/app
+	convbin --iformat 8ek --input obj/app/bin/$(NAME).8ek --oformat 8xv-split --maxvarsize 65200 --archive --output bin/app/$(NAME).8xv --name $(NAME)
+	cp installer/bin/NETCEINS.8xp bin/app/
+.PHONY: check-ram app

@@ -35,6 +35,9 @@ enum { PART_VALUE = 1, PART_NUMBER, PART_TYPE, PART_LABEL, PART_OPTIONS, PART_GR
 #define FIELD_BOX  '\x0c' /* Stands for a text field or select, which take two lines. */
 #define BUTTON_PAD '\x0b' /* Space at both ends of a button. */
 
+#ifdef NETCE_APP
+bool page_init(void); /* Call first. Returns false if there is not enough memory. */
+#endif
 void page_clear(void);
 void page_put(char c);          /* Joins spaces and wraps lines. */
 void page_break(bool gap);      /* Ends the line. gap leaves an empty line before the next text. */
