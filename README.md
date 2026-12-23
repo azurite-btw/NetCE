@@ -109,6 +109,16 @@ What to expect:
 
 - After a restart, NetCE asks before it opens the last web page again. Press ENTER to load it. Nothing connects until then.
 
+### Screenshots
+
+For debugging, `tools/screenshot.py` saves what the calculator shows. It needs Pillow and runs in a second terminal, next to `web_helper.py`:
+
+```sh
+python3 tools/screenshot.py
+```
+
+Load any page in NetCE first, which starts the network. Then each press of `VARS`, on any screen, saves a PNG in `screenshots/`. NetCE pauses until it has arrived.
+
 ## Controls
 
 These keys work on every screen except the theme selector, the large view of an image and the question whether to close NetCE, and where noted:
@@ -136,7 +146,7 @@ These keys work on every screen except the theme selector, the large view of an 
 | `ALPHA` | On web pages: show the address of the selected link |
 | `1` to `9` | On Home: open that bookmark, in the order of the Bookmarks page |
 | `ENTER` | Open the selected link, or use the selected field or button |
-| `VARS` | Save a picture of the screen in `screenshots/` on the computer. Works on every screen after a page has loaded through the helper, and needs Pillow |
+| `VARS` | For debugging: send the screen to [`tools/screenshot.py`](#screenshots) |
 | `STAT` | On pages with fields or buttons: apply your changes and read the page again, without pressing a button |
 | `CLEAR` | Stop loading, or ask whether to close NetCE |
 

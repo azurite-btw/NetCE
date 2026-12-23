@@ -47,7 +47,7 @@ void image_draw(uint8_t *dst, const uint8_t *src, uint8_t pairs, uint8_t rows, u
 
 /* A network with one scripted answer per address. */
 bool lwip_installed = true;
-struct lwip_socket { char host[80]; const char *answer; size_t pos, len; lwip_status_t status; bool secure; };
+struct lwip_socket { char host[80]; const char *answer; size_t pos, len; lwip_status_t status; bool secure, is_tool; };
 static struct { const char *start, *answer; size_t len; } sites[4]; /* start: "s host GET /path " with s for TLS. len: 0 for text */
 static struct lwip_socket the_socket;
 static bool socket_open, link_up = true, keep_open;
@@ -57,6 +57,7 @@ static size_t piece = 7;
 static char last_request[600];
 static uint8_t upload[160000]; /* After the headers of a screenshot. */
 static size_t uploaded;
+static bool tool_runs;
 static int full; /* This many writes fail. */
 
 static struct lwip_traceback_entry trace[8];
@@ -90,6 +91,12 @@ struct lwip_socket *lwip_socket_create(lwip_socket_type_t type, lwip_socket_bind
 lwip_error_t lwip_socket_destroy(struct lwip_socket *s) { assert(socket_open && s); socket_open = false; return LWIP_OK; }
 lwip_error_t lwip_socket_connect(struct lwip_socket *s, const char *host, uint16_t port) {
     strcpy(s->host, host);
+    s->is_tool = port == 8085;
+    if (s->is_tool) {
+        s->pos = s->len = 0, s->answer = NULL;
+        s->status = tool_runs ? LWIP_STATUS_CONNECTED : LWIP_STATUS_RESET;
+        return LWIP_OK;
+    }
     if (port == 8084) {
         assert(!s->secure && strcmp(host, "10.84.0.1") == 0);
         helper_tries++;
@@ -105,8 +112,9 @@ lwip_error_t lwip_socket_write(struct lwip_socket *s, const uint8_t *data, size_
     char key[800];
     if (s->pos && s->pos == s->len) s->answer = NULL, s->pos = 0; /* The next request on the same connection. */
     if (full) return full--, LWIP_ERR_MEM;
-    if (s->answer && strstr(last_request, "netce:screen")) {
-        assert(len <= 512);
+    if (s->is_tool) {
+        assert(len == 512 && !s->answer); /* The answer to the last piece was read. */
+        s->answer = "+", s->pos = 0, s->len = 1;
         memcpy(upload + uploaded, data, len);
         uploaded += len;
         return LWIP_OK;
@@ -1081,23 +1089,22 @@ static void test_screenshot(void) {
     browser_navigate(&state, "http://a.com/");
     run(200);
     assert(page_lines() == 1);
-    sites[0].start = "- 10.84.0.1 POST netce:screen HTTP/1.1\r\n";
-    sites[0].answer = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nSaved";
+    tool_runs = true;
     for (int i = 0; i < 320 * 240; i++) gfx_vbuffer[i / 320][i % 320] = i < 40000 ? (uint8_t)(i / 700) : (uint8_t)(i % 777 * i % 251);
     full = 3;
     uploaded = 0;
     web_screenshot(&state);
     assert(strcmp(state.status_msg, "Screen saved") == 0 && !socket_open);
     int pixel = 0;
-    for (size_t i = 512; i < uploaded; i++) {
+    for (size_t i = 512; pixel < 320 * 240; i++) {
         int count = upload[i] >= 0xC0 ? upload[i++] - 0xC0 : 1;
         while (count--) {
             assert(gfx_vbuffer[pixel / 320][pixel % 320] == upload[i]);
             pixel++;
         }
     }
-    assert(pixel == 320 * 240);
-    sites[0].answer = ""; /* It hangs up. */
+    assert(pixel == 320 * 240 && uploaded % 512 == 0);
+    tool_runs = false;
     web_screenshot(&state);
     assert(strncmp(state.status_msg, "No screenshot", 13) == 0);
     web_quit();

@@ -36,8 +36,6 @@ LARGE = "/large"  # Follows the number for the whole screen.
 PACKED = "netce"  # The encoding of images.compress(), for pages. NetCE asks for it and keeps this many bytes:
 REACH = 4096  # UNPACK_REACH in unpack.h.
 MAX_PACKED = 200_000  # More would take long, and NetCE cuts off such a page anyway.
-SCREEN = "netce:screen"  # NetCE sends what it shows here.
-SCREENSHOTS = Path(__file__).resolve().parent.parent / "screenshots"
 ACT = "netce:act"  # NetCE sends input for the last page here.
 MAX_INPUT = 4096
 SYS = Path("/sys")
@@ -302,28 +300,9 @@ class Handler(BaseHTTPRequestHandler):
             headers, body = {**headers, "Content-Encoding": PACKED}, images.compress(body, REACH)
         self.answer(start, loader, status, headers, body)
 
-    def save_screen(self, start):
-        """Answers only if it worked, which is what NetCE looks for."""
-        if not images.Image:
-            print("Screenshots need Pillow (python-pillow).", flush=True)
-            return
-        try:
-            data = images.read_screen(self.rfile)
-        except (ValueError, struct.error, OSError):
-            print("A screenshot did not arrive completely.", flush=True)
-            return
-        SCREENSHOTS.mkdir(exist_ok=True)
-        path = SCREENSHOTS / time.strftime("%Y-%m-%d %H.%M.%S.png")
-        path.write_bytes(data)
-        print(f"Screenshot: {path}", flush=True)
-        self.answer(start, "helper", 200, {"Content-Type": "text/plain"}, b"Saved")
-
     def do_POST(self):
         start = time.monotonic()
         length = self.headers.get("Content-Length", "")
-        if self.path == SCREEN:
-            self.close_connection = True
-            return self.save_screen(start)
         try:
             if self.path != ACT or not re.fullmatch("[0-9]{1,5}", length) or int(length) > MAX_INPUT:
                 raise ValueError("bad request")
