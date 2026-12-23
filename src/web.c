@@ -52,6 +52,7 @@ static bool connection_used; /* For another image before. */
 static bool sending; /* A form. Its page stays on screen until the answer, so that no text is lost. */
 static uint16_t form_len;
 static uint8_t buffer[512]; /* Received data, or the form until it is sent. */
+IN_PROGRAM static char scratch[MAX_URL_LEN + 8]; /* Only within one function. */
 
 bool web_available(void) {
     return libload_IsLibLoaded(LWIP);
@@ -174,7 +175,7 @@ void web_open_view(BrowserState *state) {
         browser_set_status(state, "Pictures need the helper");
         return;
     }
-    browser_append_number(where + 2, state->max_scroll_y > 0 ? (int)((int32_t)state->tab->scroll_y * 100 / state->max_scroll_y) : 0);
+    browser_append_number(where + 2, browser_scroll_percent(state));
     web_open_image(state);
     view = where;
 }
@@ -236,7 +237,8 @@ static void receive_image(BrowserState *state) {
     }
     if (!image_asked) {
         if (status == LWIP_STATUS_CONNECTED) {
-            char request[60] = "GET netce:images/";
+            char request[60];
+            strcpy(request, "GET netce:images/");
             char *end = request + strlen(request);
             if (image == LARGE && view) end = strcpy(end, view) + strlen(view);
             else end = browser_append_number(end, image == LARGE ? images_selected() : image);
@@ -281,7 +283,7 @@ static void finish(BrowserState *state, const char *message) {
 }
 
 static bool write_form(int link) {
-    IN_PROGRAM static char text[MAX_URL_LEN];
+    char *text = scratch;
     char *out = (char *)buffer;
     const char *end = out + sizeof(buffer) - 16; /* Room for the longest number and "go=". */
     for (int i = 0; i < page_links(); i++) {
@@ -388,7 +390,7 @@ static bool start_network(bool *stopped) {
 }
 
 static void start(BrowserState *state) {
-    static char full[MAX_URL_LEN + 8];
+    char *full = scratch;
     Url url;
     /* Add the scheme and encode what was typed. */
     strcpy(full, strncmp(address + strcspn(address, ":/?#"), "://", 3) == 0 ? "" : "http://");
@@ -404,7 +406,7 @@ static void start(BrowserState *state) {
         if (!start_network(&stopped)) {
             static char message[60];
             strcpy(message, "lwIP-CE: ");
-            strlcat(message, lwip_get_start_errstring(), sizeof(message));
+            strlcpy(message + 9, lwip_get_start_errstring(), sizeof(message) - 9);
             fail(state, message);
             return;
         }
@@ -441,7 +443,7 @@ static bool send_request(void) {
     strcpy(request, through_helper || url.path[0] == '/' ? "GET " : "GET /");
     strcat(request, through_helper ? address : url.path);
     strcat(request, " HTTP/1.1\r\nHost: ");
-    const char *host = strstr(address, "://") + 3;
+    const char *host = url_host(address);
     strncat(request, host, (size_t)(url.path - host)); /* With the port, if there is one. */
     strcat(request, "\r\nUser-Agent: NetCE (TI-84 Plus CE)\r\nAccept: text/html, text/plain\r\n"
                     "Connection: close\r\nAccept-Encoding: ");
@@ -491,7 +493,7 @@ static const char *connect_error(void) {
 
 /* Called once, when the headers are complete. Returns false if the body is not wanted. */
 static bool begin_body(BrowserState *state) {
-    static char target[MAX_URL_LEN];
+    char *target = scratch;
     if (sending && http.status == 410) {
         web_reload(state);
         browser_set_status(state, "The page had expired");

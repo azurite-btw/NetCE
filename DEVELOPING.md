@@ -85,11 +85,14 @@ After `--setup`, the calculator reaches only the helper, not the internet. To us
 | `html.c` | Turning HTML into text and links |
 | `page.c` | The text of the current web page, line wrapping and its links |
 | `url.c` | Splitting addresses and resolving links |
+| `images.c` | Images of web pages: receiving, keeping those near the screen and drawing them |
 | `unpack.c` | Unpacking pages from the helper |
 | `themes.c` | Theme names and color palettes |
 | `font.c` | The custom 8-pixel font, including the icons, and text drawing |
 | `glyph.s` | Assembly routine that draws one character |
+| `image.s` | Assembly routine that draws one row of an image |
 | `copy.s` | Assembly routine that copies unpacked data |
+| `user_memory.s` | Takes free memory from the OS for the app's largest variable |
 | `config.h` | Screen dimensions, spacing and palette indices |
 
 ### Main loop
@@ -118,7 +121,7 @@ The other animations never delay a key press, because each one advances a step p
 - `draw_loading_line()` sweeps under the header when a page opens. For web pages it stops at `loading_target`, which `web.c` moves forward as loading proceeds. For built-in pages it is only for looks.
 - `draw_address_or_message()` shrinks the address bar into a message, and expands it when the message ends. In the tab overview, `draw_tabs_message()` opens the message from its center.
 - `draw_link_bar()` draws the accent bar of the selected link, which grows from its middle.
-- The address bar cursor blinks after half a second without keys. `update_omnibar()` counts `blink_time`.
+- The address bar cursor blinks after half a second without keys. `update_typing()` counts `blink_time`.
 
 `browser_ui_draw()` leaves `needs_redraw` set until all of these except the blinking have finished. `ease()` calculates the next step of most of them.
 

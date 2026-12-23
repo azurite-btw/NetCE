@@ -44,15 +44,15 @@ void browser_title_from_url(char *title, const char *url) {
         [PAGE_TIPLANET] = "TI-Planet", [PAGE_CEMETECH] = "Cemetech", [PAGE_HELP] = "NetCE Help"
     };
     const char *name = names[browser_page_type(url)];
-    if (!name) {
-        name = strstr(url, "://");
-        name = name ? name + 3 : url;
-    }
-    copy_title(title, name);
+    copy_title(title, name ? name : url_host(url));
 }
 
 void browser_set_title(BrowserTab *tab, const char *title) {
     copy_title(tab->title, title);
+}
+
+int browser_scroll_percent(const BrowserState *state) {
+    return state->max_scroll_y > 0 ? (int)((int32_t)state->tab->scroll_y * 100 / state->max_scroll_y) : 0;
 }
 
 char *browser_append_number(char *out, int n) {

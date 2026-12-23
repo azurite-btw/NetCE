@@ -69,7 +69,7 @@ static void take_line(HttpResponse *http) {
                 http->failed = true;
                 break;
             }
-            http->status = atoi(line + 9);
+            http->status = (int)strtoul(line + 9, NULL, 10);
             http->state = HEADER;
             break;
         case HEADER:

@@ -90,4 +90,6 @@ bool page_field_is_on(int link);                  /* A checkbox or radio button.
 void page_field_toggle(int link);                 /* Turns off the other radio buttons of the group. */
 void page_field_choose(int link, int step);       /* Another option of a select. Stops at both ends. */
 
+char lower(char c);
+
 #endif

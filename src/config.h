@@ -54,9 +54,6 @@ enum {
     COL_SWATCHES = 16   /* Page, text and accent color of each theme, for the selector */
 };
 
-/* Stores a large variable in the program itself, not in the 53 KB that lwIP-CE's heap shares with all
- * other variables. TLS runs out of memory without this. An app has no such place, so there the largest
- * variable uses user_memory_take() instead. */
 /* An app runs from the archive, where code is slower. These functions and tables are copied to RAM. */
 #ifdef NETCE_APP
 #define HOT __attribute__((section(".data.hot")))
@@ -66,6 +63,9 @@ enum {
 #define HOT_TABLE
 #endif
 
+/* Stores a large variable in the program itself, not in the 50 KB that lwIP-CE's heap shares with all
+ * other variables. TLS runs out of memory without this. An app has no such place, so there the largest
+ * variable uses user_memory_take() instead. */
 #ifdef NETCE_APP
 #include <stddef.h>
 #define IN_PROGRAM

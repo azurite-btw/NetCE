@@ -17,6 +17,9 @@ typedef struct {
 /* Accepts http and https, and no scheme as http. */
 bool url_split(Url *url, const char *text);
 
+/* Returns what follows the scheme, or all of an address without one. */
+const char *url_host(const char *address);
+
 /* Makes the full address of a link. Fails if it is not a web page or does not fit in MAX_URL_LEN. */
 bool url_resolve(char *out, const char *base, const char *link);
 

@@ -3,6 +3,11 @@
 
 #define SEARCH_URL "https://www.bing.com/search?q=" /* tools/page.js shortens the links of its results. */
 
+const char *url_host(const char *address) {
+    const char *host = strstr(address, "://");
+    return host ? host + 3 : address;
+}
+
 bool url_split(Url *url, const char *text) {
     url->secure = strncasecmp(text, "https://", 8) == 0;
     if (url->secure) text += 8;
@@ -94,8 +99,7 @@ bool url_resolve(char *out, const char *base, const char *link) {
     }
 
     if (!absolute && strncmp(link, "//", 2) != 0) {
-        const char *host = strstr(base, "://");
-        host = host ? host + 3 : base;
+        const char *host = url_host(base);
         put_text(&o, "//", 2);
         put_text(&o, host, (size_t)(url.path - host));
 

@@ -30,8 +30,7 @@ static uint8_t code_left, first_byte;
 
 void html_begin(const char *page_url, bool is_plain) {
     base = page_url;
-    const char *host = strstr(base, "://");
-    host = host ? host + 3 : base;
+    const char *host = url_host(base);
     site_len = (size_t)(host - base) + strcspn(host, "/?#");
     plain = is_plain;
     state = TEXT;
@@ -246,10 +245,6 @@ static void end_tag(void) {
     } else if (is_one_of(" dt section article header footer nav main aside address center body ")) {
         page_break(false);
     }
-}
-
-static char lower(char c) {
-    return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c;
 }
 
 static bool is_space(char c) {

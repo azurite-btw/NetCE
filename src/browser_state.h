@@ -110,6 +110,7 @@ typedef struct {
 
 BrowserPageType browser_page_type(const char *url);
 void browser_title_from_url(char *title, const char *url); /* title holds MAX_TITLE_LEN bytes */
+int browser_scroll_percent(const BrowserState *state);
 char *browser_append_number(char *out, int n);             /* Returns the new end of the text. */
 
 void browser_state_init(BrowserState *state);

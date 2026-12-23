@@ -4,6 +4,7 @@
 #include "images.h"
 #include "page.h"
 #include "themes.h"
+#include "url.h"
 #include "web.h"
 #include <graphx.h>
 #include <string.h>
@@ -175,13 +176,12 @@ static void draw_address(const BrowserState *state, int x, int w) {
 
     if (state->scroll_timer && state->max_scroll_y > 0) {
         char percent[6];
-        strcpy(browser_append_number(percent, (int)((int32_t)state->tab->scroll_y * 100 / state->max_scroll_y)), "%");
+        strcpy(browser_append_number(percent, browser_scroll_percent(state)), "%");
         end_x -= text_width("100%") + 6;
         print(percent, end_x + 3 + text_width("100%") - text_width(percent), BAR_Y + 4, COL_TEXT_PRIMARY);
     }
 
-    const char *name = strstr(url, "://");
-    name = name ? name + 3 : url;
+    const char *name = url_host(url);
     if (state->home_active) name = "Home";
     else if (state->page_type == PAGE_HELP) name = "Help";
     else if (state->page_type >= PAGE_NEW_TAB && state->page_type <= PAGE_HISTORY) name = state->tab->title;
