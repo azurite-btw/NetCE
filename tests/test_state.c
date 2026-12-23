@@ -234,6 +234,25 @@ static void test_save(void) {
     assert(!s.sync_enabled && s.home_active && s.tab_count == 0 && s.bookmark_count == 3);
 
     vars[0].len++;
+    /* Numbers and texts that are too large must not lead out of the arrays. */
+    static AppVar good;
+    good = vars[0];
+    BrowserTab damaged;
+    memcpy(&damaged, vars[0].data + 9, sizeof(damaged));
+    memset(damaged.url, 'x', sizeof(damaged.url));
+    damaged.history_count = 200;
+    damaged.history_index = 100;
+    memcpy(vars[0].data + 9, &damaged, sizeof(damaged));
+    restart();
+    assert(s.tab_count == 3 && strlen(s.tabs[0]->url) == MAX_URL_LEN - 1);
+    assert(s.tabs[0]->history_count == MAX_HISTORY && s.tabs[0]->history_index == MAX_HISTORY - 1);
+    vars[0] = good;
+    vars[0].data[9 + 3 * sizeof(BrowserTab)] = MAX_BOOKMARKS + 1;
+    vars[0].len += 8 * sizeof(BookmarkItem); /* As many as it says. */
+    restart();
+    assert(!s.sync_enabled && s.tab_count == 0 && s.bookmark_count == 3);
+    vars[0] = good;
+
     vars[0].data[0] = 'X'; /* So must a bad magic. */
     restart();
     assert(!s.sync_enabled && s.tab_count == 0);
