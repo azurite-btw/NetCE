@@ -6,6 +6,7 @@
 #include "page.h"
 #include "unpack.h"
 #include "url.h"
+#include <keypadc.h>
 #include <libload.h>
 #include <lwip.h>
 #include <string.h>
@@ -364,6 +365,27 @@ static bool helper_may_exist(void) {
     return lwip_default_netif_info(&info) && info.has_ipv4_gateway && memcmp(info.ipv4_gateway, address, 4) == 0;
 }
 
+/* Starting lwIP-CE takes seconds, and no key is read meanwhile. The keypad itself notes a press of CLEAR. */
+#ifndef KEYPAD_ROWS
+#define KEYPAD_ROWS (*(volatile uint8_t *)0xF50006) /* The rows that it watches for this. */
+#endif
+
+static bool start_network(bool *stopped) {
+    while (kb_AnyKey()) {} /* ENTER may still be down. */
+    uint8_t rows = KEYPAD_ROWS, signals = kb_EnableInt;
+    KEYPAD_ROWS = 1 << 6;
+    kb_EnableInt = KB_MODE_1_PRESS;
+    kb_SetMode(MODE_1_INDISCRIMINATE);
+    kb_IntAcknowledge = 7;
+    bool ok = lwip_start();
+    *stopped = kb_IntStatus & KB_MODE_1_PRESS;
+    kb_SetMode(MODE_0_IDLE);
+    kb_EnableInt = signals;
+    KEYPAD_ROWS = rows;
+    while (kb_AnyKey()) {} /* It must not count as a second press. */
+    return ok;
+}
+
 static void start(BrowserState *state) {
     static char full[MAX_URL_LEN + 8];
     Url url;
@@ -377,7 +399,8 @@ static void start(BrowserState *state) {
     set_address(state, address);
 
     if (!network_up) {
-        if (!lwip_start()) {
+        bool stopped;
+        if (!start_network(&stopped)) {
             static char message[60];
             strcpy(message, "lwIP-CE: ");
             strlcat(message, lwip_get_start_errstring(), sizeof(message));
@@ -389,6 +412,10 @@ static void start(BrowserState *state) {
             lwip_stop();
             network_up = false;
             fail(state, "The USB network did not start");
+            return;
+        }
+        if (stopped) {
+            web_stop(state);
             return;
         }
     }

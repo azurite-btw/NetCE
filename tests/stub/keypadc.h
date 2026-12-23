@@ -6,6 +6,15 @@
 
 extern uint8_t kb_Data[8];
 void kb_Scan(void);
+uint8_t kb_AnyKey(void);
+
+/* What keeps a key press while the program is busy. */
+extern uint8_t kb_EnableInt, kb_IntAcknowledge, kb_IntStatus, kb_mode, keypad_rows;
+#define KEYPAD_ROWS keypad_rows
+#define KB_MODE_1_PRESS 4
+#define MODE_0_IDLE 0
+#define MODE_1_INDISCRIMINATE 1
+#define kb_SetMode(mode) (kb_mode = (mode))
 
 #define kb_0 (1<<0)
 #define kb_1 (1<<1)

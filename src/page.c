@@ -5,7 +5,7 @@
 #include "images.h"
 #include <string.h>
 
-#define TEXT_SIZE 10112
+#define TEXT_SIZE 10048
 #define MAX_LINKS 160
 #define TYPING_ROOM 256 /* Kept free on pages with text fields, even if the page is too long. */
 #define MAX_LINES 2500 /* Keeps scroll positions within 16 bits. */

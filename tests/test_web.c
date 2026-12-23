@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <fileioc.h>
 #include <graphx.h>
+#include <keypadc.h>
 #include <lwip.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -65,7 +66,14 @@ static lwip_error_t socket_error = LWIP_ERR_DNS;
 const struct lwip_traceback_entry *lwip_get_traceback(uint8_t *count) { *count = trace_count; return trace; }
 static bool no_address, on_bridge = true, helper_runs, helper_hangs;
 static int helper_tries;
-bool lwip_start(void) { return true; }
+uint8_t kb_EnableInt = 1, kb_IntAcknowledge, kb_IntStatus, kb_mode, keypad_rows = 0xFF;
+uint8_t kb_AnyKey(void) { return 0; }
+static bool clear_at_start;
+bool lwip_start(void) {
+    assert(kb_mode == MODE_1_INDISCRIMINATE && kb_EnableInt == KB_MODE_1_PRESS && keypad_rows == kb_Clear);
+    kb_IntStatus = clear_at_start ? KB_MODE_1_PRESS : 0;
+    return true;
+}
 char *lwip_get_start_errstring(void) { return "?"; }
 bool lwip_network_up(void) { return true; }
 void lwip_stop(void) { assert(!socket_open); stops++; }
@@ -1090,6 +1098,22 @@ static void test_forms(void) {
     stops = 1;
 }
 
+/* CLEAR while lwIP-CE starts: no connection is made, and the next load works. */
+static void test_clear_at_start(void) {
+    int before = connections, tries = helper_tries;
+    clear_at_start = true;
+    check_error("a.com/1", "Stopped");
+    assert(connections == before && helper_tries == tries && !socket_open);
+    assert(kb_mode == MODE_0_IDLE && kb_EnableInt == 1 && keypad_rows == 0xFF);
+    link_up = false; /* No site is scripted here. The second try gets as far as looking for the network. */
+    check_error("a.com/1", "No network: check the cable and the bridge");
+    assert(helper_tries == tries + 1);
+    link_up = true;
+    web_quit();
+    clear_at_start = false;
+    stops = 1;
+}
+
 static void test_not_installed(void) {
     lwip_installed = false;
     int before = connections;
@@ -1121,6 +1145,7 @@ int main(void) {
     test_unpack();
     test_images();
     test_forms();
+    test_clear_at_start();
     test_not_installed();
     puts("all web tests passed");
     return 0;
